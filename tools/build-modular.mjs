@@ -32,7 +32,7 @@ const mainCss = outputs.find(p => /ui-.*\.css$/.test(p)).replace(/^dist\//, './'
 const rawHtml = await readFile('src/index.html', 'utf8')
 const modularHtml = rawHtml
   .replace('<style>/*css*/</style>', `<link rel="stylesheet" href="${mainCss}">`)
-  .replace('<script>/*js*/</script>', `<script type="module" src="${mainJs}"></script>\n<script>if('serviceWorker' in navigator && location.protocol!=='file:'){navigator.serviceWorker.register('./sw.js').catch(()=>{})}</script>`)
+  .replace('<script>/*js*/</script>', `<script type="module" src="${mainJs}"></script>\n<script>if('serviceWorker' in navigator && location.protocol!=='file:'){const hadCtrl=Boolean(navigator.serviceWorker.controller);let swReloaded=false;if(hadCtrl){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!swReloaded){swReloaded=true;location.reload()}})}navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update().catch(()=>{})).catch(()=>{})}</script>`)
 
 // Assemble the whole pack before touching entry points. Use identical paths
 // and hashes on Windows and Linux, including the binary voice files.
@@ -81,7 +81,16 @@ self.addEventListener('fetch', event => {
     const cache = await caches.open(CACHE_NAME);
     const index = new URL('index.html', self.registration.scope);
     const home = url.pathname === new URL(self.registration.scope).pathname || url.pathname === index.pathname;
-    const hit = await cache.match(home ? index.href : req);
+    if (home) {
+      try {
+        const fresh = await fetch(req, { cache: 'no-cache' });
+        if (fresh && fresh.ok) return fresh;
+      } catch {}
+      const hit = await cache.match(index.href);
+      if (hit) return hit;
+      return fetch(req);
+    }
+    const hit = await cache.match(req);
     if (hit) return hit;
     if (!home && /-[A-Z0-9]{8}[.]/.test(url.pathname)) {
       const previous = await caches.match(req);

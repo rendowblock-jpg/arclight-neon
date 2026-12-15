@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generation": "2026-12-15T14:20:13.319Z",
+  "generation": "2026-12-15T14:57:43.382Z",
   "packs": {
     "assets/2k_earth_daymap-BYTGAHMX.jpg": {
       "bytes": 463087,
@@ -50,13 +50,13 @@
       "bytes": 10605,
       "sha256": "50a77d37616d8a398a12e8c2629e6b151d1a6dc7c603f01dfae1de772c24555e"
     },
-    "assets/asteroid-rock-albedo-DJHZRV5I.webp": {
-      "bytes": 83726,
-      "sha256": "221e2a71fec97724f81ac17843354b427deb576644befb0b6e15ef75a226fc4c"
+    "assets/asteroid-rock-albedo-7P3WMSNQ.webp": {
+      "bytes": 158548,
+      "sha256": "10c390934c593ca06e642a9dc2dcf1a54695b9fa55feabbc2e6f5f2febfcd0e9"
     },
-    "assets/asteroid-rock-nrm-QYHS7EDJ.webp": {
-      "bytes": 112950,
-      "sha256": "f2557f9f9847ad15b824ecbff2c134bd32e254b0f1d45b46c5e5ea84314af594"
+    "assets/asteroid-rock-nrm-KNZGEQIK.webp": {
+      "bytes": 201400,
+      "sha256": "52af42895f8b8914094bd51c5f7ec552c410b179f081b4453a0c729a0046336d"
     },
     "assets/atmo-FKXPGLK7.mp3": {
       "bytes": 26013,
@@ -183,17 +183,17 @@
       "sha256": "21500b74ffa9c6832a42a50af9b69a4d4435ed2a5cda1d404726e759d8f30693"
     },
     "index.html": {
-      "bytes": 7919,
-      "sha256": "4e1d1a4b540f6e4b16c9eec2638a85f9980acd51639303b668eeebf947b0175c"
+      "bytes": 8186,
+      "sha256": "fb6a09b4fc91e7ce96a495b3cb06ef7a594ec2b6e7e5b3a62149d93ef1a8817e"
     },
-    "main-2H3D2MJ3.js": {
-      "bytes": 1180593,
-      "sha256": "45021ee07eee3785d36046a6491332c623d619795144ca8fd469bc9ff37b0409"
+    "main-BQTTCLCN.js": {
+      "bytes": 1181610,
+      "sha256": "56fb827e40b05260568e638fa76b978934521c822d3eb45a1398acc4d7add7d3"
     },
     "ui-KTUSV6FR.css": {
       "bytes": 21554,
       "sha256": "765122639dd1587bc9490384f9596a1f9ddcdd9074b140b3e1f4d341334188db"
     }
   },
-  "id": "arclight-neon-1bb6503dfa97"
+  "id": "arclight-neon-5fafe3728dad"
 }
