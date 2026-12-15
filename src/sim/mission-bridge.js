@@ -43,6 +43,7 @@ export class MissionBridge {
     })
 
     this.customWaypoint = null // { id, name, kind, sectorIndex, pos: Vector3, entity }
+    this.pendingAutopilot = null // { targetId, sectorIndex, name, gateId, phase }
     this.finaleActive = false
     this.finaleReplay = null
     this.lastEchoSnap = null
@@ -123,6 +124,54 @@ export class MissionBridge {
     return null
   }
 
+  clearPendingAutopilot() {
+    this.pendingAutopilot = null
+  }
+
+  /**
+   * Plots a continuous autopilot route to any local or remote station, Echo site, or Nacre pad.
+   * Remote targets automatically fly through the connecting sector gate and resume their live
+   * approach upon arrival (preserving rotating Nacre target coordinates), unless cancelled first.
+   */
+  planAutopilot(flight, targetId, timeSec = 0) {
+    if (!flight || flight.jump || !targetId) {
+      this.clearPendingAutopilot()
+      return { ok: false, mode: 'none' }
+    }
+    const goal = this.buildAutopilotGoal(targetId, timeSec)
+    if (!goal) {
+      this.clearPendingAutopilot()
+      return { ok: false, mode: 'none' }
+    }
+    this.nacre.setLandingAssist(false)
+    if (this.docking.state === 'cleared' || this.docking.state === 'approaching') {
+      this.docking.abort('autopilot')
+    }
+    if (goal.sectorIndex === flight.sector) {
+      this.clearPendingAutopilot()
+      flight.autopilotTo(goal)
+      return { ok: true, mode: 'direct', goal }
+    }
+    const routeIdx = flight.gates.findIndex((_, idx) => flight.dest(idx) === goal.sectorIndex)
+    if (routeIdx < 0) {
+      this.clearPendingAutopilot()
+      return { ok: false, mode: 'unreachable', goal }
+    }
+    // Keep HUD focused on the departure gate during transit, then re-resolve live coordinates on arrival.
+    this.customWaypoint = null
+    if (flight.auto) flight.autopilot(false)
+    flight.select(routeIdx)
+    this.pendingAutopilot = {
+      targetId: goal.id,
+      sectorIndex: goal.sectorIndex,
+      name: goal.name,
+      gateId: flight.gate.id,
+      phase: 'approaching-gate'
+    }
+    flight.autopilot(true)
+    return { ok: true, mode: 'cross-sector', goal, gateIndex: routeIdx, gate: flight.gate }
+  }
+
   /**
    * Computes a safe, obstacle-aware autopilot staging point for any station, Echo site, or Nacre pad.
    */
@@ -179,7 +228,12 @@ export class MissionBridge {
         return { id: 'transmit', label: 'Transmit Echo Recording', key: 'Enter', kind: 'amber' }
       }
       if (dock.stationId === EXPEDITION_DATA.finale.dock && echo?.finale?.mainAvailable && !this.finaleActive) {
-        return { id: 'finale', label: 'Align Constellation · Finale', key: 'Enter', kind: 'cyan' }
+        const label = echo.finale.alternateAvailable && !echo.finale.alternateCompleted
+          ? 'Align Complete Constellation · 9/9'
+          : echo.finale.mainCompleted
+            ? 'Replay Constellation Ribbon'
+            : 'Align Constellation · Finale'
+        return { id: 'finale', label, key: 'Enter', kind: 'cyan' }
       }
       return { id: 'undock', label: 'Undock from Bay', key: 'Enter', kind: 'cyan' }
     }
@@ -253,10 +307,11 @@ export class MissionBridge {
       this.finaleReplay = result.replay
       this.finaleActive = true
       this.echo.setActive(true)
-      return { ...ctx, ok: true, replay: this.finaleReplay, saveNeeded: true }
+      return { ...ctx, ok: true, tier: result.tier, replay: this.finaleReplay, saveNeeded: true }
     }
     if (ctx.id === 'undock') {
       this.finaleActive = false
+      this.finaleReplay = null
       const res = this.docking.undock(flight, timeSec)
       return { ...ctx, result: res }
     }
@@ -295,6 +350,38 @@ export class MissionBridge {
     }
 
     this.lastDockSnap = this.docking.getSnapshot()
+    if (this.finaleActive && this.lastDockSnap.state !== 'docked') {
+      this.finaleActive = false
+      this.finaleReplay = null
+    }
+    if (!isTouring && this.pendingAutopilot) {
+      const p = this.pendingAutopilot
+      if (p.phase === 'approaching-gate') {
+        if (flight.jump > 0) {
+          p.phase = 'jumping'
+        } else if (!flight.auto || flight.autoGoal || flight.gate?.id !== p.gateId) {
+          this.pendingAutopilot = null
+        }
+      } else if (p.phase === 'jumping' && !flight.jump) {
+        this.pendingAutopilot = null
+        if (flight.sector === p.sectorIndex) {
+          const resumedGoal = this.buildAutopilotGoal(p.targetId, timeSec)
+          if (resumedGoal) {
+            flight.autopilotTo(resumedGoal)
+            this.onEvent({
+              kind: 'autopilot-resumed',
+              subjectId: resumedGoal.id,
+              payload: {
+                id: resumedGoal.id,
+                name: resumedGoal.name,
+                kind: resumedGoal.kind,
+                sectorIndex: resumedGoal.sectorIndex
+              }
+            })
+          }
+        }
+      }
+    }
     this.lastEchoSnap = this.echo.getSnapshot(flight, timeSec, rockCatalog)
     this.lastTraffic = this.traffic.getActors(flight.sector, timeSec, this.lastEchoSnap.worldDeltas)
 

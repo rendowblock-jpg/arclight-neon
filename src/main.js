@@ -81,8 +81,20 @@ function onMissionEvent(ev) {
     hud?.notice('Discovery filed — world updated')
     checkpointSave('echo-filed').catch(() => {})
   } else if (ev.kind === 'echo-finale') {
-    audio.cue('echo-finale')
-    hud?.notice('Constellation aligned · Flight ribbon projected')
+    if (ev.payload?.completed) {
+      audio.cue('echo-finale')
+      const msg = ev.payload.tier === 'alternate'
+        ? (ev.payload.replay ? 'Full constellation replay projected' : 'All nine paths aligned · Full constellation ribbon projected')
+        : (ev.payload.replay ? 'Constellation replay projected' : 'Constellation aligned · Flight ribbon projected')
+      hud?.notice(msg)
+    } else if (ev.payload?.available) {
+      audio.cue('echo-fix')
+      hud?.notice(ev.payload.tier === 'alternate'
+        ? 'All nine records filed — return to Meridian for complete constellation'
+        : 'Three critical paths filed — return to Meridian to align receiver')
+    }
+  } else if (ev.kind === 'autopilot-resumed') {
+    hud?.notice(`Arrival · ${worlds[flight.sector].name} — continuing to ${ev.payload?.name || 'target'}`)
   } else if (ev.kind === 'dock-cleared') {
     audio.cue('clearance', { caption: ev.payload?.caption || 'Station docking bay cleared.' })
   } else if (ev.kind === 'dock-captured') {
@@ -346,29 +358,18 @@ function showMap() {
       onAutopilot: target => {
         const gIdx = gates.findIndex(g => g.id === target.id)
         if (gIdx >= 0) {
+          mission.clearPendingAutopilot()
           chosen = gIdx
           action('go')
         } else {
-          const goal = mission.buildAutopilotGoal(target.id, clock.simTime)
-          if (goal && goal.sectorIndex === flight.sector) {
-            menu(null)
-            flight.autopilotTo(goal)
-            hud.notice('Autopilot · ' + goal.name)
-          } else if (goal) {
-            // Remote sector target: route through the jump gate leading to that sector.
-            const routeIdx = gates.findIndex((g, idx) => flight.dest(idx) === goal.sectorIndex)
-            if (routeIdx >= 0) {
-              chosen = routeIdx
-              action('go')
-              hud.notice(`Jumping to ${worlds[goal.sectorIndex].name} for ${goal.name}`)
-            } else {
-              mission.trackEntityById(target.id, clock.simTime)
-              menu(null)
-              hud.notice('Tracking · ' + target.name)
-            }
+          const plan = mission.planAutopilot(flight, target.id, clock.simTime)
+          menu(null)
+          if (plan.ok && plan.mode === 'direct') {
+            hud.notice('Autopilot · ' + plan.goal.name)
+          } else if (plan.ok && plan.mode === 'cross-sector') {
+            hud.notice(`Autopilot · ${worlds[plan.goal.sectorIndex].name} → ${plan.goal.name}`)
           } else {
             mission.trackEntityById(target.id, clock.simTime)
-            menu(null)
             hud.notice('Tracking · ' + target.name)
           }
         }
@@ -518,11 +519,12 @@ function action(name) {
   }
   if (name.startsWith('fly:')) {
     const id = name.slice(4)
-    const goal = mission.buildAutopilotGoal(id, clock.simTime)
+    const plan = mission.planAutopilot(flight, id, clock.simTime)
     menu(null)
-    if (goal && goal.sectorIndex === flight.sector) {
-      flight.autopilotTo(goal)
-      hud.notice('Autopilot · ' + goal.name)
+    if (plan.ok && plan.mode === 'direct') {
+      hud.notice('Autopilot · ' + plan.goal.name)
+    } else if (plan.ok && plan.mode === 'cross-sector') {
+      hud.notice(`Autopilot · ${worlds[plan.goal.sectorIndex].name} → ${plan.goal.name}`)
     }
     return
   }
@@ -573,6 +575,7 @@ function action(name) {
     const destIdx = Number(name.slice(12))
     const routeIdx = flight.gates.findIndex((g, idx) => flight.dest(idx) === destIdx)
     if (routeIdx >= 0) {
+      mission.clearPendingAutopilot()
       chosen = routeIdx
       mission.trackEntityById(null)
       if (flight.auto) flight.autopilot(false)
@@ -739,6 +742,9 @@ function action(name) {
     return
   }
   if (name === 'reset') {
+    mission.clearPendingAutopilot()
+    mission.finaleActive = false
+    mission.finaleReplay = null
     flight.reset()
     mission.docking.abort('reset')
     mission.nacre.reset()
@@ -761,6 +767,7 @@ function action(name) {
     return
   }
   if (name === 'plot' || name === 'go') {
+    mission.clearPendingAutopilot()
     mission.trackEntityById(null)
     if (flight.auto) flight.autopilot(false)
     flight.select(chosen)
@@ -777,10 +784,12 @@ function action(name) {
   }
   if (name === 'pilot') {
     inputCtrl.release()
+    if (flight.auto) mission.clearPendingAutopilot()
     flight.autopilot(!flight.auto)
     hud.notice(flight.auto ? 'Autopilot engaged' : 'Manual flight')
   }
   if (name === 'cycle') {
+    mission.clearPendingAutopilot()
     flight.select((flight.targetIndex + 1) % flight.gates.length)
     hud.notice('Target  ·  ' + worlds[flight.dest()].gate + ' Gate')
   }
@@ -843,10 +852,13 @@ function frame(now) {
     missionSnapshot = mission.tick(0, flight, input, DEFAULT_ROCK_CATALOG, stepInfo.simTime, Boolean(tour))
   }
 
-  if (wasAuto && !flight.auto && !flight.jump) hud.notice('Manual flight')
+  if (wasAuto && !flight.auto && !flight.jump) {
+    mission.clearPendingAutopilot()
+    hud.notice('Manual flight')
+  }
   if (!wasWarp && flight.jump) inputCtrl.release()
   if (wasWarp && !flight.jump) {
-    hud.notice('Arrival  ·  ' + worlds[flight.sector].name)
+    if (!flight.autoGoal) hud.notice('Arrival  ·  ' + worlds[flight.sector].name)
     if (!tour) checkpointSave('arrival').catch(() => {})
   }
 

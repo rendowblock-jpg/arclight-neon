@@ -1025,13 +1025,14 @@ export class EchoSystem {
 
     if (newlyCompleted) {
       this.revision++
-      this._emit('echo-finale', stationId, {
-        tier,
-        completed: true,
-        reconstructed: replay.reconstructed,
-        pointCount: replay.points.length
-      })
     }
+    this._emit('echo-finale', stationId, {
+      tier,
+      completed: true,
+      replay: !newlyCompleted,
+      reconstructed: replay.reconstructed,
+      pointCount: replay.points.length
+    })
 
     return {
       ok: true,

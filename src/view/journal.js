@@ -10,6 +10,12 @@ export function renderJournalHTML({ expeditionData, echoSnapshot, saveStatus, cu
   const mainDone = mainNeeds.filter(id => sites[id]?.state === 'filed').length
   const totalFiled = Object.values(sites).filter(s => s.state === 'filed').length
   const finaleReady = mainDone >= mainNeeds.length
+  const finaleMeta = echoSnapshot?.finale || null
+  const finaleBtnText = finaleMeta?.alternateAvailable && !finaleMeta?.alternateCompleted
+    ? 'Meridian finale · Align complete 9/9 constellation →'
+    : finaleMeta?.mainCompleted
+      ? 'Meridian finale · Replay constellation ribbon →'
+      : 'Meridian finale · Align at station →'
 
   const stateBadge = state => {
     const map = {
@@ -35,7 +41,7 @@ export function renderJournalHTML({ expeditionData, echoSnapshot, saveStatus, cu
         </div>
         <div class="j-site-act">
           ${stateBadge(st)}
-          ${isHere ? `<button class="j-track" data-action="track:${site.id}">Track</button><button class="j-track" data-action="fly:${site.id}">Fly</button>` : ''}
+          ${isHere ? `<button class="j-track" data-action="track:${site.id}">Track</button><button class="j-track" data-action="fly:${site.id}">Fly</button>` : `<button class="j-track j-jump" data-action="fly:${site.id}">Plot Route &rarr;</button>`}
         </div>
       </div>`
     }).join('')
@@ -59,7 +65,7 @@ export function renderJournalHTML({ expeditionData, echoSnapshot, saveStatus, cu
       <div><b>${mainDone} / ${mainNeeds.length}</b><span>Critical Paths</span></div>
       <div><b>${receipts.length}</b><span>Station Receipts</span></div>
     </div>
-    ${finaleReady ? `<button class="primary" data-action="finale">Meridian finale · Align at station →</button>` : ''}
+    ${finaleReady ? `<button class="primary" data-action="finale">${finaleBtnText}</button>` : ''}
     <div class="j-sectors">${sectorCards}</div>
     <div class="j-save-bar">
       <div class="j-save-meta"><span>SAVE STATUS</span><strong>${persistenceLabel}</strong></div>
