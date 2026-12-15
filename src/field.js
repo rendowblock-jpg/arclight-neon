@@ -426,55 +426,65 @@ function createAsteroidMaterial() {
         vec2 uvY = meterPos.xz * MACRO_SCALE;
         vec2 uvZ = meterPos.xy * MACRO_SCALE;
 
-        vec3 albMacro = texture2D(uRockAlbedo, uvX).rgb * triW.x
-                      + texture2D(uRockAlbedo, uvY).rgb * triW.y
-                      + texture2D(uRockAlbedo, uvZ).rgb * triW.z;
+        vec3 rockTex;
+        float texAO;
+        vec3 N;
+        if (vCamDist > 4200.0) {
+          vec2 farUv = triW.y > max(triW.x, triW.z) ? uvY : (triW.x > triW.z ? uvX : uvZ);
+          rockTex = texture2D(uRockAlbedo, farUv).rgb;
+          texAO = 0.72;
+          N = baseN;
+        } else {
+          vec3 albMacro = texture2D(uRockAlbedo, uvX).rgb * triW.x
+                        + texture2D(uRockAlbedo, uvY).rgb * triW.y
+                        + texture2D(uRockAlbedo, uvZ).rgb * triW.z;
 
-        vec4 nrmMX = sampleRockNrm(uvX);
-        vec4 nrmMY = sampleRockNrm(uvY);
-        vec4 nrmMZ = sampleRockNrm(uvZ);
-        float aoMacro = nrmMX.w * triW.x + nrmMY.w * triW.y + nrmMZ.w * triW.z;
+          vec4 nrmMX = sampleRockNrm(uvX);
+          vec4 nrmMY = sampleRockNrm(uvY);
+          vec4 nrmMZ = sampleRockNrm(uvZ);
+          float aoMacro = nrmMX.w * triW.x + nrmMY.w * triW.y + nrmMZ.w * triW.z;
 
-        vec2 nXY_X = nrmMX.xy * 1.18;
-        vec2 nXY_Y = nrmMY.xy * 1.18;
-        vec2 nXY_Z = nrmMZ.xy * 1.18;
-        vec3 rockTex = albMacro;
-        float texAO = aoMacro;
+          vec2 nXY_X = nrmMX.xy * 1.18;
+          vec2 nXY_Y = nrmMY.xy * 1.18;
+          vec2 nXY_Z = nrmMZ.xy * 1.18;
+          rockTex = albMacro;
+          texAO = aoMacro;
 
-        if (microVis > 0.01) {
-          vec2 muvX = MICRO_ROT * (meterPos.zy * MICRO_SCALE) + vec2(0.37, 0.71);
-          vec2 muvY = MICRO_ROT * (meterPos.xz * MICRO_SCALE) + vec2(0.61, 0.23);
-          vec2 muvZ = MICRO_ROT * (meterPos.xy * MICRO_SCALE) + vec2(0.19, 0.83);
+          if (microVis > 0.01) {
+            vec2 muvX = MICRO_ROT * (meterPos.zy * MICRO_SCALE) + vec2(0.37, 0.71);
+            vec2 muvY = MICRO_ROT * (meterPos.xz * MICRO_SCALE) + vec2(0.61, 0.23);
+            vec2 muvZ = MICRO_ROT * (meterPos.xy * MICRO_SCALE) + vec2(0.19, 0.83);
 
-          vec3 albMicro = texture2D(uRockAlbedo, muvX).rgb * triW.x
-                        + texture2D(uRockAlbedo, muvY).rgb * triW.y
-                        + texture2D(uRockAlbedo, muvZ).rgb * triW.z;
+            vec3 albMicro = texture2D(uRockAlbedo, muvX).rgb * triW.x
+                          + texture2D(uRockAlbedo, muvY).rgb * triW.y
+                          + texture2D(uRockAlbedo, muvZ).rgb * triW.z;
 
-          vec4 nrmFX = sampleRockNrm(muvX);
-          vec4 nrmFY = sampleRockNrm(muvY);
-          vec4 nrmFZ = sampleRockNrm(muvZ);
-          float aoMicro = nrmFX.w * triW.x + nrmFY.w * triW.y + nrmFZ.w * triW.z;
+            vec4 nrmFX = sampleRockNrm(muvX);
+            vec4 nrmFY = sampleRockNrm(muvY);
+            vec4 nrmFZ = sampleRockNrm(muvZ);
+            float aoMicro = nrmFX.w * triW.x + nrmFY.w * triW.y + nrmFZ.w * triW.z;
 
-          // Modulate macro boulders with high-frequency fractured stone & porous grit (linear mean ~0.046)
-          vec3 microDetail = clamp(albMicro / 0.046, vec3(0.36), vec3(2.15));
-          rockTex = albMacro * mix(vec3(1.0), microDetail, microVis * 0.48);
-          texAO = mix(aoMacro, aoMacro * (0.36 + 0.64 * aoMicro), microVis);
+            // Modulate macro boulders with high-frequency fractured stone & porous grit (linear mean ~0.046)
+            vec3 microDetail = clamp(albMicro / 0.046, vec3(0.36), vec3(2.15));
+            rockTex = albMacro * mix(vec3(1.0), microDetail, microVis * 0.48);
+            texAO = mix(aoMacro, aoMacro * (0.36 + 0.64 * aoMicro), microVis);
 
-          float microBump = 0.86 * microVis;
-          nXY_X += (MICRO_ROT_T * nrmFX.xy) * microBump;
-          nXY_Y += (MICRO_ROT_T * nrmFY.xy) * microBump;
-          nXY_Z += (MICRO_ROT_T * nrmFZ.xy) * microBump;
+            float microBump = 0.86 * microVis;
+            nXY_X += (MICRO_ROT_T * nrmFX.xy) * microBump;
+            nXY_Y += (MICRO_ROT_T * nrmFY.xy) * microBump;
+            nXY_Z += (MICRO_ROT_T * nrmFZ.xy) * microBump;
+          }
+
+          // Exact Whiteout triplanar normal blending in object space -> rotate into world space
+          vec3 tX = vec3(nXY_X + LN.zy, abs(nrmMX.z) * LN.x);
+          vec3 tY = vec3(nXY_Y + LN.xz, abs(nrmMY.z) * LN.y);
+          vec3 tZ = vec3(nXY_Z + LN.xy, abs(nrmMZ.z) * LN.z);
+          vec3 localN = normalize(tX.zyx * triW.x + tY.xzy * triW.y + tZ.xyz * triW.z);
+          vec3 worldPerturbedN = normalize(vRotX * localN.x + vRotY * localN.y + vRotZ * localN.z);
+
+          float bumpFade = 1.0 - smoothstep(2200.0, 4200.0, vCamDist);
+          N = normalize(mix(baseN, worldPerturbedN, bumpFade));
         }
-
-        // Exact Whiteout triplanar normal blending in object space -> rotate into world space
-        vec3 tX = vec3(nXY_X + LN.zy, abs(nrmMX.z) * LN.x);
-        vec3 tY = vec3(nXY_Y + LN.xz, abs(nrmMY.z) * LN.y);
-        vec3 tZ = vec3(nXY_Z + LN.xy, abs(nrmMZ.z) * LN.z);
-        vec3 localN = normalize(tX.zyx * triW.x + tY.xzy * triW.y + tZ.xyz * triW.z);
-        vec3 worldPerturbedN = normalize(vRotX * localN.x + vRotY * localN.y + vRotZ * localN.z);
-
-        float bumpFade = 1.0 - smoothstep(2200.0, 6500.0, vCamDist);
-        vec3 N = normalize(mix(baseN, worldPerturbedN, bumpFade));
 
         // Combined baked geometry crater/crevice AO + texture packed Scharr cavity AO
         float cavityAO = clamp(mix(0.18, 1.18, texAO), 0.15, 1.0);

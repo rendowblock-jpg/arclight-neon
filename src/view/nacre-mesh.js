@@ -479,7 +479,10 @@ function createNacreTerrainMaterial(contact, axis) {
         const mat2 R2 = mat2(-0.55,  0.835, -0.835, -0.55);
         const mat2 R2T = mat2(-0.55, -0.835,  0.835, -0.55);
 
-        vec4 gMacro  = triNoiseGradRot(vLocalPos, wTri, 0.022, R0, R0);
+        // Skip expensive triplanar quintic gradients at distant orbital ranges (> 4.2 km) where bump fades out.
+        vec4 gMacro = camDist < 4200.0
+          ? triNoiseGradRot(vLocalPos, wTri, 0.022, R0, R0)
+          : vec4(0.5 + 0.24 * sin(vLocalPos.x * 0.024 + vLocalPos.z * 0.019) * cos(vLocalPos.y * 0.026), 0.0, 0.0, 0.0);
         vec4 gMeso   = mesoVis > 0.01 ? triNoiseGradRot(vLocalPos + gMacro.yzw * 12.0 + vec3(17.3, -9.1, 23.7), wTri, 0.125, R1, R1T) : vec4(0.5, 0.0, 0.0, 0.0);
         vec4 gFine   = fineVis > 0.01 ? triNoiseGradRot(vLocalPos + gMeso.yzw * 1.9 + vec3(-31.4, 14.2, 8.9), wTri, 0.72, R2, R2T) : vec4(0.5, 0.0, 0.0, 0.0);
         // 5.4 m per tile. Rotate the sample frame with the moon, and use

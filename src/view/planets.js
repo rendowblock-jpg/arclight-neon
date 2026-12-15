@@ -550,8 +550,8 @@ void main() {
 
   float atmoThick = max(uAtmoRadius - uSurfRadius, 1.0);
 
-  // Analytic optical depth integration (3 samples on Compat UHD 620, 4 on Balanced/Ultra).
-  int steps = uDetail ? 4 : 3;
+  // Analytic optical depth integration (2 samples on Compat UHD 620, 4 on Balanced/Ultra).
+  int steps = uDetail ? 4 : 2;
   float stepLen = segLen / float(steps);
   float optRayleigh = 0.0;
   float optInner = 0.0;
@@ -1264,11 +1264,14 @@ void main() {
   // Analytic planet-on-ring eclipse shadow (Vesper's sphere casting curved umbra across rings).
   vec3 relP = (vWorldPos - uCenter) / uPlanetRadius;
   float proj = dot(relP, uSunDir);
-  float perp = length(relP - uSunDir * proj);
-  float umbra = proj < 0.0 ? smoothstep(0.955, 1.045, perp) : 1.0;
-  // Subtle copper-amber atmospheric refraction rim right along the eclipse penumbra edge.
-  float penumbraAxis = (perp - 1.0) / 0.055;
-  float penumbraRim = proj < 0.0 ? exp(-(penumbraAxis * penumbraAxis)) * 0.45 : 0.0;
+  float umbra = 1.0;
+  float penumbraRim = 0.0;
+  if (proj < 0.0) {
+    float perp = length(relP - uSunDir * proj);
+    umbra = smoothstep(0.955, 1.045, perp);
+    float penumbraAxis = (perp - 1.0) / 0.055;
+    penumbraRim = exp(-(penumbraAxis * penumbraAxis)) * 0.45;
+  }
 
   // Rich warm champagne-gold / toasted-amber linear ice palette (preserves golden chroma through ACES!).
   vec3 colC = vec3(0.36, 0.23, 0.15);
@@ -1278,10 +1281,13 @@ void main() {
   ringAlbedo = mix(ringAlbedo, colA, smoothstep(1.50, 1.56, rNorm));
   ringAlbedo *= (0.84 + 0.24 * sin(rNorm * 92.0) * 0.5 + 0.18 * iceClumps);
 
-  // Forward-scattered golden backlit glow when viewing rings toward the sun.
+  // Forward-scattered golden backlit glow when viewing rings toward the sun (fast integer powers).
   float forwardDot = max(0.0, dot(viewDir, uSkySunDir));
-  float forwardScatter = safePow(forwardDot, 5.0) * 0.62 + safePow(forwardDot, 16.0) * 0.52;
-  float backScatter = 0.18 * safePow(max(0.0, -dot(viewDir, uSunDir)), 3.0);
+  float f2 = forwardDot * forwardDot;
+  float f4 = f2 * f2;
+  float forwardScatter = f4 * forwardDot * 0.62 + (f4 * f4) * (f4 * f4) * 0.52;
+  float bd = max(0.0, -dot(viewDir, uSunDir));
+  float backScatter = 0.18 * bd * bd * bd;
 
   vec3 sunLit = ringAlbedo * (0.045 + (1.02 + forwardScatter + backScatter) * umbra)
               + vec3(0.95, 0.42, 0.14) * penumbraRim * ringAlbedo

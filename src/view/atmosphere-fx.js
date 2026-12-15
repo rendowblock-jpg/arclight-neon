@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { randStream } from '../world/rng.js'
+import { getPBRTexturesSync } from './pbr-textures.js'
 
 /**
  * Studio-grade near-field environmental atmosphere (3 draw calls max, zero per-frame CPU loops):
@@ -71,17 +72,60 @@ export function createAtmosphereFX(scene) {
   scene.add(dustPoints)
 
   // 2. Dynamic GPU-wrapped Vesper Ring-Plane & Transit Lane Ice Crystal Field (1 instanced draw call)
-  // Uses pure GPU camera-centered periodic wrapping so flying anywhere inside Vesper's 3D physical rings
-  // fills space with sparkling tumbling ice chunks with ZERO CPU per-frame loop!
+  // Sculpted jagged glacial ice-rock shards textured with Nano Banana PBR albedo/normal maps so close-range
+  // ring flight looks crisp, high-contrast and photorealistic — zero low-poly flat white balls!
   const iceRand = randStream(4409)
-  const iceCount = 420
-  const iceGeo = new T.IcosahedronGeometry(1, 1)
-  const pAttr = iceGeo.getAttribute('position')
-  for (let i = 0; i < pAttr.count; i++) {
-    const vx = pAttr.getX(i), vy = pAttr.getY(i), vz = pAttr.getZ(i)
-    const fac = 0.78 + 0.34 * Math.abs(Math.sin(vx * 5.1 + vy * 3.7) * Math.cos(vz * 4.3))
-    pAttr.setXYZ(i, vx * fac * 1.25, vy * fac * 0.68, vz * fac * 0.92)
+  const iceCount = 240
+  const rawIce = new T.IcosahedronGeometry(1, 2)
+  const rawPos = rawIce.getAttribute('position')
+  const vMap = new Map()
+  const vArr = []
+  const iArr = []
+  for (let i = 0; i < rawPos.count; i++) {
+    const x = rawPos.getX(i), y = rawPos.getY(i), z = rawPos.getZ(i)
+    const key = `${Math.round(x * 1e4)},${Math.round(y * 1e4)},${Math.round(z * 1e4)}`
+    let idx = vMap.get(key)
+    if (idx === undefined) {
+      idx = vArr.length / 3
+      const l = Math.hypot(x, y, z) || 1
+      vArr.push(x / l, y / l, z / l)
+      vMap.set(key, idx)
+    }
+    iArr.push(idx)
   }
+  rawIce.dispose()
+  const iceGeo = new T.BufferGeometry()
+  iceGeo.setIndex(iArr)
+  const icePosAttr = new T.Float32BufferAttribute(vArr, 3)
+  const iceAo = new Float32Array(icePosAttr.count)
+  // Sculpt angular fracture cleavage planes + craggy strata into a believable shattered ring fragment.
+  const planes = [
+    [0.72, 0.56, 0.41, 0.54],
+    [-0.64, 0.42, 0.64, 0.50],
+    [0.24, -0.84, 0.48, 0.46],
+    [-0.52, -0.58, -0.63, 0.52],
+    [0.68, -0.22, -0.70, 0.55]
+  ]
+  for (let i = 0; i < icePosAttr.count; i++) {
+    const ux = icePosAttr.getX(i), uy = icePosAttr.getY(i), uz = icePosAttr.getZ(i)
+    const crag = Math.sin(ux * 6.3 + uy * 4.1) * Math.cos(uz * 5.7 - ux * 2.9) * 0.14
+               + Math.sin((ux - uz) * 11.4 + uy * 8.2) * 0.055
+    let r = 0.96 + crag
+    let cut = 0
+    for (let p = 0; p < planes.length; p++) {
+      const [nx, ny, nz, thr] = planes[p]
+      const d = ux * nx + uy * ny + uz * nz
+      if (d > thr) {
+        const t = (d - thr) / (1 - thr)
+        r -= t * t * 0.34
+        cut = Math.max(cut, t)
+      }
+    }
+    icePosAttr.setXYZ(i, ux * r * 1.32, uy * r * 0.64, uz * r * 0.96)
+    iceAo[i] = Math.max(0.32, Math.min(1.0, 0.88 + crag * 0.95 - cut * 0.24))
+  }
+  iceGeo.setAttribute('position', icePosAttr)
+  iceGeo.setAttribute('aAo', new T.Float32BufferAttribute(iceAo, 1))
   iceGeo.computeVertexNormals()
 
   const aCell = new Float32Array(iceCount * 3)
@@ -90,30 +134,35 @@ export function createAtmosphereFX(scene) {
     aCell[i * 3] = iceRand()
     aCell[i * 3 + 1] = iceRand()
     aCell[i * 3 + 2] = iceRand()
-    aMeta[i * 4] = 1.6 + Math.pow(iceRand(), 2.2) * 11.5
+    // Physically credible ring gravel & jagged 0.6 m .. 4.4 m ice-rock boulders (never giant smooth eggs).
+    aMeta[i * 4] = 0.62 + Math.pow(iceRand(), 2.8) * 3.85
     aMeta[i * 4 + 1] = iceRand() * 6.28318
-    aMeta[i * 4 + 2] = (iceRand() - 0.5) * 0.45
-    aMeta[i * 4 + 3] = 0.72 + iceRand() * 0.38
+    aMeta[i * 4 + 2] = (iceRand() - 0.5) * 0.38
+    aMeta[i * 4 + 3] = 0.58 + iceRand() * 0.44
   }
   iceGeo.setAttribute('aCell', new T.InstancedBufferAttribute(aCell, 3))
   iceGeo.setAttribute('aMeta', new T.InstancedBufferAttribute(aMeta, 4))
 
+  const pbrMaps = getPBRTexturesSync()
   const iceMat = new T.ShaderMaterial({
-    transparent: true,
+    transparent: false,
     depthWrite: true,
     uniforms: {
       uTime: { value: 0 },
-      uBox: { value: 780.0 },
+      uBox: { value: 520.0 },
       uDensity: { value: 0.35 },
       uSun: { value: new T.Vector3(0.86, 0.38, 0.055).normalize() },
-      uCamPos: { value: new T.Vector3() }
+      uCamPos: { value: new T.Vector3() },
+      uRockAlb: { value: pbrMaps.asteroidRockAlbedo },
+      uRockNrm: { value: pbrMaps.asteroidRockNrm }
     },
     vertexShader: `
       attribute vec3 aCell;
       attribute vec4 aMeta;
+      attribute float aAo;
       uniform float uTime, uBox, uDensity;
-      varying vec3 vNormalW, vWorldPos;
-      varying float vDist, vShade, vAlpha;
+      varying vec3 vNormalW, vWorldPos, vLocalPos, vLocalNorm;
+      varying float vDist, vShade, vAlpha, vAo;
 
       mat3 rotY(float a) { float c = cos(a), s = sin(a); return mat3(c,0.0,s, 0.0,1.0,0.0, -s,0.0,c); }
       mat3 rotX(float a) { float c = cos(a), s = sin(a); return mat3(1.0,0.0,0.0, 0.0,c,-s, 0.0,s,c); }
@@ -122,40 +171,55 @@ export function createAtmosphereFX(scene) {
         vec3 wrapped = fract(aCell - cameraPosition / uBox + 0.5) - 0.5;
         vec3 center = cameraPosition + wrapped * uBox;
         float dist = length(center - cameraPosition);
-        float edgeFade = (1.0 - smoothstep(uBox * 0.34, uBox * 0.49, dist)) * smoothstep(14.0, 38.0, dist);
-        // Scale crystals cleanly by local ring density (surges inside Vesper's 3D ring plane, thins in Cassini gap).
-        float activeScale = aMeta.x * edgeFade * clamp(uDensity * 1.15, 0.0, 1.35);
+        // Keep shards outside a clean 28 m foreground clearance bubble so none clip near the camera.
+        float edgeFade = (1.0 - smoothstep(uBox * 0.32, uBox * 0.48, dist)) * smoothstep(26.0, 62.0, dist);
+        float activeScale = aMeta.x * edgeFade * clamp(uDensity * 1.05, 0.0, 1.15);
 
         float ang = aMeta.y + uTime * aMeta.z;
         mat3 R = rotY(ang) * rotX(ang * 0.63 + aMeta.y);
         vec3 localP = R * (position * activeScale);
         vec3 wp = center + localP;
         vWorldPos = wp;
+        vLocalPos = position;
+        vLocalNorm = normalize(normal);
         vNormalW = normalize(R * normal);
         vDist = dist;
         vShade = aMeta.w;
+        vAo = aAo;
         vAlpha = edgeFade * clamp(uDensity * 1.25, 0.0, 1.0);
         gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
       }
     `,
     fragmentShader: `
       uniform vec3 uSun, uCamPos;
-      varying vec3 vNormalW, vWorldPos;
-      varying float vDist, vShade, vAlpha;
+      uniform sampler2D uRockAlb, uRockNrm;
+      varying vec3 vNormalW, vWorldPos, vLocalPos, vLocalNorm;
+      varying float vDist, vShade, vAlpha, vAo;
       void main() {
-        if (vAlpha < 0.03) discard;
+        if (vAlpha < 0.04) discard;
         vec3 n = normalize(vNormalW);
         vec3 v = normalize(uCamPos - vWorldPos);
-        float ndl = max(0.0, dot(n, uSun));
+        vec3 an = abs(normalize(vLocalNorm));
+        vec2 uv = an.y > max(an.x, an.z) ? vLocalPos.xz : (an.x > an.z ? vLocalPos.yz : vLocalPos.xy);
+        uv = uv * 0.65 + 0.5;
+        vec3 texAlb = texture2D(uRockAlb, uv).rgb;
+        vec3 texNrm = texture2D(uRockNrm, uv).rgb;
+        float cavity = clamp(0.48 + texNrm.b * 0.68, 0.40, 1.08);
+        float microSlope = (texNrm.r - 0.5) * 0.42 + (texNrm.g - 0.5) * 0.42;
+
+        float ndl = max(0.0, dot(n, uSun) + microSlope * 0.35);
         float ndv = clamp(dot(n, v), 0.0, 1.0);
-        float rim = pow(max(1.0 - ndv, 1e-4), 2.6);
-        float specBase = max(0.0, dot(reflect(-uSun, n), v));
-        float spec = specBase > 1e-4 ? pow(specBase, 28.0) : 0.0;
-        // Forward-scattered backlit translucent ice sheen + golden ring-light bounce.
-        float backScatter = pow(max(dot(-v, uSun), 1e-4), 4.0) * 0.42;
-        vec3 iceBase = mix(vec3(0.14, 0.20, 0.30), vec3(0.96, 0.88, 0.78), ndl) * vShade;
-        vec3 col = iceBase + vec3(1.0, 0.80, 0.48) * (rim * 0.55 + spec * 1.35 + backScatter);
-        gl_FragColor = vec4(col, vAlpha * 0.92);
+        float rim = pow(max(1.0 - ndv, 1e-4), 3.4);
+        vec3 h = normalize(uSun + v);
+        float specBase = max(0.0, dot(n, h) + microSlope * 0.25);
+        float spec = specBase > 1e-4 ? pow(specBase, 42.0) : 0.0;
+
+        // Dirty Saturnian water-ice + dusty silicate mineral palette (warm amber sunlit face, deep bronze-indigo shadow).
+        vec3 iceRock = mix(vec3(0.42, 0.34, 0.28), vec3(0.92, 0.84, 0.72), clamp(texAlb.r * 2.1, 0.0, 1.0)) * vShade;
+        vec3 shadowFill = vec3(0.065, 0.052, 0.062) + vec3(0.11, 0.072, 0.036) * smoothstep(-0.35, 0.65, -dot(n, uSun));
+        vec3 col = iceRock * (vec3(1.18, 0.98, 0.78) * pow(max(ndl, 1e-4), 0.92) * 1.45 + shadowFill) * vAo * cavity;
+        col += vec3(1.0, 0.84, 0.58) * (spec * 1.15 * ndl + rim * 0.34 * (0.25 + 0.75 * ndl));
+        gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -246,10 +310,11 @@ export function createAtmosphereFX(scene) {
     if (showIce) {
       iceMat.uniforms.uTime.value = time
       iceMat.uniforms.uCamPos.value.copy(camera.position)
-      // Tighten wrap volume inside Vesper's physical rings so sparkling ice boulders fill foreground depth.
+      // Keep open Vesper flight ultra-fast (48 shards), bloom to full 240 PBR glacial shards inside rings.
       const inRing = Boolean(planetProx?.inRingPlane)
-      iceMat.uniforms.uBox.value = inRing ? 350.0 : 740.0
-      iceMat.uniforms.uDensity.value = inRing ? Math.max(0.58, ringDens * 1.65) : 0.30
+      iceInst.count = inRing ? iceCount : 48
+      iceMat.uniforms.uBox.value = inRing ? 480.0 : 760.0
+      iceMat.uniforms.uDensity.value = inRing ? Math.max(0.55, ringDens * 1.35) : 0.28
     }
 
     // Chromatic hyperspace warp sheath
