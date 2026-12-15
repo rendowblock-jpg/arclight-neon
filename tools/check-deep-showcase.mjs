@@ -12,6 +12,7 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.woff2': 'font/woff2',
+  '.mp3': 'audio/mpeg',
   '.svg': 'image/svg+xml',
   '.jpg': 'image/jpeg',
   '.webp': 'image/webp'
@@ -76,6 +77,41 @@ async function verifyModularDist(browser) {
         return false
       }
     })
+    assert.ok(swRegistered, 'Modular pack must register its service worker')
+    await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller), null, {timeout:30000})
+    const button = action => page.locator(`[data-action="${action}"]`)
+    const notice = text => page.locator('.j-save-meta [role=status]').filter({hasText:text}).waitFor({ timeout: 12000 })
+    await page.keyboard.press('Tab')
+    await button('save-now').click()
+    await notice('Checkpoint saved')
+    const downloadPromise = page.waitForEvent('download', {timeout:10000})
+    await button('save-export').click()
+    const snapshot = await readFile(await (await downloadPromise).path())
+    const payload = JSON.parse(snapshot.toString('utf8'))
+    assert.match(payload.sha256, /^[a-f0-9]{64}$/i, 'Export must include a verifiable hash')
+    await page.locator('#importFile').setInputFiles({name:'roundtrip.json', mimeType:'application/json', buffer:snapshot})
+    await notice('Voyage restored')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('p')
+    await button('mixer').click()
+    assert.equal(await page.locator('.mix input').count(), 6)
+    const music = page.locator('[data-bus="music"]')
+    await music.focus()
+    await music.press('Home')
+    assert.equal(await music.inputValue(), '0')
+    await page.screenshot({path:'review/flight-mixer.png'})
+    await page.context().setOffline(true)
+    await page.reload({waitUntil:'domcontentloaded'})
+    await page.waitForFunction(() => document.body.dataset.ready === 'true', null, {timeout:45000})
+    await page.keyboard.press('Tab')
+    await notice('Checkpoint restored')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('p')
+    await button('mixer').click()
+    assert.equal(await music.inputValue(), '0', 'Mix must survive offline restart')
+    await button('mix-reset').click()
+    assert.equal(await music.inputValue(), '75')
+    console.log('Journal, playback settings, save round trip and offline restart verified')
     assert.deepEqual(errors, [], 'Modular dist/ had errors: ' + errors.join('; '))
     console.log(`Modular dist/ verified (${packEntries.length} SHA-256 files, build ${manifest.id}, SW=${swRegistered})`)
   } finally {

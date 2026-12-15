@@ -17,6 +17,10 @@ export const CUE_CAPTIONS = Object.freeze({
   approach: Object.freeze({ text: 'Gate aperture approach', bus: 'alerts', priority: 'normal' }),
   jump: Object.freeze({ text: 'Gate transit initiated', bus: 'engine', priority: 'high' }),
   arrive: Object.freeze({ text: 'Sector transit complete', bus: 'alerts', priority: 'high' }),
+  liftoff: Object.freeze({ text: 'Surface departure', bus: 'foley', priority: 'normal' }),
+  'echo-recorded': Object.freeze({ text: 'Echo record captured', bus: 'echo', priority: 'high' }),
+  'echo-filed': Object.freeze({ text: 'Discovery filed', bus: 'echo', priority: 'high' }),
+  'echo-finale': Object.freeze({ text: 'Meridian constellation aligned', bus: 'echo', priority: 'high' }),
   brake: Object.freeze({ text: 'Thrust reversers deployed', bus: 'foley', priority: 'normal' }),
   boost: Object.freeze({ text: 'Afterburner boost ignited', bus: 'engine', priority: 'normal' }),
   gear: Object.freeze({ text: 'Landing gear actuator', bus: 'foley', priority: 'normal' }),
@@ -59,6 +63,10 @@ const NOTES = {
   select: [880, 1318.51],
   approach: [329.63, 493.88, 659.26],
   arrive: [220, 329.63, 440, 659.26, 987.77],
+  liftoff: [146.83, 220, 293.66],
+  'echo-recorded': [329.63, 493.88, 659.26],
+  'echo-filed': [493.88, 659.26, 987.77],
+  'echo-finale': [164.81, 246.94, 329.63, 493.88, 659.26, 987.77],
   alert: [587.33, 587.33],
   warning: [523.25, 392.0],
   clearance: [440, 554.37, 659.26]
@@ -227,13 +235,19 @@ export class FlightAudio {
    */
   setMusicMode(mode) {
     if (!['synthwave', 'ambient', 'off'].includes(mode)) return this.musicMode
+    if (this.musicMode === mode) return mode
     this.musicMode = mode
     if (this.synthwave) {
       this.synthwave.active = mode === 'synthwave'
       if (mode === 'synthwave') this.synthwave.resetSchedule()
     }
     if (this.ctx && this.score) {
-      this.score.gain.setTargetAtTime(mode === 'off' ? 0 : 1, this.ctx.currentTime, 0.14)
+      const now = this.ctx.currentTime
+      this.score.gain.setTargetAtTime(mode === 'off' ? 0 : 1, now, 0.14)
+      // Old voices may have 16 s of scheduled notes. Fade their own submix
+      // without retriggering their remaining envelopes on the new soundtrack.
+      this.synthMix.gain.setTargetAtTime(mode === 'synthwave' ? 1 : 0, now, 0.16)
+      this.ambientMix.gain.setTargetAtTime(mode === 'ambient' ? 1 : 0, now, 0.16)
     }
     return this.musicMode
   }
@@ -269,7 +283,7 @@ export class FlightAudio {
    * Triggers a contextual spacecraft/navigation/ATC/Echo voice callout directly.
    */
   announce(eventId, opts = {}) {
-    if (!this.voiceEnabled) return false
+    if (!this.enabled || !this.voiceEnabled || isDocumentHidden()) return false
     if (this.paused && !opts.force) return false
     return this.voice.announce(eventId, opts)
   }
@@ -367,7 +381,7 @@ export class FlightAudio {
       }
       if (this.voiceEnabled) {
         setTimeout(() => {
-          if (this.enabled && !this.paused) this.voice.announce('online')
+          this.announce('online')
         }, 320)
       }
     }
@@ -398,6 +412,7 @@ export class FlightAudio {
       c.resume().catch(() => {})
       this.lastMix = -1
     } else {
+      if (this.voice.speaking || this.voice.queue.length) this.voice.cancelAll()
       this.sleepTimer = setTimeout(() => {
         if (this.ctx === c && (!this.enabled || isDocumentHidden())) {
           c.suspend().catch(() => {})
@@ -451,6 +466,8 @@ export class FlightAudio {
 
     // Score sub-bus (warp attenuation & music mode off-gate)
     this.score = level(c, this.buses.music, this.musicMode === 'off' ? 0 : 1)
+    this.synthMix = level(c, this.score, this.musicMode === 'synthwave' ? 1 : 0)
+    this.ambientMix = level(c, this.score, this.musicMode === 'ambient' ? 1 : 0)
 
     // Short dark reflections give instruments, voice comms, and Echo returns a shared acoustic space.
     this.room = c.createDelay(0.5)
@@ -467,7 +484,7 @@ export class FlightAudio {
     }
 
     // Attach Electro-Wave Synth-Wave score engine & ARIA-07 voice DSP engine
-    this.synthwave = new ElectroWaveEngine(c, this.score, this.noise, x => this.effectivePan(x))
+    this.synthwave = new ElectroWaveEngine(c, this.synthMix, this.noise, x => this.effectivePan(x))
     this.synthwave.setSector(this.sector)
     this.synthwave.active = this.musicMode === 'synthwave'
     this.voice.attachAudio(c, this.buses.alerts, this.noise, x => this.effectivePan(x))
@@ -668,13 +685,13 @@ export class FlightAudio {
 
     const depletedNow = Boolean(ext.depleted)
     if (depletedNow && !this._wasDepleted && !this.paused && this.enabled) {
-      this.voice.announce('boost-empty')
+      this.announce('boost-empty')
     }
     this._wasDepleted = depletedNow
 
     const atmoHot = this.atmoIntensity > 0.38
     if (atmoHot && !this._wasAtmo && !this.paused && this.enabled) {
-      this.voice.announce('atmo')
+      this.announce('atmo')
     }
     this._wasAtmo = atmoHot
 
@@ -799,7 +816,7 @@ export class FlightAudio {
         voice.type = i % 2 === 0 ? 'sine' : 'triangle'
         voice.frequency.value = hz
         const p = this.effectivePan([-0.6, 0.55, -0.35, 0.42, -0.5, 0.3][i])
-        const dest = pan(c, this.score, p)
+        const dest = pan(c, this.ambientMix, p)
         const amp = envelope(c, dest, start, 0.017, 0.08, 3.6)
         amp.connect(this.room)
         voice.connect(amp)
@@ -809,7 +826,7 @@ export class FlightAudio {
       const pad = c.createOscillator()
       pad.type = 'sine'
       pad.frequency.value = midiToHz(cluster[0] - 24)
-      const padAmp = level(c, this.score, 0)
+      const padAmp = level(c, this.ambientMix, 0)
       padAmp.gain.setValueAtTime(0, t)
       padAmp.gain.linearRampToValueAtTime(0.022, t + 3.2)
       padAmp.gain.linearRampToValueAtTime(0, t + 11.5)
@@ -830,7 +847,7 @@ export class FlightAudio {
         voice.frequency.value = hz
         voice.detune.linearRampToValueAtTime(i % 2 ? 7 : -7, start + 15)
         const p = this.effectivePan([0, -0.36, 0.42, -0.18][i])
-        const dest = filter(c, pan(c, this.score, p), 'lowpass', i === 0 ? 180 : 420, 0.7)
+        const dest = filter(c, pan(c, this.ambientMix, p), 'lowpass', i === 0 ? 180 : 420, 0.7)
         const amp = level(c, dest, 0)
         amp.gain.setValueAtTime(0, start)
         amp.gain.linearRampToValueAtTime(0.024 - i * 0.003, start + 4.8)
@@ -852,7 +869,7 @@ export class FlightAudio {
       voice.frequency.value = hz
       voice.detune.linearRampToValueAtTime(i % 2 ? 5 : -5, start + 16)
       const p = this.effectivePan([0, -0.43, 0.57, -0.2][i])
-      const amp = level(c, pan(c, this.score, p), 0)
+      const amp = level(c, pan(c, this.ambientMix, p), 0)
       amp.gain.setValueAtTime(0, start)
       amp.gain.linearRampToValueAtTime(0.027 - i * 0.003, start + 4)
       amp.gain.linearRampToValueAtTime(0, start + 16)
@@ -1030,7 +1047,7 @@ export class FlightAudio {
         this.tone(t + i * 0.095, hz, hz, 0.052 / (1 + 0.12 * i), 0.014, 1.15, i % 2 ? 0.32 : -0.32, this.buses.echo, true)
       })
     } else if (NOTES[name]) {
-      const long = name === 'arrive' || name === 'approach'
+      const long = name === 'arrive' || name === 'approach' || name === 'echo-finale'
       const step = long ? 0.23 : name === 'alert' || name === 'warning' ? 0.18 : 0.075
       const busName = CUE_CAPTIONS[name]?.bus || 'ui'
       const destBus = this.buses[busName] || this.flight

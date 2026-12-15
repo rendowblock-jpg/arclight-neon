@@ -59,7 +59,7 @@ export function renderJournalHTML({ expeditionData, echoSnapshot, saveStatus, cu
       <div><b>${mainDone} / ${mainNeeds.length}</b><span>Critical Paths</span></div>
       <div><b>${receipts.length}</b><span>Station Receipts</span></div>
     </div>
-    ${finaleReady ? `<button class="primary" data-action="finale">Launch Meridian Constellation Finale →</button>` : ''}
+    ${finaleReady ? `<button class="primary" data-action="finale">Meridian finale · Align at station →</button>` : ''}
     <div class="j-sectors">${sectorCards}</div>
     <div class="j-save-bar">
       <div class="j-save-meta"><span>SAVE STATUS</span><strong>${persistenceLabel}</strong></div>

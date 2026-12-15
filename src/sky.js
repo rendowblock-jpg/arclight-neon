@@ -248,12 +248,13 @@ export async function createSky(scene) {
     vertexShader: SKY_VERTEX_SHADER,
     fragmentShader: SKY_FRAGMENT_SHADER,
     depthWrite: false,
-    depthTest: false
+    depthTest: true
   })
   const bg = new T.Mesh(bgGeo, bgMat)
   bg.name = 'DeepSpaceSkyBackdrop'
   bg.frustumCulled = false
-  bg.renderOrder = -200
+  // Depth one, drawn after opaque surfaces so hidden sky pixels are rejected.
+  bg.renderOrder = 800
   scene.add(bg)
 
   // 38,000 spectral stars distributed uniformly on the celestial sphere.
@@ -286,7 +287,7 @@ export async function createSky(scene) {
 
   const starMat = new T.ShaderMaterial({
     uniforms: starUniforms,
-    depthTest: false,
+    depthTest: true,
     depthWrite: false,
     toneMapped: false,
     blending: T.AdditiveBlending,
@@ -296,7 +297,7 @@ export async function createSky(scene) {
 
   const points = new T.Points(starGeo, starMat)
   points.name = 'SpectralStarfield'
-  points.renderOrder = -199
+  points.renderOrder = 801
   points.frustumCulled = false
   scene.add(points)
 

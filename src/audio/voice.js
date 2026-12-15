@@ -579,12 +579,24 @@ export class AvionicsVoiceEngine {
   }
 
   _drainNext() {
+    // A new cue may already have started during the prior cue's release.
+    // A stale timeout must never clear or replace that active source.
+    if (this.speaking || this.releaseTimer != null) return
     if (!this.enabled || !this.queue.length) {
       this.speaking = false
       return
     }
     const item = this.queue.shift()
     this._playItem(item)
+  }
+
+  _release(token, delay) {
+    if (token !== this._playToken) return
+    this.speaking = false
+    this.releaseTimer = setTimeout(() => {
+      this.releaseTimer = null
+      if (token === this._playToken) this._drainNext()
+    }, delay)
   }
 
   _playItem(item) {
@@ -611,7 +623,9 @@ export class AvionicsVoiceEngine {
       this._playPreChime(this.ctx.currentTime + 0.004, item)
     }
 
-    const hasSpeech = typeof window !== 'undefined' && typeof window.SpeechSynthesisUtterance === 'function' && window.speechSynthesis
+    // Browser speech bypasses the master gain. Never substitute it for
+    // a recorded clip while the audio device is suspended or muted.
+    const hasSpeech = canAudio && !item.useStudioClip && typeof window !== 'undefined' && typeof window.SpeechSynthesisUtterance === 'function' && window.speechSynthesis
     if (hasSpeech && this.volume > 0.02) {
       try {
         if (!this.voices.primary) this._refreshVoices()
@@ -632,8 +646,7 @@ export class AvionicsVoiceEngine {
           clearTimeout(this._watchdogTimer)
           this.activeTimer = null
           this._watchdogTimer = null
-          this.speaking = false
-          setTimeout(() => this._drainNext(), 220)
+          this._release(token, 220)
         }
         utter.onend = finish
         utter.onerror = finish
@@ -661,8 +674,7 @@ export class AvionicsVoiceEngine {
       return
     }
     if (!buffer) {
-      this.speaking = false
-      setTimeout(() => this._drainNext(), 160)
+      this._release(token, 160)
       return
     }
 
@@ -710,8 +722,7 @@ export class AvionicsVoiceEngine {
       if (item.persona.quindar && this.ctx && this.output && this.ctx.state === 'running') {
         this._playOutQuindar(this.ctx.currentTime + 0.02)
       }
-      this.speaking = false
-      setTimeout(() => this._drainNext(), 240)
+      this._release(token, 240)
     }
     src.onended = finish
     src.start(startAt)
@@ -762,6 +773,8 @@ export class AvionicsVoiceEngine {
 
   _abortActiveSpeech() {
     this._playToken++
+    clearTimeout(this.releaseTimer)
+    this.releaseTimer = null
     clearTimeout(this.activeTimer)
     clearTimeout(this._watchdogTimer)
     this.activeTimer = null

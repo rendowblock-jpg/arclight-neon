@@ -33,6 +33,9 @@ jobs:
       - name: Run full unit & integration test suite
         run: npm test
 
+      - name: Reject stale checked-in game packages before rebuilding
+        run: npm run verify:bundles
+
       - name: Build offline standalone Arclight.html
         run: npm run build
 

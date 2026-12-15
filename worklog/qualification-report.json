@@ -1,59 +1,64 @@
 {
-  "startedAt": "2026-12-14T20:35:44.884Z",
-  "finishedAt": "2026-12-14T20:39:39.261Z",
+  "startedAt": "2026-12-15T12:23:43.889Z",
+  "finishedAt": "2026-12-15T12:29:08.094Z",
   "referenceHash": "16a75c32565bf3b3e5fc23c0b5c0a61e582dbfc9ffe36829e125f5009ed0fee3",
-  "candidateHash": "7ed7e7f75711a0f30897fa5a93bf79e8ef849dde7ef14465edb394f175848b43",
+  "candidateHash": "4bd5f2bf6b3fbd54a4938085be58cf46ca18e7ef06c7987309f0929aef1239a3",
   "immutableVerified": true,
   "steps": [
     {
       "label": "Reference Integrity",
       "status": "pass",
-      "durationMs": 127
+      "durationMs": 119
     },
     {
       "label": "Unit & Simulation Tests",
       "status": "pass",
-      "durationMs": 1661
+      "durationMs": 12327
     },
     {
       "label": "Build Offline Classic Bundle",
       "status": "pass",
-      "durationMs": 530
+      "durationMs": 840
     },
     {
       "label": "Build Modular SW Pack",
       "status": "pass",
-      "durationMs": 516
+      "durationMs": 604
     },
     {
       "label": "Touch Mobile QA (390x844)",
       "status": "pass",
-      "durationMs": 8401
+      "durationMs": 11110
     },
     {
       "label": "Flight & Route QA (1366x768)",
       "status": "pass",
-      "durationMs": 72959
+      "durationMs": 79962
     },
     {
       "label": "Cinematic & Isolation QA (1600x900)",
       "status": "pass",
-      "durationMs": 65231
+      "durationMs": 74048
     },
     {
       "label": "B04/B06 Focus & Drift QA",
       "status": "pass",
-      "durationMs": 11831
+      "durationMs": 19080
     },
     {
       "label": "2027 Graphics, Echo, Holomap & Nacre QA",
       "status": "pass",
-      "durationMs": 54412
+      "durationMs": 61769
     },
     {
       "label": "Deep Showcase & Modular SW Pack QA",
       "status": "pass",
-      "durationMs": 18599
+      "durationMs": 33933
+    },
+    {
+      "label": "Planet, asteroid, stations, rings, surface and cockpit",
+      "status": "pass",
+      "durationMs": 30296
     }
   ]
 }

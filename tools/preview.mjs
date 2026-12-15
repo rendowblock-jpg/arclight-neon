@@ -80,7 +80,13 @@ try {
     await page.locator('#actions [data-action="map"]').tap()
     await page.waitForTimeout(250)
     await snap('touch-map')
-    await page.locator('[data-action="go"]').tap()
+    const engage = page.getByRole('button', { name: 'Engage Autopilot' })
+    const usable = await engage.evaluate(el => {
+      const r = el.getBoundingClientRect(), chart = document.querySelector('#holoStage').getBoundingClientRect()
+      return r.top >= chart.top && r.bottom <= chart.bottom && r.width > 70 && r.height >= 30
+    })
+    assert.ok(usable, 'The flight control must fit inside the chart on touch screens')
+    await engage.tap()
     await page.waitForFunction(() => +document.querySelector('#speed').textContent > 100)
     await page.locator('#actions [data-action="view"]').tap()
     await page.locator('#actions [data-action="view"]').tap()

@@ -10,7 +10,7 @@ import { createHUD, $ } from './hud.js'
 import { createInputController } from './platform/input.js'
 import { MAX_SAVE_BYTES, VoyageStore } from './platform/storage.js'
 import { createCaptionFeed } from './platform/captions.js'
-import { createSettingsStore } from './platform/accessibility.js'
+import { createSettingsStore, DEFAULT_SETTINGS } from './platform/accessibility.js'
 import { createHolomap } from './view/holomap.js'
 import { getStationForSector } from './world/expedition.js'
 import { renderJournalHTML } from './view/journal.js'
@@ -73,15 +73,16 @@ function onMissionEvent(ev) {
     audio.cue('echo-fix')
     hud?.notice('Signal triangulated — fly within 180 m to inspect')
   } else if (ev.kind === 'echo-recorded') {
-    audio.cue('arrive')
+    audio.cue('echo-recorded')
     hud?.notice('Echo record captured — return to station to file')
+    checkpointSave('echo-recorded').catch(() => {})
   } else if (ev.kind === 'echo-filed') {
-    audio.cue('arrive')
+    audio.cue('echo-filed')
     hud?.notice('Discovery filed — world updated')
     checkpointSave('echo-filed').catch(() => {})
   } else if (ev.kind === 'echo-finale') {
-    audio.cue('arrive')
-    hud?.notice('Meridian constellation ready for alignment')
+    audio.cue('echo-finale')
+    hud?.notice('Constellation aligned · Flight ribbon projected')
   } else if (ev.kind === 'dock-cleared') {
     audio.cue('clearance', { caption: ev.payload?.caption || 'Station docking bay cleared.' })
   } else if (ev.kind === 'dock-captured') {
@@ -93,10 +94,10 @@ function onMissionEvent(ev) {
     hud?.notice('Undocked — clear of bay')
   } else if (ev.kind === 'touchdown') {
     audio.cue('touchdown')
-    hud?.notice('Nacre touchdown locked')
+    hud?.notice(ev.payload?.padId === 'rim-pad' ? 'Rim Observatory · Keep Echo active for 2 s to record' : 'Nacre touchdown locked')
     checkpointSave('nacre-touchdown').catch(() => {})
   } else if (ev.kind === 'liftoff') {
-    audio.cue('engage')
+    audio.cue('liftoff')
     hud?.notice('Liftoff — ascending to Nacre orbit')
   }
 }
@@ -157,7 +158,7 @@ function checkpointSave(reason = 'manual') {
   })
 }
 
-// Hysteresis-locked dynamic resolution tracker (trimmed average avoids spike thrashing).
+// Adaptive quality responds to sustained frame misses and recovers gradually.
 const intervalRing = []
 let lastScaleAdjust = 0
 let highLoadStart = 0
@@ -169,26 +170,25 @@ function updateDynamicResolution(frameMs, now) {
   if (!settings.state.autoScale || flight.jump > 0 || intervalRing.length < 60) return
   if (now - lastScaleAdjust < 1500) return
 
-  const sorted = [...intervalRing].sort((a, b) => a - b)
-  const trimCount = Math.max(1, Math.floor(sorted.length * 0.92))
-  let sum = 0
-  for (let i = 0; i < trimCount; i++) sum += sorted[i]
-  const avgMs = sum / trimCount
-
-  if (avgMs > 23.0) {
+  // Count missed refreshes directly. Ignore isolated shader compiles and
+  // avoid cloning and sorting 90 entries on every flight frame.
+  let late = 0
+  for (let i = 0; i < intervalRing.length; i++) if (intervalRing[i] > 22) late++
+  const load = late / intervalRing.length
+  if (load > 0.105) {
     lowLoadStart = 0
     if (!highLoadStart) highLoadStart = now
-    if (now - highLoadStart >= 2500 && scene.quality > 0.72) {
+    if (now - highLoadStart >= 1050 && scene.quality > 0.72) {
       scene.quality = Math.max(0.72, +(scene.quality - 0.08).toFixed(2))
       scene.resize()
       lastScaleAdjust = now
       highLoadStart = 0
       intervalRing.length = 0
     }
-  } else if (avgMs < 17.6) {
+  } else if (load < 0.025) {
     highLoadStart = 0
     if (!lowLoadStart) lowLoadStart = now
-    if (now - lowLoadStart >= 5000 && scene.quality < 1) {
+    if (now - lowLoadStart >= 7500 && scene.quality < 1) {
       scene.quality = Math.min(1, +(scene.quality + 0.06).toFixed(2))
       scene.resize()
       lastScaleAdjust = now
@@ -318,24 +318,30 @@ function showMap() {
       `<button data-action="route1" class="${chosen === 1 ? 'selected' : ''}"><span>${b.gate} Gate</span><span>${distanceText(gates[1].pos.distanceTo(flight.pos))}</span></button>` +
     '</div>' +
     menuButton('tour', 'Launch cinematic orbital tour', 'J') +
-    '<p class="help">Drag to orbit, scroll to zoom, click any gate, station, Echo lead, or Nacre pad — double-click or use the chart bar above to engage autopilot.</p>'
+    '<p class="help">Select a destination, then set your target or engage autopilot. Drag to orbit and scroll to zoom.</p>'
 
   const stage = $('#holoStage')
   if (stage) {
     activeHolomap = createHolomap(stage, {
       graph: WORLD_GRAPH,
       initialTab: flight.sectorInfo.id,
-      selectedTargetId: flight.gate.id,
+      initialSector: flight.sector,
+      reducedMotion: settings.state.reducedMotion,
+      initialTargetId: missionSnapshot?.waypoint?.id || flight.gate.id,
       onSelect: target => {
-        const gIdx = gates.findIndex(g => g.id === target.id)
-        if (gIdx >= 0) {
-          chosen = gIdx
-          flight.select(gIdx)
-          sheet.querySelectorAll('.quick-routes button').forEach((btn, idx) => btn.classList.toggle('selected', idx === chosen))
-        } else {
-          mission.trackEntityById(target.id, clock.simTime)
-          hud.notice('Waypoint  ·  ' + target.name)
+        const idx = gates.findIndex(g => g.id === target.id)
+        if (idx >= 0) chosen = idx
+        sheet.querySelectorAll('.quick-routes button').forEach((btn, i) => btn.classList.toggle('selected', i === idx))
+      },
+      onConfirm: target => {
+        const idx = target.sectorIndex === flight.sector
+          ? gates.findIndex(g => g.id === target.id)
+          : gates.findIndex((_, i) => flight.dest(i) === target.sectorIndex)
+        if (idx >= 0) {
+          chosen = idx
+          return action('plot')
         }
+        action('track:' + target.id)
       },
       onAutopilot: target => {
         const gIdx = gates.findIndex(g => g.id === target.id)
@@ -404,6 +410,23 @@ function showControls() {
     primary('return', 'Resume flight')
 }
 
+function showMixer() {
+  const labels = { music: 'Score', alerts: 'Voice & alerts', engine: 'Engines', foley: 'Mechanics', echo: 'Echo', ui: 'Interface' }
+  sheet.innerHTML = '<div class="mix">' + Object.entries(labels).map(([bus,label]) => {
+    const percent = Math.round(100 * settings.state.volumes[bus])
+    return `<label><span>${label}</span><input type="range" min="0" max="100" value="${percent}" data-bus="${bus}" aria-label="${label}"><output>${percent}%</output></label>`
+  }).join('') + '</div>' + menuButton('mix-reset', 'Restore mix defaults') + primary('mix-back', 'Back to flight settings')
+}
+
+sheet.addEventListener('input', event => {
+  const bus = event.target.dataset.bus
+  if (!Object.hasOwn(settings.state.volumes, bus)) return
+  const volume = Number(event.target.value) / 100
+  settings.state.volumes[bus] = audio.setBusVolume(bus, volume)
+  event.target.nextElementSibling.textContent = event.target.value + '%'
+  settings.save()
+})
+
 function showPause() {
   disposeHolomap()
   const tierShort = { compat: 'Compat', balanced: 'Balanced', ultra: 'Ultra' }[settings.state.graphicsTier] || 'Compat'
@@ -421,6 +444,8 @@ function showPause() {
       menuButton('voiceToggle', 'Flight voice', settings.state.voiceComms ? 'ARIA-07' : 'Off') +
       menuButton('audio', 'Master sound', sound ? 'On' : 'Muted') +
       menuButton('monoToggle', 'Mono mix', settings.state.monoAudio ? 'On' : 'Off') +
+      menuButton('mixer', 'Audio mixer', '6 channels') +
+      menuButton('autoScale', 'Resolution', settings.state.autoScale ? 'Adaptive' : 'Fixed') +
       '<div class="pause-sec">Display &amp; Accessibility</div>' +
       menuButton('quality', 'Graphics', tierShort) +
       menuButton('captionsToggle', 'Captions', settings.state.captions ? 'On' : 'Off') +
@@ -447,6 +472,7 @@ function menu(name) {
   chosen = flight.targetIndex
   $('#dialogTitle').textContent = ({
     pause: 'Flight paused',
+    mixer: 'Audio mixer',
     map: '3D Star chart',
     journal: 'Expedition journal',
     controls: 'Flight controls'
@@ -455,6 +481,7 @@ function menu(name) {
   if (name === 'map') showMap()
   if (name === 'journal') showJournal()
   if (name === 'pause') showPause()
+  if (name === 'mixer') showMixer()
   if (name === 'controls') showControls()
   if (!dialog.open) dialog.showModal()
   dialog.scrollTop = 0
@@ -512,12 +539,18 @@ function action(name) {
     return
   }
   if (name === 'finale') {
-    mission.finaleReplay = mission.echo.buildFinaleReplay()
-    mission.finaleActive = true
-    mission.echo.setActive(true)
+    const ready = mission.getContextAction(flight, clock.simTime)?.id === 'finale'
     menu(null)
-    audio.cue('arrive')
-    hud.notice('Constellation aligned  ·  Flight ribbon projected')
+    if (ready) action('context')
+    else if (mission.finaleActive) hud.notice('Constellation replay active')
+    else if (flight.sector !== 0) {
+      const gate = flight.gates.findIndex((_, i) => flight.dest(i) === 0)
+      if (gate >= 0) flight.select(gate)
+      hud.notice('Kepler Gate selected · Dock at Meridian to align')
+    } else {
+      mission.trackEntityById('kepler.meridian', clock.simTime)
+      hud.notice('Meridian selected · Dock and file open recordings')
+    }
     return
   }
   if (name === 'telemetry') {
@@ -541,7 +574,7 @@ function action(name) {
     const routeIdx = flight.gates.findIndex((g, idx) => flight.dest(idx) === destIdx)
     if (routeIdx >= 0) {
       chosen = routeIdx
-      mission.clearTrackedTarget?.()
+      mission.trackEntityById(null)
       if (flight.auto) flight.autopilot(false)
       flight.select(routeIdx)
       menu(null)
@@ -561,6 +594,7 @@ function action(name) {
     if (section || tour || flight.jump) return
     const res = mission.executeContextAction(flight, clock.simTime)
     missionSnapshot = mission.tick(0, flight, {}, DEFAULT_ROCK_CATALOG, clock.simTime, Boolean(tour))
+    if (res?.id === 'finale' && res.saveNeeded) checkpointSave('finale').catch(() => {})
     if (res && !res.result?.ok && res.result?.reason) hud.notice(res.result.reason)
     return
   }
@@ -625,6 +659,23 @@ function action(name) {
     audio.cue('click')
     if (section === 'pause') showPause()
     return
+  }
+  if (name === 'mixer') return menu('mixer')
+  if (name === 'mix-back') return menu('pause')
+  if (name === 'mix-reset') {
+    for (const [bus, level] of Object.entries(DEFAULT_SETTINGS.volumes)) {
+      settings.state.volumes[bus] = audio.setBusVolume(bus, level)
+    }
+    settings.save()
+    return showMixer()
+  }
+  if (name === 'autoScale') {
+    settings.set('autoScale', !settings.state.autoScale)
+    intervalRing.length = 0
+    lowLoadStart = highLoadStart = 0
+    scene.quality = 1
+    scene.resize()
+    return showPause()
   }
   if (name === 'musicMode') {
     const order = ['synthwave', 'ambient', 'off']
@@ -703,12 +754,14 @@ function action(name) {
     chosen = Number(name.slice(-1))
     sheet.querySelectorAll('.quick-routes button').forEach((btn, idx) => btn.classList.toggle('selected', idx === chosen))
     if (activeHolomap && flight.gates[chosen]) {
+      activeHolomap.setTab(flight.sectorInfo.id)
       activeHolomap.selectTarget(flight.gates[chosen].id, { notify: false })
     }
     audio.cue('select')
     return
   }
   if (name === 'plot' || name === 'go') {
+    mission.trackEntityById(null)
     if (flight.auto) flight.autopilot(false)
     flight.select(chosen)
     menu(null)
@@ -846,6 +899,7 @@ function frame(now) {
 async function launch() {
   settings.applyDOM()
   audio.setMono(settings.state.monoAudio)
+  for (const [bus, volume] of Object.entries(settings.state.volumes)) audio.setBusVolume(bus, volume)
   audio.setMusicMode(settings.state.musicMode)
   audio.setVoiceEnabled(settings.state.voiceComms)
   audio.setCaptionHandler((entry, meta) => {
@@ -910,7 +964,7 @@ async function launch() {
       } else if (tour && !section) {
         stopTour(true)
       } else {
-        menu(section ? null : 'pause')
+        menu(section === 'mixer' ? 'pause' : section ? null : 'pause')
       }
     },
     onWake: wake,

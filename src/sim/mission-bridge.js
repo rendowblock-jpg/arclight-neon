@@ -194,7 +194,12 @@ export class MissionBridge {
 
     // 3. Landed on Nacre
     if (nacre?.landed) {
-      return { id: 'liftoff', label: 'Ignite Liftoff Thrusters', key: 'Enter', kind: 'amber' }
+      const observing = nacre.padId === 'rim-pad' && echo?.selectedSiteId === 'umbra.rim' &&
+        echo.selectedState !== 'recorded' && echo.selectedState !== 'filed'
+      const label = observing
+        ? (echo.active ? 'Liftoff · Cancel observation' : 'Liftoff · X to observe Rim')
+        : 'Ignite Liftoff Thrusters'
+      return { id: 'liftoff', label, key: 'Enter', kind: 'amber' }
     }
 
     // 4. Inside Nacre gravity well
@@ -284,7 +289,7 @@ export class MissionBridge {
       const velocityTarget = input?.matchVel && tracked?.sectorIndex === flight.sector &&
         (tracked.entity?.frame === 'nacre' || tracked.anchor) ? tracked.pos : null
       this.lastNacreSnap = this.nacre.tick(dt, flight, input, timeSec, berthControlled, velocityTarget)
-      this.echo.tick(dt, flight, rockCatalog, timeSec)
+      this.echo.tick(dt, flight, rockCatalog, timeSec, this.lastNacreSnap)
     } else {
       this.lastNacreSnap = this.nacre.getTelemetry()
     }

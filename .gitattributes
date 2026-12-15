@@ -1,0 +1,4 @@
+# Keep the verified game packages byte-exact on Windows and Linux.
+/Arclight.html -text
+/reference/Arclight.html -text
+/dist/** -text

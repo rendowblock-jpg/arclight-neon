@@ -15,6 +15,7 @@
     "check:cockpit": "node tools/preview.mjs cockpit 1600 900",
     "probe:1366": "node handoff/probe.mjs Arclight.html 1366 768",
     "probe:1080": "node handoff/probe.mjs Arclight.html 1920 1080",
+    "verify:bundles": "node tools/build.mjs --verify && node tools/build-modular.mjs --verify",
     "verify:ref": "node handoff/verify.mjs --reference-only",
     "test": "node --test \"tests/*.test.mjs\""
   },

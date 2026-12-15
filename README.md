@@ -2,17 +2,17 @@
 
 Open **[Arclight.html](./Arclight.html)** directly in Chrome or Edge with WebGL 2 enabled for the zero-setup single-file offline release, or serve **[dist/index.html](./dist/index.html)** over localhost / HTTPS for the modular content-hashed distribution with atomic Service Worker offline caching. Sound initializes on the first keyboard or pointer interaction (**V** toggles mute).
 
-## What’s inside
+## First flight
+
+[Open the illustrated flight guide](guide/FLIGHT.md) for a complete trip to Nacre and back. For automatic recovery, run `node tools/serve.mjs` and open [the local game](http://127.0.0.1:4173/). The standalone file keeps checkpoints in memory for that session. Export your voyage from the journal before closing that version.
 
 ![Kepler Reach in chase view](guide/kepler.png)
 
-- **Deterministic 120 Hz Flight & 6-DOF Control**: Fixed-timestep simulation (`120 Hz` physics with sub-tick interpolation) and unified swept segment collision solving eliminate high-speed tunneling at every display refresh rate. Fly smoothly in assisted **Coupled** mode or press **Z** for full Newtonian **Inertial Drift** with 6-DOF RCS translation (**U / O / I / K**), velocity matching (**B**), and obstacle-aware autopilot (**F**).
-- **Articulated Arclight 07 & Dynamic Cockpit**: Pearl-white, hazard-orange, and carbon `Arclight 07` features GPU-hinged airbrake petals (**Space**), deployable 3-strut hydraulic landing gear (**Y**), 12 directional RCS micro-plume jets, nozzle collar thermal glow under sustained boost, and a volumetric forward searchlight (**L**). Inside Pilot View (**C** × 2), context-adaptive cockpit MFDs automatically switch between Orbital Nav, Echo Receiver, Docking Alignment, and Nacre Descent Telemetry.
-- **Echo Cyberspace & 9-Site Expedition**: Press **X** to enter the depth-tested 3D Echo lidar layer. Align on signal carriers, record two spatially separated bearings (`≥ 350 m` baseline) to triangulate anomalies to sub-centimetre accuracy, inspect sites close-up, and file discoveries at sector stations to trigger persistent world changes (such as repairing Kepler’s **Silent Relay** and lighting the Meridian finale constellation). Track every discovery and export/import voyage JSON from the **Expedition Journal** (**Tab**).
-- **Orbital Megastructures & Living Traffic**: Dock manually or with jerk-limited approach assist (**Enter**) at **Meridian** (Kepler Reach), **Spindle** (Vesper Drift), and rotating **Cairn** (Umbra Expanse), surrounded by deterministic scheduled couriers and tenders with conflict-free right-of-way.
-- **Continuous Orbit-to-Surface Nacre Landing**: In Umbra Expanse, fly seamlessly down to the physical cratered moon **Nacre** — zero loading screens or seam cuts. Cross `1,800 m` AGL into Nacre’s rotating gravity well, deploy landing gear (**Y**), inspect Echo safe-slope (`≤ 14°`) elevation contours, touch down at **Rim Observatory** or deep inside **Shadow Basin**, and lift back off to orbit.
-- **3D Holographic Star Chart**: Press **M** to orbit, pan, zoom, or flatten (**3D / Flat**) the interactive holographic star chart showing gates, stations, Echo leads, landable pads, live range/closure/ETA, and scenic vs. landable body badges.
-- **3-Tier 2027 Graphics & 6-Bus Spatial Audio**: Choose **Compatibility** (default `60 FPS` on integrated Intel UHD 620), **Balanced** (selective half-res Dual-Kawase HDR bloom with zero HUD/MFD bloom), or **Ultra 2027** from Pause (**P**). Six-bus spatial Web Audio adds pressurized cockpit filtering, per-sector beds, stereo Echo homing, proximity bass, RCS foley, and optional closed captions & mono downmix.
+- Use **M** to chart a route. Choose **Set Target** to navigate yourself or **Engage Autopilot** for a guided approach. A cross-sector course first brings you to the destination sector.
+- Use **C** twice for cockpit instruments. Hold **Space** to brake. Use **Z** for inertial flight and **B** to match velocity.
+- Use **Tab** to find the nine survey sites. **X** activates Echo. Look for a second bearing at least 350 m across the first line of sight, then approach the source for inspection. Rim Observatory also accepts a two-second observation while landed.
+- Use **P** for graphics, resolution and sound. **Compat** with **Adaptive** resolution is the starting point on Intel UHD 620. **F3** displays the active internal resolution and frame intervals. Higher graphics settings add surface detail and bloom.
+- **Audio mixer** adjusts music, voice and alerts, engines, mechanics, Echo and interface sounds. **Flight voice** switches spoken guidance off independently. Captions and mono audio are available.
 
 ![Live cockpit instruments](guide/cockpit.png)
 
@@ -42,13 +42,16 @@ Manual steering, throttle, boost, RCS, or braking immediately overrides autopilo
 
 ## Development & Qualification
 
+[Local integration review and measured performance](worklog/2026-12-15-integration.md)
+
 Node.js 22+ is required for building and testing from source:
 
 - `npm ci` installs the locked dependencies (`three`, `esbuild`, Fontsource, and Playwright dev tooling).
-- `npm test` runs all 74 headless simulation, swept-collision, Echo triangulation, docking, Nacre landing, storage, audio, and holomap unit tests.
+- `npm test` runs the headless simulation, swept-collision, Echo triangulation, docking, Nacre landing, storage, audio, and holomap unit tests.
 - `npm run build` compiles the standalone offline **`Arclight.html`** bundle and logs its SHA-256.
 - `npm run build:modular` compiles the modular content-hashed **`dist/`** bundle with `sw.js` and `pack-manifest.json`.
-- `npm run qualify` runs the full 10-gate offline + live Chrome WebGL 2 release qualification pipeline (`worklog/qualification-report.json`).
+- `npm run verify:bundles` compares the checked-in packages against source and checks the modular cache hashes before rebuilding.
+- `npm run qualify` runs the full 11-stage offline + live Chrome WebGL 2 release qualification pipeline (`worklog/qualification-report.json`).
 - `npm run check:flight`, `npm run check:cinematic`, and `npm run check:touch` inspect the built bundle offline in Chrome (`CHROME_CHANNEL=msedge` for Edge) without rebuilding it.
 - `node handoff/probe.mjs Arclight.html 1366 768` measures full-circuit hardware frame timing.
 

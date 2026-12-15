@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generation": "2026-12-14T20:35:47.522Z",
+  "generation": "2026-12-15T12:23:57.600Z",
   "packs": {
     "assets/2k_earth_daymap-BYTGAHMX.jpg": {
       "bytes": 463087,
@@ -18,25 +18,145 @@
       "bytes": 199916,
       "sha256": "54a900ca9bf7ab62e70f862852759abdf342e6d6436a95a2fe9ebdb6bcd3bbac"
     },
+    "assets/alert-JXSDVALN.mp3": {
+      "bytes": 13341,
+      "sha256": "d1462da37c1066581cf515352125bcf40427b42e3e8bb4c617a4f7d1ab363d0d"
+    },
+    "assets/approach-NUDEVLLK.mp3": {
+      "bytes": 24861,
+      "sha256": "57896a2a2b9964e7ae22cdbd867f3bde0bdf6d0900869c2534978afa08595aaa"
+    },
+    "assets/arrive-CUT3QDOM.mp3": {
+      "bytes": 26301,
+      "sha256": "eeed7012eb83be869a339cc4cf1f57b93d86c87a1ee4748e2b37a46213fbd032"
+    },
+    "assets/arrive-kepler-ZVZVP7J4.mp3": {
+      "bytes": 21117,
+      "sha256": "ce1dc2e231546a0f3462fd1f6b92867b1394de1fdbd71949ccdb67feec19b73a"
+    },
+    "assets/arrive-umbra-EZ7JEIRI.mp3": {
+      "bytes": 27165,
+      "sha256": "0ee96422fd43f28088e8d67c513085f2b7cf28e5fb41d5927a50ca05b52c198c"
+    },
+    "assets/arrive-vesper-U2UQX64D.mp3": {
+      "bytes": 27453,
+      "sha256": "59e59a51796b825f4f0ed01a3abe44d42eb66eb17b423dd2a2a1a99be8c11b7c"
+    },
+    "assets/assist-off-TY5QJYX3.mp3": {
+      "bytes": 21549,
+      "sha256": "5aa2fbf0241021a6a6da7ef0a08c6962e8f271f5573b8e9fade089158cdb3c41"
+    },
+    "assets/assist-on-3XAIOTIA.mp3": {
+      "bytes": 10605,
+      "sha256": "50a77d37616d8a398a12e8c2629e6b151d1a6dc7c603f01dfae1de772c24555e"
+    },
+    "assets/asteroid-rock-albedo-DJHZRV5I.webp": {
+      "bytes": 83726,
+      "sha256": "221e2a71fec97724f81ac17843354b427deb576644befb0b6e15ef75a226fc4c"
+    },
+    "assets/asteroid-rock-nrm-QYHS7EDJ.webp": {
+      "bytes": 112950,
+      "sha256": "f2557f9f9847ad15b824ecbff2c134bd32e254b0f1d45b46c5e5ea84314af594"
+    },
+    "assets/atmo-FKXPGLK7.mp3": {
+      "bytes": 26013,
+      "sha256": "d549c6ac4a001903a9fdb39987c426ae8c77ced227eedd9d04d5605ed18ef076"
+    },
+    "assets/boost-empty-EF37L7PY.mp3": {
+      "bytes": 16365,
+      "sha256": "40758e9e72e2eb759987ef90c74e48932e46a0bbc7274436ff5256ca95f1878a"
+    },
+    "assets/boost-on-2LC3NAPE.mp3": {
+      "bytes": 14205,
+      "sha256": "412c503599b45961651851306658e9b2e2f39b927156ef8b0d6628ea22d93f1d"
+    },
+    "assets/brake-IGIK2C6X.mp3": {
+      "bytes": 15501,
+      "sha256": "8187d372a5a0b11587ec48232ac2141cd2a07ce36a5d09c4ade205823f00d4e1"
+    },
+    "assets/clearance-CVR5A7VN.mp3": {
+      "bytes": 19533,
+      "sha256": "5b83fcaf4d62f4621c1870eb4b3fba116fef8872d36fd6dea8d00fbc0b3e57d6"
+    },
     "assets/clouds-7LASLJXR.webp": {
       "bytes": 3468322,
       "sha256": "ef55c90649d479b2afa0890b235180a5eb8e57eb036141dc7de594cd290753fb"
     },
-    "assets/dust-TU5JHZ3J.webp": {
-      "bytes": 463832,
-      "sha256": "e474d5f6c06283fbeefd0780e62031886314dc174e4f43515feb512afa53812d"
+    "assets/disengage-2EOK3MFD.mp3": {
+      "bytes": 22989,
+      "sha256": "ea3a608a526cd563b0b105b91f445c751e9701e1350c71c08ed069918c588dfe"
+    },
+    "assets/dock-UXTYUCVV.mp3": {
+      "bytes": 18525,
+      "sha256": "0fbffbc02483ded2d7c2bfc85fcb1a9921c64d9e55585648914ccf9cd82526cf"
+    },
+    "assets/echo-fix-XZOFKW5E.mp3": {
+      "bytes": 21405,
+      "sha256": "365798daa60e660cb6c149c703a7714b28fe5a0b7b77f77432db57f9e7d37a48"
+    },
+    "assets/echo-lock-ITDXVJPK.mp3": {
+      "bytes": 19965,
+      "sha256": "52a8f5d0084c85aad8ab4c5ffde8c1d62eab33b5786d678d3524af0e26c5e5b6"
+    },
+    "assets/engage-HRZTGQQJ.mp3": {
+      "bytes": 22989,
+      "sha256": "61caadfdc9c92c8ca98901e06f1bc982a8c1b83fb12588d5d0c5b8c6632339ea"
+    },
+    "assets/gear-down-SIHTP4YW.mp3": {
+      "bytes": 14349,
+      "sha256": "0d855821adaad6fa18756cf7c7fd93439b2adf5139812421c41481feae9ec3c7"
+    },
+    "assets/gear-up-67U5OGRB.mp3": {
+      "bytes": 15789,
+      "sha256": "7be2145ac2c894f8f8bf90932df7828e7bfd4a792037640f8f9ea39a92533da4"
     },
     "assets/ibm-plex-mono-latin-500-normal-UN3XO7U5.woff2": {
       "bytes": 14904,
       "sha256": "6e618344335cc436ffd25deba4f4cb5a60ca6c3a4832e67f236ca43922f74eea"
     },
+    "assets/jump-THLSYKL6.mp3": {
+      "bytes": 24573,
+      "sha256": "172f188a775d1194ee2c9ebaefff9e6a00489c1ab471dd5684ca436424cab13c"
+    },
+    "assets/jwst-nebula-P7UIHVVS.webp": {
+      "bytes": 141004,
+      "sha256": "1798cbc4a11e8f9aefbe8e149af91af1c56a4bc1105581b638bbc484bbd88490"
+    },
+    "assets/landing-pad-albedo-OMFVCKE3.webp": {
+      "bytes": 58660,
+      "sha256": "152f00f1e58b8408feb572e907440fe19707569f8dc1fb9a48be9f443df491bc"
+    },
+    "assets/landing-pad-nrm-ZYGFRVYI.webp": {
+      "bytes": 53966,
+      "sha256": "d22873318d335229df65cd9d5dfa13430256b1ad1349399e062714dffc60dbf1"
+    },
     "assets/lights-FSGFKXAT.webp": {
       "bytes": 1355538,
       "sha256": "2644ab670286a10bd03b5167951831d64078ab6bddb6dedc43282791f20ba0a3"
     },
+    "assets/nacre-regolith-albedo-ICFY5JYH.webp": {
+      "bytes": 41020,
+      "sha256": "a0c3134bc415e99fb0c8b6f4dea8723d79ae21f74696a5331233052957d4eeeb"
+    },
+    "assets/nacre-regolith-nrm-CYGTABL4.webp": {
+      "bytes": 58244,
+      "sha256": "34b6316e78f9dea6fc921fe907d35ad145632339d89e4e9c84e8eaef486bac02"
+    },
+    "assets/online-ZZJR6WEN.mp3": {
+      "bytes": 26445,
+      "sha256": "85ca6e9c08cdfd42dd6ee60a163edf3690fa66f665b0880fbebdce1d900149b8"
+    },
     "assets/orbitron-latin-700-normal-KZ2AIJN3.woff2": {
       "bytes": 6528,
       "sha256": "ee6acc5ad5349018f9ca71fab8118144160e110838931874150a1ac3f97db38d"
+    },
+    "assets/ship-skin-albedo-ZT2KKUVO.webp": {
+      "bytes": 18616,
+      "sha256": "13e9c9f5116fa1eb0fe4cb1f95769b04df268569d73e89b2daf3048483adf5b1"
+    },
+    "assets/ship-skin-nrm-R5XDWH45.webp": {
+      "bytes": 23602,
+      "sha256": "65e3d191a3fd8bfe773ed9df6200f7195826c499bbeb5909700018278bdfc03f"
     },
     "assets/space-grotesk-latin-500-normal-GESQWJQV.woff2": {
       "bytes": 13312,
@@ -46,18 +166,34 @@
       "bytes": 12840,
       "sha256": "35f8aec56cfd5cbfdb03cc68733a54a0b05bb3617ffcd5fd332badc0b045ca55"
     },
+    "assets/station-hull-albedo-PERLTHZL.webp": {
+      "bytes": 25862,
+      "sha256": "4a9a613ec3d5ba6d04dd0e384d315b3dc6e7c7c3915942db962fe5ee770ddb52"
+    },
+    "assets/station-hull-nrm-7EHBLL7Y.webp": {
+      "bytes": 37744,
+      "sha256": "36458d58d21be71015792a6f051f678cc52b81fb38827eda0c2dc6a319c3385f"
+    },
+    "assets/touchdown-2X7WJRG7.mp3": {
+      "bytes": 22269,
+      "sha256": "4514f99590581f2036e626573b7b1bd5a3ae77368ee0e4c2888c65288cfd3aa1"
+    },
+    "assets/undock-CTL7S556.mp3": {
+      "bytes": 16653,
+      "sha256": "21500b74ffa9c6832a42a50af9b69a4d4435ed2a5cda1d404726e759d8f30693"
+    },
     "index.html": {
-      "bytes": 7532,
-      "sha256": "9c6d51a5069b24cd11e3f6f650e573a861154585280c9111c61d9135fbecbef2"
+      "bytes": 7900,
+      "sha256": "501f111d6bf061d6b6a1cd1f042b5d79c567a8c9ce2407290fafd6bc207e19d3"
     },
-    "main-XYEY656Y.js": {
-      "bytes": 876288,
-      "sha256": "b08dc424beaf3253d9079585aed8fd78a21394a23eead48a32e8881479cf7c21"
+    "main-FHIK37DK.js": {
+      "bytes": 1101789,
+      "sha256": "bc9ad1763a55462e9965c82115499ef519150791e5e1053be72c799a028c9ba8"
     },
-    "ui-O5WWULN3.css": {
-      "bytes": 18919,
-      "sha256": "d07ff2ab063694bbdf3f47d31ae2ec613fd56aa30e523084780016ae33d21d72"
+    "ui-FM2ASMKM.css": {
+      "bytes": 21507,
+      "sha256": "57ab61fbbb070da1aba522acacf252e088b47dd8377faaaf260fd236763ccdd6"
     }
   },
-  "id": "arclight-neon-5966063b0d32"
+  "id": "arclight-neon-c2d3df73f15c"
 }

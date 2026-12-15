@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
-import { resolve, extname } from 'node:path'
+import { resolve, extname, sep } from 'node:path'
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -11,6 +11,7 @@ const MIME = {
   '.svg': 'image/svg+xml',
   '.jpg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.mp3': 'audio/mpeg',
   '.png': 'image/png'
 }
 
@@ -22,14 +23,14 @@ const server = createServer(async (req, res) => {
     const urlPath = (req.url || '/').split('?')[0]
     const rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '')
     const full = resolve(distDir, rel)
-    if (!full.startsWith(distDir)) {
+    if (!full.startsWith(distDir + sep)) {
       res.writeHead(403).end('Forbidden')
       return
     }
     const data = await readFile(full)
     res.writeHead(200, {
       'Content-Type': MIME[extname(full)] || 'application/octet-stream',
-      'Cache-Control': rel === 'index.html' || rel === 'sw.js' ? 'no-cache' : 'public, max-age=31536000, immutable'
+      'Cache-Control': ['index.html','pack-manifest.json','sw.js'].includes(rel) ? 'no-cache' : 'public, max-age=31536000, immutable'
     })
     res.end(data)
   } catch {

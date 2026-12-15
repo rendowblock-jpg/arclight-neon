@@ -277,7 +277,7 @@ export function buildExpeditionCatalog(graph = WORLD_GRAPH, simTime = 0, signalS
           signalState: sigState,
           uncertaintyM: typeof sigInfo.uncertaintyM === 'number'
             ? sigInfo.uncertaintyM
-            : (sigState === 'available' ? 1400 : sigState === 'one-bearing' ? 680 : 0),
+            : (sigState === 'available' ? 1400 : ['one_bearing','one-bearing'].includes(sigState) ? 680 : 0),
           color: s.landablePad ? '#8ef5c8' : '#73e7ff',
           bodyClass: s.landablePad ? 'LANDABLE BODY' : null,
           dockable: false,
@@ -430,7 +430,7 @@ export function projectHolomapPoint(worldPos, camera, width, height) {
 // ---------------------------------------------------------------------------
 
 const SCOPED_CSS = `
-.al-holo-root{position:relative;display:flex;flex-direction:column;width:100%;height:100%;min-height:400px;background:radial-gradient(ellipse at 50% 42%,#0c1f35 0%,#050d1a 62%,#02060e 100%);border:1px solid rgba(115,231,255,.26);border-radius:12px;overflow:hidden;color:#f2f8ff;font-family:Sans,'Space Grotesk',system-ui,sans-serif;user-select:none}
+.al-holo-root{position:relative;display:flex;flex-direction:column;width:100%;height:auto;min-height:0;background:radial-gradient(ellipse at 50% 42%,#0c1f35 0%,#050d1a 62%,#02060e 100%);border:1px solid rgba(115,231,255,.26);border-radius:12px;overflow:hidden;color:#f2f8ff;font-family:Sans,'Space Grotesk',system-ui,sans-serif;user-select:none}
 .al-holo-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;background:rgba(4,12,24,.88);border-bottom:1px solid rgba(115,231,255,.18);flex-wrap:wrap;z-index:2}
 .al-holo-tabs,.al-holo-tools{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 .al-holo-btn{appearance:none;background:rgba(16,36,58,.68);border:1px solid rgba(135,176,210,.28);color:#cbe0f5;border-radius:6px;padding:5px 9px;font:600 11px/1 Mono,'IBM Plex Mono',monospace;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:border-color .15s,background .15s,color .15s}
@@ -438,7 +438,7 @@ const SCOPED_CSS = `
 .al-holo-btn:focus-visible{outline:2px solid #ffb357;outline-offset:2px}
 .al-holo-btn[aria-selected="true"],.al-holo-btn[aria-pressed="true"]{background:rgba(255,179,87,.18);border-color:#ffb357;color:#ffb357}
 .al-holo-dot{width:7px;height:7px;border-radius:50%;display:inline-block}
-.al-holo-stage{position:relative;flex:1 1 auto;min-height:240px;overflow:hidden}
+.al-holo-stage{position:relative;flex:1 0 clamp(228px,35vh,360px);min-height:0;overflow:hidden}
 .al-holo-canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 .al-holo-canvas.dragging{cursor:grabbing}
 .al-holo-canvas.hovering{cursor:pointer}
@@ -461,6 +461,16 @@ const SCOPED_CSS = `
 .al-holo-cta:focus-visible{outline:2px solid #73e7ff;outline-offset:2px}
 .al-holo-sec-btn{appearance:none;background:rgba(115,231,255,.1);color:#d8f4ff;border:1px solid rgba(115,231,255,.34);border-radius:6px;padding:7px 10px;font:600 11px/1 Mono,monospace;letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
 .al-holo-sec-btn:hover{border-color:#ffb357;color:#ffb357}
+@media(max-width:650px){
+  .al-holo-inspector{padding:9px;gap:8px}
+  .al-holo-hint,.al-holo-dot,.al-holo-title-row .scenic{display:none}
+  .al-holo-bar{padding:7px;gap:6px}
+  .al-holo-btn{padding:7px 6px;font-size:10px;letter-spacing:.02em}
+  .al-holo-metrics{gap:4px 10px;font-size:10px}
+  .al-holo-actions{width:100%}
+  .al-holo-actions button{font-size:10px;letter-spacing:.04em;padding:10px 6px;flex:auto;justify-content:center}
+  .al-holo-footer{padding:6px 8px}.al-holo-legend{white-space:normal;font-size:9px}
+}
 .al-holo-abort-btn{appearance:none;background:rgba(255,95,95,.18);color:#ffb0b0;border:1px solid rgba(255,110,110,.55);border-radius:6px;padding:7px 10px;font:600 11px/1 Mono,monospace;letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
 `
 
@@ -546,6 +556,7 @@ export function createHolomap(containerEl, options = {}) {
   const graph = options.graph || WORLD_GRAPH
   const reducedMotion = Boolean(options.reducedMotion)
   const onSelect = typeof options.onSelect === 'function' ? options.onSelect : null
+  const onConfirm = options.onConfirm || onSelect
   const onAutopilot = typeof options.onAutopilot === 'function' ? options.onAutopilot : null
   const onAbortRoute = typeof options.onAbortRoute === 'function' ? options.onAbortRoute : null
   const onTabChange = typeof options.onTabChange === 'function' ? options.onTabChange : null
@@ -746,7 +757,7 @@ export function createHolomap(containerEl, options = {}) {
   selectBtn.textContent = 'Set Target'
   selectBtn.addEventListener('click', () => {
     const t = getSelectedTarget()
-    if (t && onSelect) onSelect(t)
+    if (t && onConfirm) onConfirm(t)
   })
 
   const autoBtn = containerEl.ownerDocument.createElement('button')
@@ -899,6 +910,7 @@ export function createHolomap(containerEl, options = {}) {
 
     const sec = catalog.sectors.get(target.sectorId)
     const tel = computeTargetTelemetry(state.ship, target, state.nav)
+    autoBtn.textContent = tel.remoteSector ? 'Jump to ' + sec.name.split(' ')[0] : 'Engage Autopilot'
     const blocked = state.blockedRoute && (!state.blockedRoute.targetId || state.blockedRoute.targetId === target.id)
       ? state.blockedRoute
       : null

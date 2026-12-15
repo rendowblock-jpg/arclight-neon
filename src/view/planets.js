@@ -405,21 +405,21 @@ const mat3 OCT_ROT = mat3(
 );
 
 float fbm3(vec3 p) {
-  float sum = 0.57 * noise3(p);
+  float first = noise3(p);
+  if (!uDetail) return first;
+  float sum = 0.57 * first;
   vec3 p1 = OCT_ROT * p * 2.07 + vec3(13.1, 7.7, 19.3);
   sum += 0.285 * noise3(p1);
-  if (!uDetail) return sum * 1.16;
+
   vec3 p2 = OCT_ROT * p1 * 2.07 + vec3(13.1, 7.7, 19.3);
   return sum + 0.1425 * noise3(p2);
 }
 
 float ridged3(vec3 p) {
   float n0 = 1.0 - abs(noise3(p) * 2.0 - 1.0);
-  n0 *= n0;
-  vec3 p1 = OCT_ROT * p * 2.18 + vec3(5.3, 11.7, 3.9);
-  float n1 = 1.0 - abs(noise3(p1) * 2.0 - 1.0);
-  n1 = n1 * n1 * clamp(n0 * 1.6, 0.25, 1.0);
-  if (!uDetail) return n0 * 0.62 + n1 * 0.34;
+  if (!uDetail) return 0.17 + n0 * 0.55;
+
+
   float sum = 0.0;
   float amp = 0.52;
   float weight = 1.0;
@@ -691,6 +691,40 @@ void main() {
   float camDist = length(toCam);
   vec3 V = toCam / max(camDist, 1e-4);
 
+  // Keep the separate, moving cloud shell and its shadow at low cost on
+  // integrated GPUs. Filter local relief in surface space, including at night.
+  if (!uDetail) {
+    vec2 st = vUv + vec2(uTime * 0.000024, 0.0);
+    float ridge = noise3(lDir * 370.0);
+    float fine = noise3(lDir * 1220.0);
+    vec2 loc = st + (vec2(ridge, fine) - 0.5) * 0.00046;
+    vec3 base = texture2D(uTerrain, loc).rgb;
+    float sea = smoothstep(0.003, 0.030, base.b - base.r) * (1.0 - smoothstep(0.009, 0.027, base.r));
+    float limb = clamp(1.0 - dot(N, V), 0.0, 1.0);
+    float light = dot(N, uSunDir);
+    float day = smoothstep(-0.09, 0.24, light);
+    vec2 storm = st * vec2(2.0, 1.6) + vec2(0.07 + uTime * 0.000046, 0.015);
+    vec3 east = normalize(vec3(-lDir.z, 0.0001, lDir.x));
+    vec2 offset = vec2(dot(east, uSunLocalDir), dot(cross(east,lDir),uSunLocalDir));
+    float cloudCover = texture2D(uWeather, storm + offset * vec2(0.003,0.0047) / max(0.24,light)).r;
+    vec3 slope = perturbNormal(N, vWorldPos, (ridge * 20.0 + fine * 4.5) * (1.0 - 0.94 * sea), 0.75);
+    vec3 land = base * vec3(0.68,0.79,0.84) * (0.63 + 0.72 * ridge);
+    vec3 ocean = vec3(0.003,0.029,0.112) * (0.85 + 0.26 * fine);
+    vec3 color = mix(land, ocean, sea);
+    float glint = safePow(dot(slope, normalize(uSunDir + V)), 56.0) * sea * 0.50;
+    color = (color * (0.38 + 2.8 * max(dot(slope,uSunDir),0.0)) + glint) * (0.025 + 0.98 * day) * (1.0 - 0.63 * cloudCover);
+    float cities = texture2D(uLights, loc).r;
+    float points = smoothstep(0.59,0.81,noise3(lDir * 4220.0));
+    color += vec3(1.45,0.69,0.26) * cities * cities * (0.18 + points * 2.1) * (1.0 - day);
+    float haze = (0.20 + 0.8 * day) * (0.048 + 0.74 * limb * limb * limb);
+    color = mix(color, vec3(0.048,0.32,0.87),haze);
+    color += vec3(0.22,0.60,0.91) * safePow(limb, 12.0) * (0.38 + 0.62 * day);
+    gl_FragColor = vec4(color,1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    return;
+  }
+
   // True camera altitude + fragment distance LOD (zero horizon moire, razor-sharp below 9 km altitude!).
   float camAlt = max(0.0, length(cameraPosition - uCenter) - 26000.0);
   float closeFactor = 1.0 - smoothstep(2200.0, 26000.0, camDist);
@@ -893,6 +927,22 @@ void main() {
   vec2 uv = vec2(vUv.x + uTime * 0.000024, vUv.y);
   vec2 st = uv * vec2(2.0, 1.6) + vec2(0.07 + uTime * 0.000046, 0.015);
 
+  if (!uDetail) {
+    float front = texture2D(uWeather, st).r;
+    float wisps = texture2D(uWeather, st * 2.6 + vec2(0.633,0.35)).r;
+    float density = front * (0.91 + 0.39 * wisps) + 0.19 * wisps;
+    float relief = front - texture2D(uWeather, st + vec2(0.0015,0.00065)).r;
+    float light = dot(N, uSunDir);
+    float day = smoothstep(-0.055,0.30,light);
+    vec3 lit = mix(vec3(0.29,0.43,0.66),vec3(0.96,0.99,1.0),smoothstep(-0.32,0.29,relief));
+    lit = lit * (0.51 + 1.08 * max(0.0,light));
+    lit = mix(lit,vec3(0.22,0.55,0.97),0.6*(1.0-ndv)*(1.0-ndv));
+    gl_FragColor = vec4(mix(vec3(0.014,0.034,0.072),lit,day),
+      smoothstep(0.018,0.87,density) * smoothstep(0.0,0.15,ndv) * 0.96);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    return;
+  }
   float billow = fbm3(lDir * 320.0 + vec3(uTime * 0.012, 0.0, -uTime * 0.009));
   float wispMid = fbm3(lDir * 980.0 - vec3(billow * 1.4, uTime * 0.018, uTime * 0.014));
   float wispFine = fbm3(lDir * 2450.0 + vec3(wispMid * 1.6));

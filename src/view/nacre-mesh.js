@@ -117,6 +117,7 @@ function buildCubeSphereFaceGeometry(face) {
   const normals = []
   const metas = [] // (heightM, slopeDeg, biomeId, padMask)
   const indices = []
+  const orbitIndices = []
 
   const SKIRT_DROP = 14.0
   const GRID_BY_DEPTH = [26, 20, 16, 22]
@@ -159,6 +160,25 @@ function buildCubeSphereFaceGeometry(face) {
         const i10 = i00 + 1
         const i01 = i00 + stride
         const i11 = i01 + 1
+        // Preserve the entire border of each patch at both levels. Each 2x2
+        // interior block reuses its corner vertices when seen from orbit.
+        const border = ix < 2 || iy < 2 || ix >= segs - 2 || iy >= segs - 2
+        if (border) orbitIndices.push(i00, i10, i11, i00, i11, i01)
+        else if ((ix & 1) === 0 && (iy & 1) === 0) {
+          const far = i00 + 2 * stride
+          // Split along any edge touching the dense border to avoid T junctions.
+          if (ix === 2 || iy === 2 || ix === segs - 4 || iy === segs - 4) {
+            const rim = [i00]
+            if (iy === 2) rim.push(i10)
+            rim.push(i00 + 2)
+            if (ix === segs - 4) rim.push(i01 + 2)
+            rim.push(far + 2)
+            if (iy === segs - 4) rim.push(far + 1)
+            rim.push(far)
+            if (ix === 2) rim.push(i01)
+            for (let k = 0; k < rim.length; ++k) orbitIndices.push(i11, rim[k], rim[(k + 1) % rim.length])
+          } else orbitIndices.push(i00, i00 + 2, far + 2, i00, far + 2, far)
+        }
         // Pick the diagonal closest to the collision surface at the cell
         // centre. Skip a height query when both splits agree within 50 cm.
         chordA.fromArray(positions, i00*3).add(corner.fromArray(positions, i11*3))
@@ -199,6 +219,7 @@ function buildCubeSphereFaceGeometry(face) {
         const botA = skirtStart + k
         const botB = skirtStart + k + 1
         indices.push(topA, botA, botB, topA, botB, topB)
+        orbitIndices.push(topA, botA, botB, topA, botB, topB)
       }
     }
 
@@ -223,6 +244,11 @@ function buildCubeSphereFaceGeometry(face) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
   geo.setAttribute('aMeta', new THREE.Float32BufferAttribute(metas, 4))
+  const orbital = new THREE.BufferGeometry()
+  for (const [name, attr] of Object.entries(geo.attributes)) orbital.setAttribute(name, attr)
+  orbital.setIndex(orbitIndices)
+  orbital.computeBoundingSphere()
+  geo.orbital = orbital
   geo.computeBoundingSphere()
   return geo
 }
@@ -2159,6 +2185,8 @@ export function createNacreWorld(scene) {
     return mesh
   })
 
+  const surfaceGeometry = faceMeshes.map(mesh => mesh.geometry)
+  let orbital = false
   const { structMesh, glowMesh } = buildSurfaceLandmarks(contact, contactAxis)
   bodyGroup.add(structMesh, glowMesh)
 
@@ -2224,6 +2252,17 @@ export function createNacreWorld(scene) {
     if (!root.visible) return
 
     bodyGroup.rotation.y = time * NACRE_ROT_SPEED
+    // Hysteresis keeps the LOD stable during orbital holds. Only indices change.
+    if (pose?.pos) {
+      const distant = NACRE_CENTER.distanceToSquared(pose.pos) > (orbital ? 6400 ** 2 : 7200 ** 2)
+      if (distant !== orbital) {
+        orbital = distant
+        for (let f = 0; f < faceMeshes.length; ++f) {
+          const surface = surfaceGeometry[f]
+          faceMeshes[f].geometry = orbital ? surface.orbital : surface
+        }
+      }
+    }
 
     const targetEcho = typeof echoActive === 'number'
       ? THREE.MathUtils.clamp(echoActive, 0, 1)
@@ -2321,7 +2360,10 @@ export function createNacreWorld(scene) {
 
   function dispose() {
     if (scene) scene.remove(root)
-    for (let i = 0; i < faceMeshes.length; i++) faceMeshes[i].geometry.dispose()
+    for (const surface of surfaceGeometry) {
+      surface.orbital.dispose()
+      surface.dispose()
+    }
     terrainMat.dispose()
     structMesh.geometry.dispose()
     structMesh.material.dispose()

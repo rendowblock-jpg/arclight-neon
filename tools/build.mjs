@@ -29,9 +29,17 @@ export async function assemble(outputPath = 'Arclight.html') {
   const notices = [license, ...fonts].join('\n\n').replaceAll('--', '–')
   const page = html.replace('/*css*/', () => css).replace('/*js*/', () => js)
   const payload = page + '\n<!--\n' + notices + '\n-->'
-  await writeFile(outputPath, payload)
-  const sha256 = createHash('sha256').update(Buffer.from(payload, 'utf8')).digest('hex')
-  console.log(`Built offline ${outputPath}  ${(page.length / 1e6).toFixed(2)} MB  sha256=${sha256}`)
+  let sha256 = createHash('sha256').update(Buffer.from(payload, 'utf8')).digest('hex')
+  if (process.argv.includes('--verify')) {
+    const checkedIn = await file(outputPath)
+    sha256 = createHash('sha256').update(checkedIn).digest('hex')
+    if (checkedIn.replaceAll('\r\n', '\n') !== payload.replaceAll('\r\n', '\n')) {
+      throw new Error('Standalone bundle is stale. Run npm run build.')
+    }
+  } else {
+    await writeFile(outputPath, payload)
+  }
+  console.log(`${process.argv.includes('--verify') ? 'Verified' : 'Built'} offline ${outputPath}  ${(page.length / 1e6).toFixed(2)} MB  sha256=${sha256}`)
   return { outputPath, bytes: Buffer.byteLength(payload, 'utf8'), sha256 }
 }
 

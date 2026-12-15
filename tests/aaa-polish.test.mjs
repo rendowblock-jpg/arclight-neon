@@ -12,7 +12,7 @@ const ROOT = path.resolve(import.meta.dirname, '..')
 
 test('Nacre CDLOD mesh tracks analytical collision tightly across full moon and pads', () => {
   const scene = new THREE.Scene()
-  createNacreWorld(scene)
+  const nacre = createNacreWorld(scene)
 
   let terrainMeshes = 0
   let totalTris = 0
@@ -60,6 +60,16 @@ test('Nacre CDLOD mesh tracks analytical collision tightly across full moon and 
     }
   })
 
+  const faces = nacre.bodyGroup.children.filter(obj => obj.name.startsWith('nacre_face_'))
+  const originals = faces.map(f => f.geometry)
+  const pose = { pos: new THREE.Vector3(), sector: 2 }
+  nacre.update(0, 0, pose)
+  const coarse = faces.reduce((sum, f) => sum + f.geometry.index.count / 3, 0)
+  assert.ok(coarse < totalTris * 0.75, 'Orbital index buffer must reduce submitted geometry')
+  pose.pos.copy(nacre.bodyGroup.position).addScalar(1800)
+  nacre.update(1, 1/60, pose)
+  faces.forEach((f,i) => assert.equal(f.geometry, originals[i]))
+  nacre.dispose()
   assert.equal(terrainMeshes, 6, 'Nacre terrain must remain exactly 6 static cube-face draw calls')
   assert.ok(totalTris <= 220000, `Nacre total triangles (${totalTris}) should stay within UHD 620 static budget`)
   assert.equal(over8m, 0, `Expected zero terrain triangles > 8 m from collision (got ${over8m})`)

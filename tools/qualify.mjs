@@ -37,6 +37,7 @@ steps.push(runStep('B04/B06 Focus & Drift QA', 'node', ['tools/check-b04-b06.mjs
 steps.push(runStep('2027 Graphics, Echo, Holomap & Nacre QA', 'node', ['tools/check-2027-features.mjs', 'Arclight.html']))
 steps.push(runStep('Deep Showcase & Modular SW Pack QA', 'node', ['tools/check-deep-showcase.mjs']))
 
+steps.push(runStep('Planet, asteroid, stations, rings, surface and cockpit', 'node', ['tools/check-closeup-craft.mjs', 'Arclight.html']))
 const afterHash = await sha256('Arclight.html')
 if (afterHash !== candidateHash) {
   throw new Error('Candidate Arclight.html hash mutated during qualification!')

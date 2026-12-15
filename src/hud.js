@@ -366,7 +366,7 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
       }
       dom.stationMarker.hidden = !stScr
       if (stScr && sectorStation) {
-        dom.stationMarker.style.transform = `translate3d(${stScr.x}px,${stScr.y}px,0)`
+        dom.stationMarker.style.transform = `translate3d(${Math.round(Math.min(W - 116,stScr.x + 12))}px,${Math.round(stScr.y)}px,0)`
         text(dom.stName, sectorStation.name)
         text(dom.stRange, distanceText(stDist))
       }

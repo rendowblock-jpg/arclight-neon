@@ -553,6 +553,24 @@ export class EchoSystem {
     this.ribbon = merged
   }
 
+  _recordSite(site, progress, flight, method) {
+    progress.state = 'recorded'
+    progress.inspection.inZone = false
+    progress.inspection.completedTick = this.worldTick
+    progress.standoffPos = flight.pos.clone()
+    const dockStation = getStationById(site.dockId)
+    this.hintText = `${site.name} recording complete — dock at ${dockStation ? dockStation.name : 'station'} to file.`
+    this._emit('echo-recorded', site.id, {
+      siteId: site.id,
+      siteName: site.name,
+      dockId: site.dockId,
+      method,
+      arcRad: progress.inspection.arcRad,
+      standoffPos: progress.standoffPos.toArray(),
+      timestampSplit: true
+    })
+  }
+
   _tickInspection(site, progress, flight, sectorRocks, timeSec) {
     const sitePos = resolveEntityWorldPos(site, timeSec, new Vector3())
     const siteVel = resolveEntityWorldVelocity(site, timeSec, new Vector3())
@@ -602,20 +620,7 @@ export class EchoSystem {
       this.hintText = `Inspecting ${site.name} timestamps… ${pct}% (orbit 45° while visible).`
 
       if (progress.inspection.arcRad >= this.inspectArcRad - 1e-6) {
-        progress.state = 'recorded'
-        progress.inspection.inZone = false
-        progress.inspection.completedTick = this.worldTick
-        progress.standoffPos = flight.pos.clone()
-        const dockStation = getStationById(site.dockId)
-        this.hintText = `${site.name} recording complete — dock at ${dockStation ? dockStation.name : 'station'} to file.`
-        this._emit('echo-recorded', site.id, {
-          siteId: site.id,
-          siteName: site.name,
-          dockId: site.dockId,
-          arcRad: progress.inspection.arcRad,
-          standoffPos: progress.standoffPos.toArray(),
-          timestampSplit: true
-        })
+        this._recordSite(site, progress, flight, 'orbital-inspection')
       }
     } else {
       // Preserve partial arcRad progress cleanly if occluded or momentarily outside bounds.
@@ -638,7 +643,7 @@ export class EchoSystem {
    * Advances Echo simulation by one fixed step `dt` (typically 1/120 s).
    * Emits typed events and returns the events emitted on this tick.
    */
-  tick(dt, flight, rockCatalog = null, timeSec = 0) {
+  tick(dt, flight, rockCatalog = null, timeSec = 0, surface = null) {
     this._tickEvents = []
     if (!flight) return this._tickEvents
 
@@ -666,6 +671,33 @@ export class EchoSystem {
     const sectorRocks = resolveSectorRocks(rockCatalog, sectorIndex)
     const selectedSite = this._resolveSelectedSiteForSector(sectorIndex)
 
+    // The fixed receiver on Rim can observe the return directly. Count only
+    // actual simulation ticks on its locked landing pad, never a flyover,
+    // menu refresh, or an airborne bearing held just before touchdown.
+    const groundId = 'surface:umbra.rim'
+    const atRim = selectedSite?.id === 'umbra.rim' && surface?.landed &&
+      surface.padId === selectedSite.anchor
+    if (!atRim && this.acquiringSiteId === groundId) {
+      this.holdTicks = 0
+      this.acquiringSiteId = null
+    }
+    if (atRim && this.active) {
+      const progress = this.sites.get(selectedSite.id)
+      if (progress.state !== 'filed' && progress.state !== 'recorded') {
+        if (this.acquiringSiteId !== groundId) this.holdTicks = 0
+        this.acquiringSiteId = groundId
+        if (safeDt > 0) this.holdTicks++
+        const pct = Math.floor(100 * this.holdTicks / this.holdTicksRequired)
+        this.hintText = `Rim Observatory · Receiving surface return ${pct}% · Stay landed`
+        if (this.holdTicks >= this.holdTicksRequired) {
+          this.holdTicks = 0
+          this.acquiringSiteId = null
+          this._recordSite(selectedSite, progress, flight, 'surface-receiver')
+        }
+        return this._tickEvents
+      }
+    }
+
     // 1. Bearing acquisition while Echo cyberspace layer is active.
     if (selectedSite) {
       const progress = this.sites.get(selectedSite.id)
@@ -690,7 +722,7 @@ export class EchoSystem {
             this.acquiringSiteId = selectedSite.id
             this.holdTicks = 0
           }
-          this.holdTicks++
+          if (safeDt > 0) this.holdTicks++
           const pct = Math.min(100, Math.round((this.holdTicks / this.holdTicksRequired) * 100))
           this.hintText = `Acquiring bearing on ${selectedSite.name}… ${pct}%`
 
