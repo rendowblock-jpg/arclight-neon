@@ -215,21 +215,24 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     field(pose, time, _fieldExtras)
     const motion = rig.reducedMotion ? 0 : 1
 
-    // Update hero Arclight 07 with articulated airbrakes, gear, RCS, and searchlight
+    // Update hero Arclight 07 with 2-stage thrust reversers, deceleration kinematics, gear, RCS & searchlight
+    const brakeOpenNow = pose.airbrake || 0
+    const brakeLoad = brakeOpenNow * clamp(speed / 240)
     ship.group.visible = !fp
     ship.group.position.copy(pos)
     ship.group.quaternion.copy(q)
-    ship.group.translateY(bob)
-    ship.group.rotateZ(bank + motion * Math.sin(time * 0.54) * 0.012)
-    ship.group.rotateX(motion * Math.sin(time * 0.75) * 0.008)
+    ship.group.translateY(bob + motion * Math.sin(time * 47) * 0.028 * brakeLoad)
+    ship.group.translateZ(motion * brakeLoad * 0.32)
+    ship.group.rotateZ(bank + motion * (Math.sin(time * 0.54) * 0.012 + Math.cos(time * 41) * 0.006 * brakeLoad))
+    ship.group.rotateX(motion * (Math.sin(time * 0.75) * 0.008 - brakeLoad * 0.048))
     ship.update(time, dt, clamp(speed / 680), Math.max(boost, warp), {
-      airbrake: pose.airbrake || 0,
+      airbrake: brakeOpenNow,
+      speed,
       gear: mission?.nacre?.gearDeploy || 0,
       gearCompression: mission?.nacre?.gearCompression || 0,
       rcs: pose.rcs,
       headlight: hlIntensity
     })
-
     for (let i = 0; i < sectorGates.length; i++) {
       gates[i].update(time, dt, 1 - clamp((pos.distanceTo(sectorGates[i].pos) - 400) / 2600))
     }

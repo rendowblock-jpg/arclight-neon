@@ -516,10 +516,11 @@ function createHardwareBuilder() {
   const col = []
   const piv = []
   const axisAngle = []
+  const slideAttr = []
   const extra = []
   const cTmp = new THREE.Color()
 
-  function face(pts, hex, pivot, axis, maxAngle, extraVal = 0, shade = 1) {
+  function face(pts, hex, pivot, axis, maxAngle, extraVal = 0, shade = 1, slide = [0, 0, 0]) {
     cTmp.setHex(hex).multiplyScalar(shade)
     for (let i = 2; i < pts.length; i++) {
       for (const p of [pts[0], pts[i - 1], pts[i]]) {
@@ -527,20 +528,21 @@ function createHardwareBuilder() {
         col.push(cTmp.r, cTmp.g, cTmp.b)
         piv.push(pivot[0], pivot[1], pivot[2])
         axisAngle.push(axis[0], axis[1], axis[2], maxAngle)
+        slideAttr.push(slide[0], slide[1], slide[2])
         extra.push(extraVal)
       }
     }
   }
 
-  function box(cx, cy, cz, sx, sy, sz, hex, pivot, axis, maxAngle, extraVal = 0, topHex = hex, botHex = hex) {
+  function box(cx, cy, cz, sx, sy, sz, hex, pivot, axis, maxAngle, extraVal = 0, topHex = hex, botHex = hex, slide = [0, 0, 0]) {
     const hx = sx * .5, hy = sy * .5, hz = sz * .5
     const x0 = cx - hx, x1 = cx + hx, y0 = cy - hy, y1 = cy + hy, z0 = cz - hz, z1 = cz + hz
-    face([[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], topHex, pivot, axis, maxAngle, extraVal, 1.0)
-    face([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], botHex, pivot, axis, maxAngle, extraVal, .68)
-    face([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], hex, pivot, axis, maxAngle, extraVal, .88)
-    face([[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]], hex, pivot, axis, maxAngle, extraVal, .76)
-    face([[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], hex, pivot, axis, maxAngle, extraVal, .84)
-    face([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], hex, pivot, axis, maxAngle, extraVal, .78)
+    face([[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], topHex, pivot, axis, maxAngle, extraVal, 1.0, slide)
+    face([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], botHex, pivot, axis, maxAngle, extraVal, .68, slide)
+    face([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], hex, pivot, axis, maxAngle, extraVal, .88, slide)
+    face([[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]], hex, pivot, axis, maxAngle, extraVal, .76, slide)
+    face([[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], hex, pivot, axis, maxAngle, extraVal, .84, slide)
+    face([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], hex, pivot, axis, maxAngle, extraVal, .78, slide)
   }
 
   function finish(material) {
@@ -549,6 +551,7 @@ function createHardwareBuilder() {
     geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
     geo.setAttribute('aPivot', new THREE.Float32BufferAttribute(piv, 3))
     geo.setAttribute('aAxisAngle', new THREE.Float32BufferAttribute(axisAngle, 4))
+    geo.setAttribute('aSlide', new THREE.Float32BufferAttribute(slideAttr, 3))
     geo.setAttribute('aExtra', new THREE.Float32BufferAttribute(extra, 1))
     geo.computeVertexNormals()
     geo.computeBoundingSphere()
@@ -559,75 +562,128 @@ function createHardwareBuilder() {
 }
 
 /**
- * Integrated twin-engine thrust-reverser clamshell baffles seated flush around both ion nozzle shrouds.
- * Always part of the hull (zero sudden pop-in); smoothly flares open along exact collar hinge lines
- * with PBR ship-skin finish and subtle inner thermal baffle glow when braking.
+ * 2-stage aerospace thrust-reverser assembly seated flush into both twin ion nacelles:
+ *  - Stage 1 (0..0.56): Telescoping hydraulic actuator rails extend upper & lower target clamshell
+ *    buckets +0.76 m aft clear of the nozzle bevels.
+ *  - Stage 2 (0.24..1.0): Armored clamshell jaws pivot +/-50.4 deg inward to physically cup and
+ *    redirect the ion exhaust stream while dorsal & lateral cascade louver doors flare open +33 deg,
+ *    revealing recessed glowing plasma cascade vanes.
  */
-function buildAirbrakes(airbrakeUniform) {
+function buildAirbrakes(airbrakeUniform, brakeLoadUniform) {
   const b = createHardwareBuilder()
+  const xAxis = [1, 0, 0]
+  const yAxis = [0, 1, 0]
+  const zeroPivot = [0, 0, 0]
 
   for (const s of [1, -1]) {
     const nx = 3.43 * s
 
-    // 1. Upper nozzle thrust-reverser clamshell cowl (hinged cleanly on forward collar lip z = 4.72)
-    const topPivot = [nx, 0.85, 4.72]
-    const xAxis = [1, 0, 0]
-    b.box(nx, 0.89, 5.10, 2.34, 0.09, 0.78, steel, topPivot, xAxis, -0.44, 0, alloy, carbon)
-    // Recessed titanium stiffening ribs + warm inner thermal diverter plate (aExtra = 1 marks inner glow)
-    b.box(nx - 0.62 * s, 0.94, 5.06, 0.14, 0.05, 0.64, carbon, topPivot, xAxis, -0.44, 0)
-    b.box(nx + 0.62 * s, 0.94, 5.06, 0.14, 0.05, 0.64, carbon, topPivot, xAxis, -0.44, 0)
-    b.box(nx, 0.83, 5.14, 2.08, 0.04, 0.64, gold, topPivot, xAxis, -0.44, 1.0)
+    // 1. UPPER TARGET-TYPE CLAMSHELL THRUST-REVERSER BUCKET (slides aft +0.76m, swings +50.4 deg to cup exhaust)
+    const topPivot = [nx, 0.86, 5.22]
+    const topSlide = [0, -0.18, 0.76]
+    b.box(nx, 0.90, 5.18, 2.48, 0.11, 0.88, steel, topPivot, xAxis, 0.88, 0, alloy, carbon, topSlide)
+    for (const dx of [-0.82, 0, 0.82]) {
+      b.box(nx + dx, 0.97, 5.15, 0.14, 0.055, 0.76, carbon, topPivot, xAxis, 0.88, 0, steel, carbon, topSlide)
+    }
+    // Signature Arclight orange hazard trailing lip trim
+    b.box(nx, 0.945, 5.53, 2.36, 0.045, 0.15, gold, topPivot, xAxis, 0.88, 0, gold, carbon, topSlide)
+    // Forged side hinge-arms wrapping the nozzle flanks into hydraulic guide channels
+    for (const sideArm of [-1.28, 1.28]) {
+      b.box(nx + sideArm, 0.62, 5.26, 0.12, 0.56, 0.50, carbon, topPivot, xAxis, 0.88, 0, steel, shadow, topSlide)
+    }
+    // Inner glowing ceramic plasma-deflector liner (extraVal = 1.0)
+    b.box(nx, 0.835, 5.20, 2.24, 0.045, 0.80, carbon, topPivot, xAxis, 0.88, 1.0, carbon, gold, topSlide)
 
-    // 2. Lower nozzle thrust-reverser clamshell cowl (mirrors upper baffle downward +25 deg)
-    const botPivot = [nx, -0.92, 4.72]
-    b.box(nx, -0.96, 5.10, 2.34, 0.09, 0.78, steel, botPivot, xAxis, 0.44, 0, carbon, alloy)
-    b.box(nx, -0.90, 5.14, 2.08, 0.04, 0.64, gold, botPivot, xAxis, 0.44, 1.0)
+    // 2. LOWER TARGET-TYPE CLAMSHELL THRUST-REVERSER BUCKET (mirror: slides aft +0.76m, swings -50.4 deg upward)
+    const botPivot = [nx, -0.95, 5.22]
+    const botSlide = [0, 0.18, 0.76]
+    b.box(nx, -0.99, 5.18, 2.48, 0.11, 0.88, steel, botPivot, xAxis, -0.88, 0, carbon, alloy, botSlide)
+    for (const dx of [-0.82, 0, 0.82]) {
+      b.box(nx + dx, -1.06, 5.15, 0.14, 0.055, 0.76, carbon, botPivot, xAxis, -0.88, 0, carbon, steel, botSlide)
+    }
+    b.box(nx, -1.035, 5.53, 2.36, 0.045, 0.15, gold, botPivot, xAxis, -0.88, 0, carbon, gold, botSlide)
+    for (const sideArm of [-1.28, 1.28]) {
+      b.box(nx + sideArm, -0.71, 5.26, 0.12, 0.56, 0.50, carbon, botPivot, xAxis, -0.88, 0, shadow, steel, botSlide)
+    }
+    b.box(nx, -0.925, 5.20, 2.24, 0.045, 0.80, carbon, botPivot, xAxis, -0.88, 1.0, gold, carbon, botSlide)
 
-    // 3. Outboard nozzle side-diverter vane (flush with outer nacelle shroud x = +/-4.72, flares +/-22 deg)
-    const sidePivot = [4.70 * s, -0.04, 4.74]
-    const yAxis = [0, 1, 0]
-    b.box(4.74 * s, -0.04, 5.08, 0.09, 1.18, 0.70, alloy, sidePivot, yAxis, 0.38 * s, 0, steel, carbon)
-    b.box(4.68 * s, -0.04, 5.10, 0.04, 0.96, 0.56, gold, sidePivot, yAxis, 0.38 * s, 1.0)
+    // 3. TELESCOPING HYDRAULIC ACTUATOR LINKAGE RODS (extraVal = 4.0: pure aft translation along nacelle rails)
+    for (const sideArm of [-1.32, 1.32]) {
+      b.box(nx + sideArm, 0.34, 5.02, 0.085, 0.085, 0.92, silver, zeroPivot, xAxis, 0, 4.0, silver, alloy, [0, 0, 0.76])
+      b.box(nx + sideArm, -0.42, 5.02, 0.085, 0.085, 0.92, silver, zeroPivot, xAxis, 0, 4.0, silver, alloy, [0, 0, 0.76])
+    }
+
+    // 4. DORSAL & OUTBOARD CASCADE REVERSER LOUVER DOORS (extraVal = 2.0) + RECESSED GLOWING CASCADE VANES (extraVal = 3.0)
+    const dorsalPivot = [nx, 0.92, 4.08]
+    b.box(nx, 0.955, 4.41, 1.92, 0.08, 0.66, chalk, dorsalPivot, xAxis, -0.58, 2.0, pearl, carbon)
+    b.box(nx, 0.99, 4.65, 1.84, 0.035, 0.12, gold, dorsalPivot, xAxis, -0.58, 2.0, gold, carbon)
+    for (let v = 0; v < 3; v++) {
+      b.box(nx, 0.875, 4.21 + v * 0.17, 1.72, 0.04, 0.09, carbon, zeroPivot, xAxis, 0, 3.0, ion, carbon)
+    }
+
+    const sidePivot = [4.72 * s, -0.04, 4.14]
+    b.box(4.76 * s, -0.04, 4.49, 0.09, 1.18, 0.70, chalk, sidePivot, yAxis, 0.58 * s, 2.0, pearl, carbon)
+    b.box(4.79 * s, -0.04, 4.74, 0.04, 1.10, 0.12, gold, sidePivot, yAxis, 0.58 * s, 2.0, gold, carbon)
+    for (let v = 0; v < 3; v++) {
+      b.box(4.68 * s, -0.04, 4.28 + v * 0.17, 0.04, 0.98, 0.085, carbon, zeroPivot, yAxis, 0, 3.0, ion, carbon)
+    }
   }
 
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    metalness: 0.46,
-    roughness: 0.38
+    metalness: 0.48,
+    roughness: 0.36
   })
-  mat.customProgramCacheKey = () => 'arclight-airbrake-v2'
+  mat.customProgramCacheKey = () => 'arclight-airbrake-v3'
   mat.onBeforeCompile = shader => {
     const skin = getPBRTexturesSync()
     shader.uniforms.uAirbrake = airbrakeUniform
+    shader.uniforms.uBrakeLoad = brakeLoadUniform
     shader.uniforms.uSkinAlb = { value: skin.shipSkinAlbedo }
     shader.vertexShader = `
       uniform float uAirbrake;
       attribute vec3 aPivot;
       attribute vec4 aAxisAngle;
+      attribute vec3 aSlide;
       attribute float aExtra;
-      varying float vInnerBaffle;
+      varying float vPartKind;
       varying vec2 vPanelUv;
       vec3 rotAround(vec3 v, vec3 k, float a) {
         float c = cos(a), s = sin(a);
         return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c);
       }
+      float computeAngle(float b, float extra, float maxA) {
+        if (extra > 2.5) return 0.0;
+        if (extra > 1.5) return smoothstep(0.10, 0.88, b) * maxA;
+        return smoothstep(0.24, 1.0, b) * maxA;
+      }
     ` + shader.vertexShader
       .replace('#include <beginnormal_vertex>', `
         #include <beginnormal_vertex>
-        float brakeCurve = uAirbrake * uAirbrake * (3.0 - 2.0 * uAirbrake);
-        objectNormal = rotAround(objectNormal, aAxisAngle.xyz, brakeCurve * aAxisAngle.w);
+        float angN = computeAngle(uAirbrake, aExtra, aAxisAngle.w);
+        if (abs(angN) > 0.0001) {
+          objectNormal = rotAround(objectNormal, aAxisAngle.xyz, angN);
+        }
       `)
       .replace('#include <begin_vertex>', `
         #include <begin_vertex>
-        vInnerBaffle = aExtra;
+        vPartKind = aExtra;
         vPanelUv = position.xz * 0.35 + position.xy * 0.25;
-        float brakeCurvePos = uAirbrake * uAirbrake * (3.0 - 2.0 * uAirbrake);
-        transformed = aPivot + rotAround(transformed - aPivot, aAxisAngle.xyz, brakeCurvePos * aAxisAngle.w);
+        float slideT = smoothstep(0.0, 0.56, uAirbrake);
+        float swingT = smoothstep(0.24, 1.0, uAirbrake);
+        float angP = computeAngle(uAirbrake, aExtra, aAxisAngle.w);
+        vec3 offset = vec3(aSlide.x * slideT, aSlide.y * swingT, aSlide.z * slideT);
+        vec3 pLocal = transformed;
+        if (abs(angP) > 0.0001) {
+          pLocal = aPivot + rotAround(pLocal - aPivot, aAxisAngle.xyz, angP);
+        }
+        transformed = pLocal + offset;
       `)
     shader.fragmentShader = `
       uniform float uAirbrake;
+      uniform float uBrakeLoad;
       uniform sampler2D uSkinAlb;
-      varying float vInnerBaffle;
+      varying float vPartKind;
       varying vec2 vPanelUv;
     ` + shader.fragmentShader
       .replace('#include <color_fragment>', `
@@ -638,13 +694,21 @@ function buildAirbrakes(airbrakeUniform) {
       `)
       .replace('#include <emissivemap_fragment>', `
         #include <emissivemap_fragment>
-        // Warm plasma-diverter reflection inside open clamshells proportional to braking
-        totalEmissiveRadiance += vec3(0.26, 0.74, 1.0) * (vInnerBaffle * uAirbrake * 0.65);
+        float loadBoost = 0.42 + 0.95 * uBrakeLoad;
+        if (vPartKind > 0.5 && vPartKind < 1.5) {
+          float glow = smoothstep(0.18, 0.95, uAirbrake) * loadBoost;
+          vec3 plasmaBounce = mix(vec3(0.22, 0.78, 1.15), vec3(0.82, 0.97, 1.35), clamp(uBrakeLoad, 0.0, 1.0));
+          vec3 heatEdge = vec3(1.15, 0.44, 0.10) * (0.28 * uBrakeLoad);
+          totalEmissiveRadiance += (plasmaBounce + heatEdge) * glow * 1.15;
+        }
+        if (vPartKind > 2.5 && vPartKind < 3.5) {
+          float ventGlow = smoothstep(0.14, 0.85, uAirbrake) * loadBoost;
+          totalEmissiveRadiance += mix(vec3(0.18, 0.75, 1.25), vec3(0.95, 0.98, 1.40), uBrakeLoad) * ventGlow * 1.45;
+        }
       `)
   }
-
   const mesh = b.finish(mat)
-  mesh.name = 'Thrust reverser clamshells'
+  mesh.name = 'Thrust reverser clamshells & cascade vents'
   mesh.visible = true
   return mesh
 }
@@ -882,6 +946,29 @@ function propulsion() {
     quad(m.pos[0], m.pos[1], m.pos[2], 3, vDir.x, vDir.y, vDir.z, vSideB.x, vSideB.y, vSideB.z, i)
   }
 
+  // Append 10 crossed-plane volumetric thrust-reverser plasma spill fans (kind = 4) into the exact same draw call.
+  const REVERSER_PLUMES = [
+    { pos: [3.43, 0.76, 5.56], dir: [0.18, 0.68, -0.71], scale: 1.08 },
+    { pos: [3.43, -0.84, 5.56], dir: [0.18, -0.68, -0.71], scale: 1.08 },
+    { pos: [3.43, 0.94, 4.46], dir: [0.22, 0.74, -0.63], scale: 0.96 },
+    { pos: [4.78, -0.04, 4.52], dir: [0.78, 0.08, -0.62], scale: 1.14 },
+    { pos: [4.48, 0.20, 0.75], dir: [0.34, 0.06, -0.94], scale: 0.86 },
+    { pos: [-3.43, 0.76, 5.56], dir: [-0.18, 0.68, -0.71], scale: 1.08 },
+    { pos: [-3.43, -0.84, 5.56], dir: [-0.18, -0.68, -0.71], scale: 1.08 },
+    { pos: [-3.43, 0.94, 4.46], dir: [-0.22, 0.74, -0.63], scale: 0.96 },
+    { pos: [-4.78, -0.04, 4.52], dir: [-0.78, 0.08, -0.62], scale: 1.14 },
+    { pos: [-4.48, 0.20, 0.75], dir: [-0.34, 0.06, -0.94], scale: 0.86 }
+  ]
+  for (let i = 0; i < REVERSER_PLUMES.length; i++) {
+    const m = REVERSER_PLUMES[i]
+    vDir.set(m.dir[0], m.dir[1], m.dir[2]).normalize()
+    const ref = Math.abs(vDir.y) < 0.85 ? refY : refZ
+    vSideA.crossVectors(vDir, ref).normalize()
+    vSideB.crossVectors(vDir, vSideA).normalize()
+    quad(m.pos[0], m.pos[1], m.pos[2], 4, vDir.x, vDir.y, vDir.z, vSideA.x, vSideA.y, vSideA.z, m.scale)
+    quad(m.pos[0], m.pos[1], m.pos[2], 4, vDir.x, vDir.y, vDir.z, vSideB.x, vSideB.y, vSideB.z, m.scale)
+  }
+
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(origins, 3))
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(coords, 2))
@@ -898,13 +985,15 @@ function propulsion() {
     uniforms: {
       power: { value: .18 },
       surge: { value: 0 },
+      reverser: { value: 0 },
+      choke: { value: 0 },
       clock: { value: 0 },
       rcs0: { value: new THREE.Vector4(0, 0, 0, 0) },
       rcs1: { value: new THREE.Vector4(0, 0, 0, 0) },
       rcs2: { value: new THREE.Vector4(0, 0, 0, 0) }
     },
     vertexShader: `
-      uniform float power, surge;
+      uniform float power, surge, reverser, choke;
       uniform vec4 rcs0, rcs1, rcs2;
       attribute float kind;
       attribute vec3 rcsDir;
@@ -912,7 +1001,6 @@ function propulsion() {
       attribute float rcsIdx;
       varying vec2 p;
       varying float channel, wing, rcsAmp;
-
       float lookupRcs(float id) {
         if (id < 0.5) return rcs0.x;
         if (id < 1.5) return rcs0.y;
@@ -927,7 +1015,6 @@ function propulsion() {
         if (id < 10.5) return rcs2.z;
         return rcs2.w;
       }
-
       void main() {
         channel = kind;
         wing = sign(position.x);
@@ -937,16 +1024,16 @@ function propulsion() {
         if (kind < .5) {
           p.y = .5 + .5*uv.y;
           vec3 jet = position;
-          jet.z += p.y*(1.96+power*2.4+surge*3.95);
-          jet.x += uv.x*(1.81-.42*p.y);
+          float chokeLen = 1.0 - 0.78 * choke;
+          jet.z += p.y * (1.96 + power * 2.4 + surge * 3.95) * chokeLen;
+          jet.x += uv.x * (1.81 - .42 * p.y) * (1.0 - 0.22 * choke);
           mv = modelViewMatrix * vec4(jet, 1.);
         } else if (kind < 2.5) {
           float unit = length(modelViewMatrix[0].xyz);
           vec2 size = kind < 1.5 ? vec2(3.64,2.47) : vec2(.57,.46);
           mv.xy += unit * uv*size;
           mv.z += unit * (kind < 1.5 ? .55 : .11);
-        } else {
-          // Directional RCS micro-plume jet (collapses to zero area when idle).
+        } else if (kind < 3.5) {
           rcsAmp = lookupRcs(rcsIdx);
           p.y = .5 + .5 * uv.y;
           if (rcsAmp > 0.01) {
@@ -955,12 +1042,23 @@ function propulsion() {
             vec3 jet = position + rcsDir * (p.y * len) + rcsSide * (uv.x * spread);
             mv = modelViewMatrix * vec4(jet, 1.);
           }
+        } else {
+          // Thrust-reverser redirected plasma spill fan (velocity-coupled length & fan spread)
+          rcsAmp = reverser;
+          p.y = .5 + .5 * uv.y;
+          if (reverser > 0.01) {
+            float sc = rcsIdx;
+            float len = (0.95 + reverser * 3.25) * sc;
+            float spread = (0.28 + 0.68 * p.y) * (0.62 + 0.58 * reverser) * sc;
+            vec3 jet = position + rcsDir * (p.y * len) + rcsSide * (uv.x * spread);
+            mv = modelViewMatrix * vec4(jet, 1.);
+          }
         }
         gl_Position = projectionMatrix * mv;
       }
     `,
     fragmentShader: `
-      uniform float power, surge, clock;
+      uniform float power, surge, reverser, choke, clock;
       varying vec2 p;
       varying float channel, wing, rcsAmp;
       void main() {
@@ -974,7 +1072,7 @@ function propulsion() {
           float plume = exp(-5.65*across*across) * stream;
           float core = (1.-smoothstep(.12,.65,abs(across)))*(1.-t);
           light = mix(vec3(.012,.185,1.),vec3(.22,.98,1.),core);
-          alpha = (plume*.78+core*.21)*pow(max(0.,1.-t),1.51)*(.66+.44*power+.36*surge);
+          alpha = (plume*.78+core*.21)*pow(max(0.,1.-t),1.51)*(.66+.44*power+.36*surge)*(1.0 - 0.80 * choke);
         } else if (channel < 2.5) {
           float r = dot(p,p);
           float halo = exp(-5.9*r);
@@ -984,7 +1082,7 @@ function propulsion() {
             light = wing < 0. ? vec3(1.,.033,.003) : vec3(.035,1.,.697);
             alpha = (.76*halo+.36*flare)*(.73+.27*pow(.5+.5*sin(clock*3.6),9.));
           }
-        } else {
+        } else if (channel < 3.5) {
           if (rcsAmp <= 0.01) discard;
           float t = p.y;
           float across = p.x * (1.0 + t * 0.75);
@@ -993,6 +1091,18 @@ function propulsion() {
           float core = exp(-7.5 * across * across) * pow(max(0.0, 1.0 - t), 1.35);
           light = mix(vec3(0.24, 0.78, 1.28), vec3(0.88, 0.99, 1.45), core * (1.0 - t));
           alpha = core * flicker * diamond * rcsAmp * 0.92;
+        } else {
+          if (rcsAmp <= 0.01) discard;
+          float t = p.y;
+          float across = p.x * (1.0 + t * 0.52);
+          float turbulence = 0.86 + 0.14 * sin(clock * 64.0 - t * 34.0 + across * 9.0);
+          float mach = 0.78 + 0.38 * exp(-pow((fract(t * 3.2 - clock * 4.5) - 0.38) * 5.2, 2.0));
+          float fan = exp(-4.2 * across * across) * pow(max(0.0, 1.0 - t), 1.22);
+          float hotCore = exp(-14.0 * across * across) * (1.0 - smoothstep(0.0, 0.55, t));
+          float collarHeat = exp(-t * 6.5) * exp(-2.5 * across * across);
+          vec3 ionCol = mix(vec3(0.08, 0.56, 1.22), vec3(0.76, 0.97, 1.45), hotCore);
+          light = mix(ionCol, vec3(1.18, 0.58, 0.18), collarHeat * 0.34);
+          alpha = (fan * 0.74 + hotCore * 0.42) * turbulence * mach * rcsAmp * 0.96;
         }
         gl_FragColor = vec4(light,alpha);
         #include <colorspace_fragment>
@@ -1013,13 +1123,14 @@ export function createShip() {
   // Shared preallocated uniform holders (zero per-frame allocations).
   const heatUniform = { value: 0 }
   const airbrakeUniform = { value: 0 }
+  const brakeLoadUniform = { value: 0 }
   const gearUniform = { value: 0 }
   const compressUniform = { value: 0 }
   const headlightUniform = { value: 0 }
 
   const hullMeshes = airframe(heatUniform)
   const drives = propulsion()
-  const airbrakes = buildAirbrakes(airbrakeUniform)
+  const airbrakes = buildAirbrakes(airbrakeUniform, brakeLoadUniform)
   const landingGear = buildLandingGear(gearUniform, compressUniform)
   const searchlight = buildSearchlight(headlightUniform, drives.material.uniforms.clock)
 
@@ -1033,18 +1144,30 @@ export function createShip() {
     uniforms.clock.value = timeSeconds
     const dt = dtSeconds > 0 ? dtSeconds : 0
     const k = dt > 0 ? 1 - Math.exp(-10 * dt) : 1
-    // Articulated twin-nozzle thrust-reverser clamshells (always flush on hull, smooth hydraulic damping)
+    // Articulated 2-stage target-clamshell thrust reversers + cascade vents (weighted hydraulic damping)
     const targetBrake = Math.max(0, Math.min(1, extras?.airbrake || 0))
-    airbrakeUniform.value += (targetBrake - airbrakeUniform.value) * (dt > 0 ? 1 - Math.exp(-7.2 * dt) : 1)
+    const brakeRate = targetBrake > airbrakeUniform.value ? 6.4 : 4.8
+    airbrakeUniform.value += (targetBrake - airbrakeUniform.value) * (dt > 0 ? 1 - Math.exp(-brakeRate * dt) : 1)
     const brakeOpen = airbrakeUniform.value
 
-    // Main exhaust smoothly chokes while clamshells divert thrust during braking
-    const effectivePower = throttle01 * (1 - 0.62 * brakeOpen)
-    uniforms.power.value += (effectivePower - uniforms.power.value) * k
-    uniforms.surge.value += (boost01 * (1 - 0.8 * brakeOpen) - uniforms.surge.value) * k
+    // Velocity-coupled braking load: roaring spill plumes at speed, calm standby vent glow once stopped
+    const speedMps = extras?.speed ?? (throttle01 * 680)
+    const kineticFactor = Math.max(0, Math.min(1, speedMps / 240))
+    const targetLoad = brakeOpen * (0.24 + 0.76 * kineticFactor)
+    brakeLoadUniform.value += (targetLoad - brakeLoadUniform.value) * (dt > 0 ? 1 - Math.exp(-8.5 * dt) : 1)
+    const brakeLoad = brakeLoadUniform.value
 
-    // Nozzle collar thermal glow warms under sustained boost or active thrust-reverser braking.
-    const heatTarget = Math.max(boost01 > 0.15 ? Math.min(1, boost01) : 0, brakeOpen * 0.48)
+    // Main rear ion exhaust chokes as target clamshells swing closed behind the throat, redirecting energy into spill fans
+    const chokeStage = Math.max(0, Math.min(1, (brakeOpen - 0.20) / 0.75))
+    uniforms.choke.value = chokeStage * chokeStage * (3 - 2 * chokeStage)
+    uniforms.reverser.value = brakeLoad * Math.max(0, Math.min(1, (brakeOpen - 0.10) / 0.65))
+
+    const effectivePower = throttle01 * (1 - 0.75 * uniforms.choke.value)
+    uniforms.power.value += (effectivePower - uniforms.power.value) * k
+    uniforms.surge.value += (boost01 * (1 - 0.88 * brakeOpen) - uniforms.surge.value) * k
+
+    // Nozzle collar thermal glow warms under sustained boost or heavy thrust-reverser braking.
+    const heatTarget = Math.max(boost01 > 0.15 ? Math.min(1, boost01) : 0, brakeLoad * 0.82)
     const heatRate = heatTarget > heatUniform.value ? 0.85 : 0.42
     heatUniform.value += (heatTarget - heatUniform.value) * (dt > 0 ? 1 - Math.exp(-heatRate * dt) : 1)
 

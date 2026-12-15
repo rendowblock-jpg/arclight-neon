@@ -49,9 +49,10 @@ export function createCameraRig(camera) {
 
     // Dynamic chase spring: ship shifts subtly into turns and compresses/pulls back on boost & brake.
     const speedFactor = clamp(speed / 680)
+    const brakeKinetic = (airbrake || 0) * (0.28 + 0.72 * clamp(speed / 260))
     const targetLagX = motion * clamp(-rate.y * 2.15 - (pose.rcs?.strafeX || 0) * 0.85, -2.8, 2.8)
-    const targetLagY = motion * clamp(rate.x * 1.45 - (pose.rcs?.strafeY || 0) * 0.65, -1.9, 1.9)
-    const targetLagZ = motion * (boost * 3.4 - (airbrake || 0) * 2.2 + speedFactor * 0.9)
+    const targetLagY = motion * clamp(rate.x * 1.45 - (pose.rcs?.strafeY || 0) * 0.65 - brakeKinetic * 0.48, -2.1, 1.9)
+    const targetLagZ = motion * (boost * 3.4 - brakeKinetic * 3.9 + speedFactor * 0.9)
 
     // Cockpit head-inertia: gentle seat-back on boost, forward lean on brake, apex look-into-turn.
     const targetHeadX = motion * clamp(rate.y * 0.055, -0.08, 0.08)
@@ -80,7 +81,8 @@ export function createCameraRig(camera) {
     const proximity = nearestRockDist < 55 ? clamp(1 - nearestRockDist / 55) * speedFactor * 0.038 : 0
     const atmoBuffet = (env?.atmoIntensity || 0) * (0.015 + speedFactor * 0.055)
     const groundWash = (env?.dustIntensity || 0) * 0.032
-    const vibration = motion * (0.027 * boost + 0.28 * shake + 0.07 * warp + proximity + atmoBuffet + groundWash)
+    const brakeBuffet = (airbrake || 0) * clamp(speed / 260) * 0.026
+    const vibration = motion * (0.027 * boost + 0.28 * shake + 0.07 * warp + proximity + atmoBuffet + groundWash + brakeBuffet)
 
     if (fp) {
       _offset.set(
@@ -105,7 +107,7 @@ export function createCameraRig(camera) {
       ))
     )
 
-    const fov = 52 + portrait * 38 + motion * (boost * 9.5 + warp * 28 - (airbrake || 0) * 2.4)
+    const fov = 52 + portrait * 38 + motion * (boost * 9.5 + warp * 28 - brakeKinetic * 3.8)
     camera.fov = dt ? damp(camera.fov, fov, 5, dt) : fov
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()

@@ -146,5 +146,6 @@ test('Planet low-orbit shaders use quintic C2 noise and HUD declutters close way
   const skySrc = fs.readFileSync(path.join(ROOT, 'src/sky.js'), 'utf8')
   const shipSrc = fs.readFileSync(path.join(ROOT, 'src/ship.js'), 'utf8')
   assert.ok(skySrc.includes("smoothstep(-0.18, 0.18, gr.z)"), "sky.js must use dual-hemisphere atan blend to eliminate +/-PI black seam line")
-  assert.match(shipSrc, /arclight-airbrake-v2/, 'ship.js must use integrated twin-nozzle thrust-reverser clamshells')
+  assert.match(shipSrc, /arclight-airbrake-v3/, 'ship.js must use 2-stage translating target-clamshell thrust reversers & cascade vents')
+  assert.match(shipSrc, /REVERSER_PLUMES/, 'ship.js must render velocity-coupled volumetric thrust-reverser spill plumes')
 })
