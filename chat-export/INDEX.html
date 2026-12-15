@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two-agent chat export</title>
+<style>
+:root{--bg:#07090d;--panel:#10151c;--panel2:#161d27;--text:#e8eef6;--muted:#8b9bb0;--line:#243041;--user:#3d7ea6;--assistant:#c9a227;--tool:#6f8aa8;--sys:#7a6a9a;--media:#5cbf9a;--accent:#7ec8e3;--danger:#d46a6a}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font:15px/1.55 "Segoe UI",system-ui,sans-serif}
+a{color:var(--accent)}
+header.hero{padding:40px 28px 28px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#121a24, #07090d)}
+header.hero h1{margin:0 0 8px;font-size:28px;letter-spacing:.12em;font-weight:650}
+.kicker{color:var(--accent);text-transform:uppercase;letter-spacing:.22em;font-size:12px}
+.sub{color:var(--muted);max-width:880px}
+nav.bar{position:sticky;top:0;z-index:5;display:flex;gap:12px;flex-wrap:wrap;padding:10px 28px;background:#0c1118ee;border-bottom:1px solid var(--line);backdrop-filter:blur(8px)}
+nav.bar a{color:var(--text);text-decoration:none;border:1px solid var(--line);padding:6px 10px;border-radius:999px;font-size:13px}
+nav.bar a:hover{border-color:var(--accent)}
+main{padding:24px 28px 80px;max-width:1180px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+.card h2{margin:0 0 8px;font-size:18px}
+.stats{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.stat{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12px;color:var(--muted)}
+.stat b{display:block;color:var(--text);font-size:16px}
+.turn{margin:0 0 16px;border:1px solid var(--line);border-radius:14px;background:var(--panel);overflow:hidden}
+.turn .meta{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:8px 14px;background:var(--panel2);font-size:12px;color:var(--muted)}
+.turn .body{padding:14px 16px;white-space:pre-wrap;word-break:break-word}
+.turn.user{border-left:4px solid var(--user)}
+.turn.assistant{border-left:4px solid var(--assistant)}
+.turn.tool{border-left:4px solid var(--tool)}
+.turn.system{border-left:4px solid var(--sys)}
+.turn.media{border-left:4px solid var(--media)}
+.badge{border-radius:999px;padding:2px 8px;border:1px solid var(--line);text-transform:uppercase;letter-spacing:.08em}
+details{margin:8px 0;background:#0b1016;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+details summary{cursor:pointer;color:var(--muted)}
+.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin-top:12px}
+.shot{background:#000;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.shot img{width:100%;display:block;cursor:zoom-in}
+.shot figcaption{padding:8px 10px;color:var(--muted);font-size:12px}
+.gallery img{width:100%;height:160px;object-fit:cover;display:block}
+.warn{color:var(--danger)}
+code,pre{font-family:ui-monospace,Consolas,monospace;font-size:13px}
+pre{overflow:auto;background:#0b1016;padding:10px;border-radius:8px}
+.lightbox{position:fixed;inset:0;background:#000c;display:none;align-items:center;justify-content:center;z-index:20;padding:24px}
+.lightbox.open{display:flex}
+.lightbox img{max-width:96vw;max-height:92vh;border:1px solid var(--line)}
+</style>
+</head>
+<body>
+<header class="hero">
+<div class="kicker">Arclight · Agent Chat Archive</div>
+<h1>Two-agent chat export</h1>
+<p class="sub">Full professional export of the two open agent windows that built this project — Codex Desktop (GPT-6.3 Astra) and Antigravity (Gemini 4 Neon XHigh) — including every photo that appeared in those chats.</p>
+<p class="sub">Exported 2026-12-15T00:35:23Z. Transcripts are inert history. Workspace VM credentials were redacted for this public copy.</p>
+</header>
+<nav class="bar">
+<a href="INDEX.html">Archive home</a>
+<a href="codex/index.html">Codex chat</a>
+<a href="antigravity/index.html">Antigravity chat</a>
+<a href="gallery/index.html">All photos</a>
+<a href="README.md">README</a>
+</nav>
+<main>
+
+<div class="grid">
+  <section class="card">
+    <h2>Codex Desktop</h2>
+    <p>GPT-6.3 Astra built Classic Arclight from the visionary brief, froze the baseline, then wrote the Neon handoff. After the rate-limit pause it read Neon’s chat and started a production repair pass.</p>
+    <div class="stats"><div class="stat"><b>4</b>User turns</div><div class="stat"><b>22</b>Assistant turns</div><div class="stat"><b>9</b>Subagents</div><div class="stat"><b>2136</b>JSONL lines</div></div>
+    <p><a href="codex/index.html">Visible conversation</a> · <a href="codex/full.html">Full work log</a> · <a href="codex/subagents/README.md">Subagents</a></p>
+  </section>
+  <section class="card">
+    <h2>Antigravity · Neon</h2>
+    <p>Gemini 4 Neon XHigh deep-read the live Codex thread, wrote the Peak-2027 master plan, and implemented the Neon fork — including Echo, Nacre landing, holomap, PBR concept art, and qualification.</p>
+    <div class="stats"><div class="stat"><b>13</b>User turns</div><div class="stat"><b>41</b>Visible replies</div><div class="stat"><b>787</b>Steps</div><div class="stat"><b>47</b>Chat photos</div></div>
+    <p><a href="antigravity/index.html">Visible conversation</a> · <a href="antigravity/full.html">Full work log</a> · <a href="antigravity/artifacts/master_plan.md">Master plan</a></p>
+  </section>
+</div>
+<section class="card" style="margin-top:16px">
+  <h2>Photos</h2>
+  <p>170 unique files · 136,056,802 bytes after SHA-256 dedupe.</p>
+  <p><a href="gallery/index.html">Open the gallery</a></p>
+</section>
+<section class="card" style="margin-top:16px">
+  <h2>How a successor should read this</h2>
+  <ol>
+    <li>Codex user brief and the Classic build conversation, with screenshots in place.</li>
+    <li>The production-handoff turn where Astra froze Classic and aimed Neon at Antigravity.</li>
+    <li>Antigravity’s 13 user turns, master plan, and the photos Neon attached while implementing.</li>
+    <li>Codex’s return after the rate limit, when it audited Neon and started the AAA repair pass.</li>
+  </ol>
+  <p class="warn">Claims in these chats are historical. Re-read the live tree, tests, and SHA-256 of <code>reference/Arclight.html</code> before changing code.</p>
+</section>
+
+</main>
+<div class="lightbox" id="lightbox"><img alt=""></div>
+<script>
+document.addEventListener('click', e => {
+  const img = e.target.closest('.shot img, .gallery img');
+  if (!img) return;
+  const box = document.getElementById('lightbox');
+  box.querySelector('img').src = img.src;
+  box.classList.add('open');
+});
+document.getElementById('lightbox')?.addEventListener('click', () => {
+  document.getElementById('lightbox').classList.remove('open');
+});
+</script>
+</body>
+</html>

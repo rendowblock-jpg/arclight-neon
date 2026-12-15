@@ -59,3 +59,7 @@ Node.js 22+ is required for building and testing from source:
 Earth day, night, and cloud maps, Moon, Mars, and Saturn textures are by [Solar System Scope](https://www.solarsystemscope.com/textures/), used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). All worlds use fictional lighting, color grading, and procedural geometry/shaders.
 
 Three.js uses the MIT license. Orbitron, Space Grotesk, and IBM Plex Mono are provided via Fontsource under the SIL Open Font License. Redistribution notices are included in the built HTML.
+
+## Agent chat archive
+
+The full professional export of the two agent windows that built this project lives in **[chat-export/](./chat-export/)**. Open [`chat-export/INDEX.html`](./chat-export/INDEX.html) for the Codex Desktop (GPT-6.3 Astra) thread and the Antigravity (Gemini 4 Neon XHigh) thread, with every photo from those chats.
