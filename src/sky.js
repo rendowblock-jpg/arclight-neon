@@ -61,13 +61,14 @@ void main() {
   vec3 gr0 = vec3(r.x * GAL_COS + r.y * GAL_SIN, -r.x * GAL_SIN + r.y * GAL_COS, r.z);
   vec3 gr = vec3(gr0.x, gr0.y * PIT_COS - gr0.z * PIT_SIN, gr0.y * PIT_SIN + gr0.z * PIT_COS);
 
-  vec2 p = latlon(gr);
   float lonShift = sector == 1 ? 0.34 : (sector == 2 ? 0.66 : 0.04);
-  p.x += lonShift;
-  p.y = clamp(p.y, 0.002, 0.998);
-
-  // Filtered nebula panorama (SRGBColorSpace -> linear) with crisp deep-space dust contrast.
-  vec3 dustRaw = texture2D(stars, p).rgb;
+  float lat = clamp(0.5 + asin(clamp(gr.y, -1.0, 1.0)) / PI, 0.002, 0.998);
+  // Dual-hemisphere continuous atan sampling (no fract) eliminates the +/-PI mipmap derivative seam.
+  float u1 = 0.5 + atan(gr.x, -gr.z) / (2.0 * PI) + lonShift;
+  float u2 = atan(-gr.x, gr.z) / (2.0 * PI) + lonShift;
+  vec3 dustA = texture2D(stars, vec2(u1, lat)).rgb;
+  vec3 dustB = texture2D(stars, vec2(u2, lat)).rgb;
+  vec3 dustRaw = mix(dustA, dustB, smoothstep(-0.18, 0.18, gr.z));
   vec3 dust = pow(max(dustRaw, vec3(0.0)), vec3(1.15)) * 1.08;
   float dustLuma = dot(dust, vec3(0.2126, 0.7152, 0.0722));
   float fil = cosmicFilament(gr);

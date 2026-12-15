@@ -69,7 +69,7 @@ export async function loadPBRTextures(renderer = null, urls = null) {
     }
     const tex = await loader.loadAsync(url)
     tex.wrapS = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping
-    tex.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping
+    tex.wrapT = (repeat && key !== 'jwstNebula') ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping
     tex.minFilter = THREE.LinearMipmapLinearFilter
     tex.magFilter = THREE.LinearFilter
     tex.anisotropy = key === 'jwstNebula' ? Math.min(4, maxAniso) : maxAniso

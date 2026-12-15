@@ -143,4 +143,8 @@ test('Planet low-orbit shaders use quintic C2 noise and HUD declutters close way
   assert.match(planetsSrc, /uv\.x \+ landWarp\.x/, 'Kepler low-orbit shader should warp 2K UV texels')
   assert.match(planetsSrc, /marsWarp\.x/, 'Umbra low-orbit shader should warp 2K UV texels')
   assert.match(hudSrc, /wpDist < 140/, 'HUD should hide waypoint diamond within 140 m to avoid occluding Arclight 07')
+  const skySrc = fs.readFileSync(path.join(ROOT, 'src/sky.js'), 'utf8')
+  const shipSrc = fs.readFileSync(path.join(ROOT, 'src/ship.js'), 'utf8')
+  assert.ok(skySrc.includes("smoothstep(-0.18, 0.18, gr.z)"), "sky.js must use dual-hemisphere atan blend to eliminate +/-PI black seam line")
+  assert.match(shipSrc, /arclight-airbrake-v2/, 'ship.js must use integrated twin-nozzle thrust-reverser clamshells')
 })

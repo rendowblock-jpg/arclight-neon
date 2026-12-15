@@ -199,8 +199,13 @@ function drawTracker(pose, camera) {
   dom.edge.hidden = show
   if (!show) {
     const r = Math.min((W * 0.5 - 46) / Math.max(0.001, Math.abs(Math.cos(theta))), (H * 0.5 - 102) / Math.max(0.001, Math.abs(Math.sin(theta))))
-    dom.edge.style.left = W * 0.5 + r * Math.cos(theta) + 'px'
-    dom.edge.style.top = H * 0.5 + r * Math.sin(theta) + 'px'
+    let ex = W * 0.5 + r * Math.cos(theta)
+    let ey = H * 0.5 + r * Math.sin(theta)
+    // Keep edge arrow clear of bottom-left speed/throttle cluster and bottom-right radar scope.
+    if (ex < 265 && ey > H - 210) ey = H - 210
+    if (ex > W - 225 && ey > H - 220) ey = H - 220
+    dom.edge.style.left = ex + 'px'
+    dom.edge.style.top = ey + 'px'
     labels.arrow.style.transform = 'rotate(' + theta + 'rad)'
     text(labels.edge, distanceText(distance))
     return

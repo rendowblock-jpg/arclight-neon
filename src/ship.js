@@ -559,34 +559,54 @@ function createHardwareBuilder() {
 }
 
 /**
- * Split rear airbrake petals (2 dorsal aft-spine clamshells + 2 outboard nacelle flank brakes)
- * GPU-hinged in ONE batched draw call. Hidden flush when stowed so opening silhouette is untouched.
+ * Integrated twin-engine thrust-reverser clamshell baffles seated flush around both ion nozzle shrouds.
+ * Always part of the hull (zero sudden pop-in); smoothly flares open along exact collar hinge lines
+ * with PBR ship-skin finish and subtle inner thermal baffle glow when braking.
  */
 function buildAirbrakes(airbrakeUniform) {
   const b = createHardwareBuilder()
 
   for (const s of [1, -1]) {
-    // 1. Dorsal split speed-brake petals along aft spine cover (negative X-rot flares +Z aft edge UP +45 deg)
-    const dPivot = [0.46 * s, 1.04, 2.08]
-    const dAxis = [1, 0, 0]
-    b.box(0.46 * s, 0.86, 2.80, 0.56, 0.11, 1.38, carbon, dPivot, dAxis, -0.78, 0, chalk, gold)
-    b.box(0.46 * s, 0.78, 2.66, 0.14, 0.14, 1.02, steel, dPivot, dAxis, -0.78, 0)
+    const nx = 3.43 * s
 
-    // 2. Outboard nacelle flank split airbrakes (flare OUTWARD +/- 40 deg into slipstream)
-    const nPivot = [4.80 * s, 0.04, 3.55]
-    const nAxis = [0, 1, 0]
-    b.box(4.84 * s, 0.04, 4.18, 0.12, 0.88, 1.24, chalk, nPivot, nAxis, 0.72 * s, 0, chalk, carbon)
-    b.box(4.76 * s, 0.04, 4.18, 0.08, 0.70, 1.02, gold, nPivot, nAxis, 0.72 * s, 0)
+    // 1. Upper nozzle thrust-reverser clamshell cowl (hinged cleanly on forward collar lip z = 4.72)
+    const topPivot = [nx, 0.85, 4.72]
+    const xAxis = [1, 0, 0]
+    b.box(nx, 0.89, 5.10, 2.34, 0.09, 0.78, steel, topPivot, xAxis, -0.44, 0, alloy, carbon)
+    // Recessed titanium stiffening ribs + warm inner thermal diverter plate (aExtra = 1 marks inner glow)
+    b.box(nx - 0.62 * s, 0.94, 5.06, 0.14, 0.05, 0.64, carbon, topPivot, xAxis, -0.44, 0)
+    b.box(nx + 0.62 * s, 0.94, 5.06, 0.14, 0.05, 0.64, carbon, topPivot, xAxis, -0.44, 0)
+    b.box(nx, 0.83, 5.14, 2.08, 0.04, 0.64, gold, topPivot, xAxis, -0.44, 1.0)
+
+    // 2. Lower nozzle thrust-reverser clamshell cowl (mirrors upper baffle downward +25 deg)
+    const botPivot = [nx, -0.92, 4.72]
+    b.box(nx, -0.96, 5.10, 2.34, 0.09, 0.78, steel, botPivot, xAxis, 0.44, 0, carbon, alloy)
+    b.box(nx, -0.90, 5.14, 2.08, 0.04, 0.64, gold, botPivot, xAxis, 0.44, 1.0)
+
+    // 3. Outboard nozzle side-diverter vane (flush with outer nacelle shroud x = +/-4.72, flares +/-22 deg)
+    const sidePivot = [4.70 * s, -0.04, 4.74]
+    const yAxis = [0, 1, 0]
+    b.box(4.74 * s, -0.04, 5.08, 0.09, 1.18, 0.70, alloy, sidePivot, yAxis, 0.38 * s, 0, steel, carbon)
+    b.box(4.68 * s, -0.04, 5.10, 0.04, 0.96, 0.56, gold, sidePivot, yAxis, 0.38 * s, 1.0)
   }
 
-  const mat = new THREE.MeshPhongMaterial({ vertexColors: true, specular: 0x454f59, shininess: 36 })
-  mat.customProgramCacheKey = () => 'arclight-airbrake-v1'
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    metalness: 0.46,
+    roughness: 0.38
+  })
+  mat.customProgramCacheKey = () => 'arclight-airbrake-v2'
   mat.onBeforeCompile = shader => {
+    const skin = getPBRTexturesSync()
     shader.uniforms.uAirbrake = airbrakeUniform
+    shader.uniforms.uSkinAlb = { value: skin.shipSkinAlbedo }
     shader.vertexShader = `
       uniform float uAirbrake;
       attribute vec3 aPivot;
       attribute vec4 aAxisAngle;
+      attribute float aExtra;
+      varying float vInnerBaffle;
+      varying vec2 vPanelUv;
       vec3 rotAround(vec3 v, vec3 k, float a) {
         float c = cos(a), s = sin(a);
         return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c);
@@ -594,17 +614,38 @@ function buildAirbrakes(airbrakeUniform) {
     ` + shader.vertexShader
       .replace('#include <beginnormal_vertex>', `
         #include <beginnormal_vertex>
-        objectNormal = rotAround(objectNormal, aAxisAngle.xyz, uAirbrake * aAxisAngle.w);
+        float brakeCurve = uAirbrake * uAirbrake * (3.0 - 2.0 * uAirbrake);
+        objectNormal = rotAround(objectNormal, aAxisAngle.xyz, brakeCurve * aAxisAngle.w);
       `)
       .replace('#include <begin_vertex>', `
         #include <begin_vertex>
-        transformed = aPivot + rotAround(transformed - aPivot, aAxisAngle.xyz, uAirbrake * aAxisAngle.w);
+        vInnerBaffle = aExtra;
+        vPanelUv = position.xz * 0.35 + position.xy * 0.25;
+        float brakeCurvePos = uAirbrake * uAirbrake * (3.0 - 2.0 * uAirbrake);
+        transformed = aPivot + rotAround(transformed - aPivot, aAxisAngle.xyz, brakeCurvePos * aAxisAngle.w);
+      `)
+    shader.fragmentShader = `
+      uniform float uAirbrake;
+      uniform sampler2D uSkinAlb;
+      varying float vInnerBaffle;
+      varying vec2 vPanelUv;
+    ` + shader.fragmentShader
+      .replace('#include <color_fragment>', `
+        #include <color_fragment>
+        vec3 skinTex = texture2D(uSkinAlb, vPanelUv).rgb;
+        float grain = dot(skinTex, vec3(0.2126, 0.7152, 0.0722));
+        diffuseColor.rgb *= (0.86 + 0.28 * grain);
+      `)
+      .replace('#include <emissivemap_fragment>', `
+        #include <emissivemap_fragment>
+        // Warm plasma-diverter reflection inside open clamshells proportional to braking
+        totalEmissiveRadiance += vec3(0.26, 0.74, 1.0) * (vInnerBaffle * uAirbrake * 0.65);
       `)
   }
 
   const mesh = b.finish(mat)
-  mesh.name = 'Airbrake petals'
-  mesh.visible = false
+  mesh.name = 'Thrust reverser clamshells'
+  mesh.visible = true
   return mesh
 }
 
@@ -992,18 +1033,20 @@ export function createShip() {
     uniforms.clock.value = timeSeconds
     const dt = dtSeconds > 0 ? dtSeconds : 0
     const k = dt > 0 ? 1 - Math.exp(-10 * dt) : 1
-    uniforms.power.value += (throttle01 - uniforms.power.value) * k
-    uniforms.surge.value += (boost01 - uniforms.surge.value) * k
+    // Articulated twin-nozzle thrust-reverser clamshells (always flush on hull, smooth hydraulic damping)
+    const targetBrake = Math.max(0, Math.min(1, extras?.airbrake || 0))
+    airbrakeUniform.value += (targetBrake - airbrakeUniform.value) * (dt > 0 ? 1 - Math.exp(-7.2 * dt) : 1)
+    const brakeOpen = airbrakeUniform.value
 
-    // Nozzle collar thermal glow warms under sustained boost and cools with inertia.
-    const heatTarget = boost01 > 0.15 ? Math.min(1, boost01) : 0
+    // Main exhaust smoothly chokes while clamshells divert thrust during braking
+    const effectivePower = throttle01 * (1 - 0.62 * brakeOpen)
+    uniforms.power.value += (effectivePower - uniforms.power.value) * k
+    uniforms.surge.value += (boost01 * (1 - 0.8 * brakeOpen) - uniforms.surge.value) * k
+
+    // Nozzle collar thermal glow warms under sustained boost or active thrust-reverser braking.
+    const heatTarget = Math.max(boost01 > 0.15 ? Math.min(1, boost01) : 0, brakeOpen * 0.48)
     const heatRate = heatTarget > heatUniform.value ? 0.85 : 0.42
     heatUniform.value += (heatTarget - heatUniform.value) * (dt > 0 ? 1 - Math.exp(-heatRate * dt) : 1)
-
-    // Articulated rear airbrake petals.
-    const targetBrake = Math.max(0, Math.min(1, extras?.airbrake || 0))
-    airbrakeUniform.value += (targetBrake - airbrakeUniform.value) * (dt > 0 ? 1 - Math.exp(-11 * dt) : 1)
-    airbrakes.visible = airbrakeUniform.value > 0.002
 
     // Deployable 3-strut landing gear + hydraulic compression.
     const targetGear = Math.max(0, Math.min(1, extras?.gear || 0))
@@ -1077,12 +1120,19 @@ export function createShip() {
         rcsTargets[4] = Math.max(rcsTargets[4], a)
         rcsTargets[6] = Math.max(rcsTargets[6], a)
       }
-      // Forward retro-brakes
+      // Forward retro-brakes + lateral nozzle spill stabilization
       if (brk > 0.02) {
         const a = Math.min(1, brk)
         rcsTargets[10] = Math.max(rcsTargets[10], a)
         rcsTargets[11] = Math.max(rcsTargets[11], a)
       }
+    }
+    if (brakeOpen > 0.04) {
+      const revBurst = Math.min(1, brakeOpen * (0.45 + 0.55 * Math.min(1, throttle01 * 2.2)))
+      rcsTargets[10] = Math.max(rcsTargets[10], revBurst)
+      rcsTargets[11] = Math.max(rcsTargets[11], revBurst)
+      rcsTargets[8] = Math.max(rcsTargets[8], revBurst * 0.42)
+      rcsTargets[9] = Math.max(rcsTargets[9], revBurst * 0.42)
     }
 
     const rcsK = dt > 0 ? 1 - Math.exp(-18 * dt) : 1
