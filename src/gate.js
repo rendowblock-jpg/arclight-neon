@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getPBRTexturesSync } from './view/pbr-textures.js';
 
 // A mechanical iris with a 148 m clear aperture. Angles in the drawings below
 // are degrees around the +Z axis, with 0 on the right. All dimensions in metres.
@@ -39,6 +40,8 @@ function batch() {
 }
 
 const GATE_PBR_PARS_FRAG = /* glsl */ `
+uniform sampler2D uGateHullAlbedo;
+uniform sampler2D uGateHullNrm;
 varying vec3 vGateObjPos;
 varying vec3 vGateObjNormal;
 
@@ -80,8 +83,11 @@ vec3 gtPerturbNormal(vec3 viewPos, vec3 surfNorm, float h) {
 `;
 
 function enhanceGatePBR(material) {
-  material.customProgramCacheKey = () => 'arclight-gate-pbr-v1';
+  material.customProgramCacheKey = () => 'arclight-gate-pbr-v2';
   material.onBeforeCompile = shader => {
+    const pbr = getPBRTexturesSync();
+    shader.uniforms.uGateHullAlbedo = { value: pbr.stationHullAlbedo };
+    shader.uniforms.uGateHullNrm = { value: pbr.stationHullNrm };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', /* glsl */ `
         #include <common>
@@ -153,12 +159,28 @@ function enhanceGatePBR(material) {
         float gtCorner = smoothstep(0.28, 0.0, length(vec2(gtDistArc1, gtDistLat))) * gtVis1;
         float gtCreviceAO = clamp(1.0 - gtSeam * 0.32 - gtCorner * 0.14, 0.52, 1.0);
 
-        float gtTone = (gtPlateH - 0.5) * 0.10 + gtBrushed * 0.08;
-        diffuseColor.rgb *= clamp(1.0 + gtTone, 0.90, 1.10) * gtCreviceAO;
+        // Blend Nano Banana studio titanium armor PBR plates & Scharr normal relief via triplanar projection
+        vec3 gtW = pow(max(abs(gtObjN), vec3(1e-4)), vec3(4.0));
+        gtW /= max(gtW.x + gtW.y + gtW.z, 1e-4);
+        vec3 gtUvw = vGateObjPos * 0.072;
+        vec3 gtTexAlb = texture2D(uGateHullAlbedo, gtUvw.zy).rgb * gtW.x
+                      + texture2D(uGateHullAlbedo, gtUvw.xz).rgb * gtW.y
+                      + texture2D(uGateHullAlbedo, gtUvw.xy).rgb * gtW.z;
+        vec3 gtTexNrm = texture2D(uGateHullNrm, gtUvw.zy).rgb * gtW.x
+                      + texture2D(uGateHullNrm, gtUvw.xz).rgb * gtW.y
+                      + texture2D(uGateHullNrm, gtUvw.xy).rgb * gtW.z;
+        float gtTexVis = 1.0 - smoothstep(0.18, 1.4, gtPxM);
+        float gtTexLuma = dot(gtTexAlb, vec3(0.2126, 0.7152, 0.0722));
+        float gtTexAO = mix(1.0, clamp(0.66 + gtTexNrm.b * 0.44, 0.58, 1.08), gtTexVis * 0.85);
+        float gtTexGain = mix(1.0, clamp(0.76 + gtTexLuma * 0.92, 0.74, 1.24), gtTexVis * 0.70);
 
-        float gtRoughDelta = (gtPlateH - 0.5) * 0.22 + gtBrushed * 0.16 + gtSeam * 0.24;
-        // Keep height bump strictly to clean filtered bevels + gentle macro grain (zero chamfer speckle).
-        float gtHeightM = gtBevel1 * 0.036 + gtBevel2 * 0.014 + (gtBrushA - 0.5) * (1.0 - smoothstep(0.02, 0.12, gtPxM)) * 0.002;
+        float gtTone = (gtPlateH - 0.5) * 0.10 + gtBrushed * 0.08;
+        diffuseColor.rgb *= clamp(1.0 + gtTone, 0.90, 1.10) * gtCreviceAO * gtTexAO * gtTexGain;
+
+        float gtRoughDelta = (gtPlateH - 0.5) * 0.22 + gtBrushed * 0.16 + gtSeam * 0.24 + (0.5 - gtTexNrm.b) * 0.22 * gtTexVis;
+        float gtTexBump = ((gtTexNrm.r - 0.5) + (gtTexNrm.g - 0.5)) * 0.016 * gtTexVis;
+        // Keep height bump strictly to clean filtered bevels + Nano Banana micro-plate relief.
+        float gtHeightM = gtBevel1 * 0.036 + gtBevel2 * 0.014 + gtTexBump + (gtBrushA - 0.5) * (1.0 - smoothstep(0.02, 0.12, gtPxM)) * 0.002;
       `)
       .replace('#include <roughnessmap_fragment>', /* glsl */ `
         #include <roughnessmap_fragment>

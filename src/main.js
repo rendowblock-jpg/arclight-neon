@@ -670,8 +670,31 @@ function action(name) {
   }
 }
 
+function scheduleNextFrame() {
+  if (!scene?.isSoftwareGl) {
+    requestAnimationFrame(frame)
+    return
+  }
+  const gl = scene.renderer.getContext()
+  if (!gl || typeof gl.fenceSync !== 'function') {
+    setTimeout(() => requestAnimationFrame(frame), 70)
+    return
+  }
+  const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+  gl.flush()
+  const poll = () => {
+    const status = gl.clientWaitSync(sync, 0, 0)
+    if (status === gl.TIMEOUT_EXPIRED) {
+      setTimeout(poll, 25)
+      return
+    }
+    gl.deleteSync(sync)
+    setTimeout(() => requestAnimationFrame(frame), 70)
+  }
+  poll()
+}
+
 function frame(now) {
-  requestAnimationFrame(frame)
   const frameMs = lastNow ? now - lastNow : 0
   const elapsed = lastNow ? Math.min(0.1, frameMs * 0.001) : 0
   lastNow = now
@@ -679,6 +702,7 @@ function frame(now) {
 
   if (section || hidden) {
     audio.update(elapsed, 0, 0, 0, true)
+    requestAnimationFrame(frame)
     return
   }
 
@@ -735,6 +759,7 @@ function frame(now) {
     rcs: pose.rcs
   })
   updateTelemetryOverlay()
+  scheduleNextFrame()
 }
 
 async function launch() {

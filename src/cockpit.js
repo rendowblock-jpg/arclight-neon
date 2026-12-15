@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { worlds, distanceText } from './flight.js'
+import { getPBRTexturesSync } from './view/pbr-textures.js'
 
 // Construction coordinates are surveyed at a 1600 x 900 film gate. Every
 // vertex has its own eye distance, including the canopy arches and bezels.
@@ -13,6 +14,8 @@ const rect = (x,y,w,h,c=0) => c ? [
 ] : [[x,y],[x+w,y],[x+w,y+h],[x,y+h]]
 
 const COCKPIT_METAL_PARS_FRAG = /* glsl */ `
+uniform sampler2D uCkSkinAlb;
+uniform sampler2D uCkSkinNrm;
 varying vec3 vPanelPos;
 varying vec3 vPanelNorm;
 
@@ -54,8 +57,11 @@ vec3 ckPerturbNormal(vec3 viewPos, vec3 surfNorm, float h) {
 `
 
 function enhanceCockpitMetal(material) {
-  material.customProgramCacheKey = () => 'arclight-cockpit-metal-v2'
+  material.customProgramCacheKey = () => 'arclight-cockpit-metal-v3'
   material.onBeforeCompile = shader => {
+    const pbr = getPBRTexturesSync()
+    shader.uniforms.uCkSkinAlb = { value: pbr.shipSkinAlbedo }
+    shader.uniforms.uCkSkinNrm = { value: pbr.shipSkinNrm }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', /* glsl */ `
         #include <common>
@@ -97,8 +103,14 @@ function enhanceCockpitMetal(material) {
         float ckBaseLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
         float ckIsMetal = smoothstep(0.008, 0.024, ckBaseLuma);
 
-        diffuseColor.rgb *= clamp(1.0 + ckHairline * (0.14 * ckIsMetal + 0.05) + ckMottle * 0.09, 0.86, 1.14);
-        float ckGrainHeight = ckHairline * (0.00075 * ckIsMetal + 0.00025) + ckMottle * 0.00035;
+        vec2 ckTexUv = ckUv * 1.45;
+        vec3 ckAlb = texture2D(uCkSkinAlb, ckTexUv).rgb;
+        vec3 ckNrm = texture2D(uCkSkinNrm, ckTexUv).rgb;
+        float ckTexLuma = dot(ckAlb, vec3(0.2126, 0.7152, 0.0722));
+        float ckTexGain = mix(1.0, clamp(0.84 + ckTexLuma * 0.42, 0.82, 1.18), ckVisBroad * ckIsMetal * 0.65);
+        float ckTexAO = mix(1.0, clamp(0.78 + ckNrm.b * 0.28, 0.74, 1.05), ckVisBroad * 0.55);
+        diffuseColor.rgb *= clamp(1.0 + ckHairline * (0.14 * ckIsMetal + 0.05) + ckMottle * 0.09, 0.86, 1.14) * ckTexGain * ckTexAO;
+        float ckGrainHeight = ckHairline * (0.00075 * ckIsMetal + 0.00025) + ckMottle * 0.00035 + ((ckNrm.r - 0.5) + (ckNrm.g - 0.5)) * 0.00045 * ckVisBroad * ckIsMetal;
       `)
       .replace('#include <roughnessmap_fragment>', /* glsl */ `
         #include <roughnessmap_fragment>

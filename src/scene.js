@@ -28,8 +28,19 @@ const _planetProxScratch = {
 const _fieldExtras = { lightState: null, headlight: 0, shipPos: null, shipQuat: null, engineGlow: 0 }
 const _rigEnv = { atmoIntensity: 0, dustIntensity: 0 }
 
+function detectSoftwareGl(gl) {
+  try {
+    const ext = gl?.getExtension?.('WEBGL_debug_renderer_info')
+    const raw = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl?.getParameter?.(gl.RENDERER)
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(String(raw || ''))
+  } catch {
+    return false
+  }
+}
+
 export async function createScene(canvas, flight, graph = WORLD_GRAPH, options = {}) {
   const renderer = new T.WebGLRenderer({ canvas, alpha: false, antialias: true, powerPreference: 'high-performance' })
+  const isSoftwareGl = detectSoftwareGl(renderer.getContext())
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(52, 1, 1, 450000)
 
@@ -76,6 +87,7 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
   const state = {
     camera,
     renderer,
+    isSoftwareGl,
     rig,
     lighting,
     postfx,
@@ -105,7 +117,7 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     camera.aspect = w / h
     camera.updateProjectionMatrix()
     const maxPixels = state.tier === 'ultra' ? 4200000 : state.tier === 'balanced' ? 2400000 : 2100000
-    const maxDpr = state.tier === 'compat' ? 1.25 : 1.65
+    const maxDpr = isSoftwareGl ? 1.0 : (state.tier === 'compat' ? 1.25 : 1.65)
     state.ratio = Math.min(devicePixelRatio, maxDpr, Math.sqrt(maxPixels / (w * h))) * state.quality
     renderer.setPixelRatio(state.ratio)
     renderer.setSize(w, h, false)

@@ -477,8 +477,8 @@ function createAsteroidMaterial() {
         vec3 N = normalize(mix(baseN, worldPerturbedN, bumpFade));
 
         // Combined baked geometry crater/crevice AO + texture packed Scharr cavity AO
-        float cavityAO = clamp(mix(0.30, 1.14, texAO), 0.24, 1.0);
-        float totalAO = clamp(ao * cavityAO, 0.18, 1.0);
+        float cavityAO = clamp(mix(0.18, 1.18, texAO), 0.15, 1.0);
+        float totalAO = clamp(ao * cavityAO, 0.12, 1.0);
 
         // --- Sector-Authentic Photorealistic Mineralogy (ACES-Calibrated Linear Reflectance) ---
         float rockLuma = dot(rockTex, vec3(0.299, 0.587, 0.114));
@@ -534,30 +534,31 @@ function createAsteroidMaterial() {
         float ndlRaw = max(0.0, dot(N, sunDir));
         float ndv = clamp(dot(N, V), 0.0, 1.0);
 
-        float sunDiff = ndlRaw > 1e-4 ? pow(ndlRaw, 0.80) * (0.86 + 0.24 * (1.0 - ndv)) : 0.0;
+        // Airless asteroid regolith: crisp sunlit faces dropping sharply across the terminator
+        float sunDiff = ndlRaw > 1e-4 ? pow(ndlRaw, 0.94) * (0.88 + 0.22 * (1.0 - ndv)) : 0.0;
         float eclipseScale = 1.0 - 0.85 * uEclipse;
-        vec3 sunRadiance = uSunColor * (2.65 * eclipseScale);
+        vec3 sunRadiance = uSunColor * (3.08 * eclipseScale);
 
         float specLobe = ndlRaw > 1e-4 ? ggxSpec(N, V, sunDir, roughness) * ndlRaw : 0.0;
         // Crisp sunlit mineral & ice crystal glints directly driven by textured mineral flecks
-        float glintVis = 1.0 - smoothstep(24.0, 220.0, vCamDist);
+        float glintVis = 1.0 - smoothstep(32.0, 260.0, vCamDist);
         float microGlint = 0.0;
         if (glintVis > 0.01 && ndlRaw > 0.02) {
           vec3 hRaw = sunDir + V;
           float hL = length(hRaw);
           float ndh = hL > 1e-4 ? max(dot(N, hRaw / hL), 0.0) : 0.0;
-          float glintAlign = ndh > 1e-4 ? pow(ndh, 14.0) : 0.0;
-          microGlint = smoothstep(1.45, 2.55, rockTone) * (0.28 + 0.72 * glintAlign) * ndlRaw * glintVis * (0.30 + 0.85 * specStrength);
+          float glintAlign = ndh > 1e-4 ? pow(ndh, 16.0) : 0.0;
+          microGlint = smoothstep(1.38, 2.45, rockTone) * (0.30 + 0.70 * glintAlign) * ndlRaw * glintVis * (0.34 + 0.90 * specStrength);
         }
 
-        // Sector planetshine bounce fill + subtle zenith orbital ambient
-        float bounceWrap = smoothstep(-0.32, 0.88, dot(N, bounceDir));
+        // Sector planetshine bounce fill + dark-space shadow contrast
+        float bounceWrap = smoothstep(-0.24, 0.90, dot(N, bounceDir));
         float zenithWrap = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
-        vec3 bounceLight = uBounceColor * (0.077 + 0.45 * bounceWrap) * (1.0 - 0.55 * uEclipse)
-                         + uZenithColor * (0.067 + 0.080 * zenithWrap);
+        vec3 bounceLight = uBounceColor * (0.036 + 0.36 * bounceWrap) * (1.0 - 0.58 * uEclipse)
+                         + uZenithColor * (0.032 + 0.062 * zenithWrap);
 
         vec3 lit = albedo * (sunRadiance * sunDiff + bounceLight) * totalAO;
-        lit += specTint * sunRadiance * (specLobe * specStrength * 0.34 + microGlint * 0.42) * (0.45 + 0.55 * totalAO);
+        lit += specTint * sunRadiance * (specLobe * specStrength * 0.40 + microGlint * 0.48) * (0.45 + 0.55 * totalAO);
 
         // Subtle grazing planetshine & solar rim catch for crisp silhouette against deep space
         float fres = pow(max(1.0 - ndv, 1e-4), 3.6);

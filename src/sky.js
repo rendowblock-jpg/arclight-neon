@@ -66,8 +66,9 @@ void main() {
   p.x += lonShift;
   p.y = clamp(p.y, 0.002, 0.998);
 
-  // Filtered nebula panorama (SRGBColorSpace -> linear).
-  vec3 dust = texture2D(stars, p).rgb;
+  // Filtered nebula panorama (SRGBColorSpace -> linear) with crisp deep-space dust contrast.
+  vec3 dustRaw = texture2D(stars, p).rgb;
+  vec3 dust = pow(max(dustRaw, vec3(0.0)), vec3(1.15)) * 1.08;
   float dustLuma = dot(dust, vec3(0.2126, 0.7152, 0.0722));
   float fil = cosmicFilament(gr);
   float filMod = 0.94 + 0.12 * fil;

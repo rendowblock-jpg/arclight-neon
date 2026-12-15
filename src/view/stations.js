@@ -325,15 +325,17 @@ function createApproachFxBatch() {
             alpha = core * baseGlow * uIntensity;
             col *= (1.05 + 0.65 * pulse);
           } else if (kind < 1.5) {
-            // Crisp holographic approach alignment chevrons.
-            float edge = 1.0 - abs(vUv.y * 2.0 - 1.0);
-            float line = smoothstep(0.0, 0.45, edge);
+            // Refined volumetric holographic approach chevrons (sharp laser core + delicate translucent halo + tapered tips).
+            float edge = clamp(1.0 - abs(vUv.y * 2.0 - 1.0), 0.0, 1.0);
+            float endFade = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.84, vUv.x);
+            float coreLine = pow(edge, 3.4);
+            float haloLine = pow(edge, 1.25) * 0.22;
             float wave = fract(phase + uTime * 0.44);
-            float sDist = (wave - 0.5) * 4.5;
-            float sweep = 0.42 + 0.98 * exp(-(sDist * sDist));
-            float scanline = 0.88 + 0.12 * sin(vUv.x * 38.0 - uTime * 6.0);
-            alpha = line * sweep * scanline * 0.92 * uIntensity;
-            col *= (1.18 + 0.48 * sweep);
+            float sDist = (wave - 0.5) * 4.2;
+            float sweep = 0.36 + 0.96 * exp(-(sDist * sDist));
+            float scanline = 0.86 + 0.14 * sin(vUv.x * 46.0 - uTime * 6.5);
+            alpha = (coreLine * 0.82 + haloLine) * endFade * sweep * scanline * 0.76 * uIntensity;
+            col = mix(col, vec3(0.88, 0.98, 1.0), coreLine * 0.42) * (1.05 + 0.42 * sweep);
           } else {
             // Beacon flare or telemetry link cone.
             vec2 p = vUv * 2.0 - 1.0;
@@ -798,8 +800,12 @@ function buildMeridian() {
   hull.box(0, -8.5, bayZc, 38, 4.2, bayLen, C_CARBON)
   hull.box(0, -6.2, bayZc, 26, 0.5, bayLen - 4, C_IRON)
   addBerthMarkers(hull, emissives, -5.95, 24, 47)
-  hull.box(0, 8.8, bayZc, 38, 4.4, bayLen, C_PEARL)
-  hull.box(0, 11.2, bayZc, 24, 2.2, bayLen - 10, C_CHALK)
+  hull.box(0, 8.6, bayZc, 36.4, 3.8, bayLen, C_PEARL)
+  hull.cylinder(0, 11.8, bayZc, 14.8, 9.6, 3.6, 8, C_CHALK, 'y', true, 0.96)
+  for (const rz of [bayZ0 + 10, bayZc, bayZ1 - 10]) {
+    hull.box(0, 10.9, rz, 32.0, 1.2, 2.4, C_IRON)
+    hull.box(0, 11.6, rz, 14.0, 0.6, 1.4, C_ORANGE)
+  }
   // Rear bulkhead, chamfered blast doors & serial dock number stripes
   hull.box(0, 0, bayZ0 - 2.2, 38, 21, 4.4, C_IRON)
   hull.box(0, 0, bayZ0 + 0.4, 20.4, 9.6, 1.2, C_CARBON)
@@ -838,9 +844,17 @@ function buildMeridian() {
     // Forward approach truss booms projecting to Z = +154 m
     hull.beam([sx * 16.5, -7.0, bayZ1], [sx * 21.0, -7.5, 156], 0.85, C_TITAN, 4)
     hull.beam([sx * 16.5, 7.2, bayZ1], [sx * 21.0, 7.8, 156], 0.85, C_TITAN, 4)
+    // Chamfered mouth armor cowls & dorsal telemetry arrays flanking bay entrance
+    hull.cylinder(sx * 18.6, 8.6, bayZ1 - 6.0, 2.6, 1.4, 14.0, 8, C_TITAN, 'z', true, 0.94)
+    hull.cylinder(sx * 18.6, -8.2, bayZ1 - 6.0, 2.6, 1.4, 14.0, 8, C_IRON, 'z', true, 0.88)
+    hull.beam([sx * 17.8, 10.2, bayZ1 - 16], [sx * 24.5, 14.5, bayZ1 - 12], 0.55, C_ALLOY, 6)
+    hull.dish(sx * 25.0, 15.0, bayZ1 - 11.5, 3.6, 1.1, 10, 3, C_PEARL, C_ORANGE)
     for (let z = 64; z <= 154; z += 18) {
-      hull.beam([sx * 18.8, -7.3, z], [sx * 18.8, 7.5, z], 0.55, C_IRON, 4)
-      hull.box(sx * 18.8, 0, z, 2.4, 2.4, 1.8, C_ORANGE)
+      hull.beam([sx * 18.8, -7.3, z], [sx * 18.8, 7.5, z], 0.50, C_IRON, 6)
+      hull.beam([sx * 16.8, -7.1, z - 8], [sx * 18.8, 0.0, z], 0.32, C_CARBON, 4)
+      hull.beam([sx * 16.8, 7.3, z - 8], [sx * 18.8, 0.0, z], 0.32, C_CARBON, 4)
+      hull.cylinder(sx * 18.8, 0, z, 1.15, 0.85, 2.8, 8, C_CARBON, 'y', true, 0.92)
+      hull.cylinder(sx * 18.8, 0, z, 1.24, 1.24, 0.65, 8, C_ORANGE, 'y', true, 1.0)
     }
     emissives.box(sx * 21.0, 7.8, 157, 1.6, 1.6, 1.6, C_ORANGE)
     fx.strobe(sx * 21.0, 7.8, 158, 4.6, C_ORANGE, sx > 0 ? 0.0 : 0.5, 2)
@@ -1565,21 +1579,29 @@ export function createTrafficPool(maxCount = 4) {
   const group = new THREE.Group()
   group.name = 'Orbital Traffic Pool'
 
-  // Procedural 24 m industrial courier/tender vessel (nose along -Z).
+  // Sculpted 26 m hard-surface industrial courier/tender vessel (nose along -Z, zero boxy silhouettes).
   const shipBatch = createBatch()
-  // Forward crew pod & visor slit
-  shipBatch.box(0, 0.6, -8.5, 4.4, 2.8, 7.2, C_PEARL)
-  shipBatch.box(0, 1.1, -11.6, 3.2, 0.9, 1.4, C_CARBON)
-  // Twin modular cargo containers & ventral spine
-  shipBatch.box(0, 0.0, 0.8, 3.6, 3.2, 13.4, C_IRON)
-  shipBatch.box(-3.1, -0.4, 1.0, 2.8, 3.4, 11.2, C_CHALK)
-  shipBatch.box(3.1, -0.4, 1.0, 2.8, 3.4, 11.2, C_CHALK)
-  shipBatch.box(-3.1, 1.35, 1.0, 2.4, 0.4, 8.6, C_ORANGE)
-  shipBatch.box(3.1, 1.35, 1.0, 2.4, 0.4, 8.6, C_ORANGE)
-  // Twin aft engine nacelles & wingtip sensor booms
+  // Tapered nose cone & chamfered cockpit command module
+  shipBatch.cylinder(0, 0.35, -10.8, 0.75, 2.15, 5.4, 8, C_PEARL, 'z', true, 1.0)
+  shipBatch.cylinder(0, 0.55, -6.2, 2.15, 2.45, 4.2, 8, C_CHALK, 'z', true, 0.96)
+  shipBatch.cylinder(0, 1.35, -8.6, 0.75, 1.45, 3.2, 6, C_CARBON, 'z', true, 0.85)
+  // Reinforced dorsal spine & armored keel fuselage
+  shipBatch.cylinder(0, 0.15, 1.0, 2.1, 2.25, 12.6, 8, C_IRON, 'z', true, 0.92)
+  shipBatch.box(0, 1.95, 0.4, 1.5, 0.65, 10.4, C_TITAN, 0.98)
+  shipBatch.box(0, 2.35, -1.8, 0.9, 0.3, 4.2, C_ORANGE, 1.0)
+  // Twin cylindrical pressurized cargo canisters clamped to ventral pylons
   for (const sx of [-1, 1]) {
-    shipBatch.cylinder(sx * 2.8, 0.2, 9.6, 1.5, 1.8, 5.2, 8, C_CARBON, 'z')
-    shipBatch.box(sx * 6.4, 0.2, 3.4, 4.4, 0.7, 3.2, C_TITAN)
+    shipBatch.cylinder(sx * 2.95, -0.35, 0.9, 1.42, 1.42, 10.6, 8, C_CHALK, 'z', true, 0.95)
+    shipBatch.cylinder(sx * 2.95, -0.35, -4.5, 0.85, 1.42, 1.3, 8, C_ORANGE, 'z', true, 1.0)
+    shipBatch.cylinder(sx * 2.95, -0.35, 6.2, 1.42, 0.95, 1.2, 8, C_TITAN, 'z', true, 0.90)
+    shipBatch.beam([sx * 1.4, 0.6, -2.5], [sx * 2.8, -0.1, -2.5], 0.34, C_CARBON, 4)
+    shipBatch.beam([sx * 1.4, 0.6, 4.2], [sx * 2.8, -0.1, 4.2], 0.34, C_CARBON, 4)
+    // Shrouded twin ion nacelles + swept stabilizer winglets + forward sensor boom
+    shipBatch.cylinder(sx * 2.85, 0.35, 9.2, 1.55, 1.25, 4.6, 10, C_TITAN, 'z', true, 0.94)
+    shipBatch.cylinder(sx * 2.85, 0.35, 11.7, 1.22, 1.48, 1.1, 10, C_CARBON, 'z', true, 0.82)
+    shipBatch.beam([sx * 2.6, 0.45, 2.8], [sx * 7.6, 0.15, 6.4], 0.42, C_TITAN, 6)
+    shipBatch.beam([sx * 2.6, 0.25, 6.4], [sx * 7.6, 0.15, 6.4], 0.34, C_IRON, 6)
+    shipBatch.beam([sx * 7.6, 0.15, 6.4], [sx * 8.4, 1.9, 7.6], 0.28, C_ORANGE, 4)
   }
 
   const hullGeo = shipBatch.toGeometry()

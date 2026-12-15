@@ -319,14 +319,17 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
     }
 
     // Tracked Expedition Waypoint reticle (Station / Site / Nacre Pad)
+    // Auto-declutter inside 140 m or while docked/landed so the marker never overlaps Arclight 07.
     if (dom.waypointMarker) {
       const wp = mission?.waypoint
-      const scr = wp ? projectToScreen(wp.pos, scene.camera, W, H) : null
+      const wpDist = wp ? pose.pos.distanceTo(wp.pos) : Infinity
+      const hideClose = wpDist < 140 || Boolean(mission?.nacre?.landed) || mission?.docking?.state === 'docked'
+      const scr = wp && !hideClose ? projectToScreen(wp.pos, scene.camera, W, H) : null
       dom.waypointMarker.hidden = !scr
       if (scr) {
         dom.waypointMarker.style.transform = `translate3d(${scr.x}px,${scr.y}px,0)`
         text(dom.wpName, wp.name)
-        text(dom.wpRange, distanceText(pose.pos.distanceTo(wp.pos)))
+        text(dom.wpRange, distanceText(wpDist))
       }
     }
 

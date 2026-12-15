@@ -387,7 +387,10 @@ vec3 hash33(vec3 p) {
 uniform highp sampler3D uLattice;
 uniform bool uDetail;
 float noise3(vec3 p) {
-  return texture(uLattice, (p + 0.5) / 64.0).r;
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  return texture(uLattice, (i + f + 0.5) / 64.0).r;
 }
 
 // Orthogonal octave rotation matrix eliminates axis-aligned lattice bias.
@@ -402,19 +405,21 @@ const mat3 OCT_ROT = mat3(
 );
 
 float fbm3(vec3 p) {
-  if (!uDetail) return noise3(p);
-  float sum = 0.0;
-  float amp = 0.57;
-  for (int i = 0; i < 3; i++) {
-    sum += amp * noise3(p);
-    p = OCT_ROT * p * 2.07 + vec3(13.1, 7.7, 19.3);
-    amp *= 0.5;
-  }
-  return sum;
+  float sum = 0.57 * noise3(p);
+  vec3 p1 = OCT_ROT * p * 2.07 + vec3(13.1, 7.7, 19.3);
+  sum += 0.285 * noise3(p1);
+  if (!uDetail) return sum * 1.16;
+  vec3 p2 = OCT_ROT * p1 * 2.07 + vec3(13.1, 7.7, 19.3);
+  return sum + 0.1425 * noise3(p2);
 }
 
 float ridged3(vec3 p) {
-  if (!uDetail) return 0.78 - abs(noise3(p) - 0.5) * 1.45;
+  float n0 = 1.0 - abs(noise3(p) * 2.0 - 1.0);
+  n0 *= n0;
+  vec3 p1 = OCT_ROT * p * 2.18 + vec3(5.3, 11.7, 3.9);
+  float n1 = 1.0 - abs(noise3(p1) * 2.0 - 1.0);
+  n1 = n1 * n1 * clamp(n0 * 1.6, 0.25, 1.0);
+  if (!uDetail) return n0 * 0.62 + n1 * 0.34;
   float sum = 0.0;
   float amp = 0.52;
   float weight = 1.0;
@@ -668,12 +673,15 @@ ${GLSL_NOISE_AND_BUMP}
 // Let the measured city mask control the distribution. Resolve individual
 // night lights near the camera without a per-pixel Voronoi neighbourhood.
 float organicCityClusters(vec3 dir, float mask, float approach) {
-  float district = noise3(dir * 760.0);
-  float streets = noise3(dir * 4680.0);
-  float arteries = 1.0 - smoothstep(0.0, 0.075, abs(district - 0.54));
-  float lights = smoothstep(0.61, 0.83, streets);
-  float lanes = smoothstep(0.62, 0.96, arteries);
-  return mask * mix(0.72, 0.06 + lanes * 0.83 + lights * 3.2, approach);
+  float metro = noise3(dir * 520.0);
+  float district = noise3(dir * 1380.0 + vec3(metro * 1.6));
+  float gridA = noise3(dir * 4200.0 + vec3(2.1, 5.7, 1.3));
+  float gridB = noise3(dir * 8600.0 - vec3(4.3, 1.9, 6.2));
+  float arteries = 1.0 - smoothstep(0.0, 0.055, abs(district - 0.50));
+  float hubs = smoothstep(0.56, 0.86, metro) * smoothstep(0.42, 0.78, district);
+  float pinpoints = smoothstep(0.68, 0.90, gridA) * 0.65 + smoothstep(0.70, 0.93, gridB) * 1.35;
+  float fineCity = 0.04 + hubs * 0.42 + arteries * arteries * 0.78 + pinpoints * (0.45 + 1.45 * mask);
+  return pow(max(mask, 0.0), mix(1.0, 1.35, approach)) * mix(0.78, fineCity * 1.45, approach);
 }
 
 void main() {
@@ -690,9 +698,19 @@ void main() {
   float lowOrbit = altLow * (1.0 - smoothstep(1200.0, 13000.0, camDist));
   float ultraClose = (1.0 - smoothstep(950.0, 5200.0, camAlt)) * (1.0 - smoothstep(950.0, 6200.0, camDist));
 
-  // Subtle planetary rotation matching original Kepler drift.
+  // Subtle planetary rotation matching original Kepler drift + low-orbit fractal UV warp (eliminates 2K texel squares!).
   vec2 uv = vec2(vUv.x + uTime * 0.000024, vUv.y);
-  vec3 landTex = texture2D(uTerrain, uv).rgb;
+  vec2 landWarpMacro = vec2(
+    fbm3(lDir * 105.0) - 0.5,
+    fbm3(lDir * 105.0 + vec3(11.3, 4.7, 8.9)) - 0.5
+  );
+  vec2 landWarpFine = vec2(
+    fbm3(lDir * 290.0 + vec3(3.1, 7.4, 2.2)) - 0.5,
+    fbm3(lDir * 290.0 + vec3(15.7, 1.9, 6.4)) - 0.5
+  );
+  vec2 landWarp = (landWarpMacro * 0.72 + landWarpFine * 0.28) * (0.0031 * lowOrbit + 0.0011 * ultraClose);
+  vec2 uvLand = vec2(uv.x + landWarp.x, clamp(uv.y + landWarp.y, 0.004, 0.996));
+  vec3 landTex = texture2D(uTerrain, uvLand).rgb;
 
   // Accurate linear-space ocean vs continent mask with fractal coastline sharpening at low orbit!
   float seaRed = 1.0 - smoothstep(0.009, 0.029, landTex.r);
@@ -703,7 +721,7 @@ void main() {
   float coastNoiseA = fbm3(lDir * 175.0) - 0.5;
   float coastNoiseB = fbm3(lDir * 640.0 + vec3(3.7, 8.1, 2.3)) - 0.5;
   float coastWarp = (coastNoiseA * 0.44 + coastNoiseB * 0.24 * (0.4 + 0.6 * ultraClose)) * lowOrbit;
-  float edgeHalf = mix(0.45, 0.065, lowOrbit);
+  float edgeHalf = mix(0.42, 0.11, lowOrbit);
   float sea = smoothstep(0.5 - edgeHalf, 0.5 + edgeHalf, seaRaw + coastWarp);
   float shoalBand = smoothstep(0.18, 0.54, seaRaw + coastWarp * 0.65) * (1.0 - smoothstep(0.58, 0.94, seaRaw + coastWarp * 0.45));
   float surfLine = smoothstep(0.36, 0.50, sea) * (1.0 - smoothstep(0.50, 0.68, sea)) * lowOrbit;
@@ -1261,7 +1279,11 @@ void main() {
 
   // Seam-free Mars/Umbra UV framing (strictly clamped V prevents any polar wrap stripe across the disk!).
   vec2 baseUv = vec2(vUv.x + uTime * 0.000018, vUv.y);
-  vec2 marsUv = vec2(baseUv.x * 1.18 - 0.08, clamp(baseUv.y * 0.92 + 0.04, 0.012, 0.988));
+  vec2 marsWarp = vec2(
+    fbm3(lDir * 145.0) - 0.5,
+    fbm3(lDir * 145.0 + vec3(6.3, 9.1, 2.7)) - 0.5
+  ) * (0.0018 * lowOrbit);
+  vec2 marsUv = vec2(baseUv.x * 1.18 - 0.08 + marsWarp.x, clamp(baseUv.y * 0.92 + 0.04 + marsWarp.y, 0.012, 0.988));
   vec3 marsTex = texture2D(uMars, marsUv).rgb;
 
   // Multi-scale Martian geology: Valles-Marineris rifts, smooth terraced mesa benches, jagged rock crags & dunes!

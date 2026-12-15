@@ -68,11 +68,31 @@ function collectFaceLeaves(face, u0, u1, v0, v1, depth, leaves) {
 
   let split = false
   if (depth === 0) {
-    split = angRim < halfAng + 0.24 || angBasin < halfAng + 0.28
+    split = angRim < halfAng + 0.26 || angBasin < halfAng + 0.30
   } else if (depth === 1) {
-    split = angRim < halfAng + 0.14 || angBasin < halfAng + 0.20
+    split = angRim < halfAng + 0.16 || angBasin < halfAng + 0.22
   } else if (depth === 2) {
-    split = angRim < halfAng + 0.08 || angBasin < halfAng + 0.13
+    split = angRim < halfAng + 0.09 || angBasin < halfAng + 0.14
+  }
+
+  // Curvature/height-sag adaptive subdivision for steep off-pad craters & ridges so the
+  // rendered terrain stays tightly locked to analytical collision across the entire moon.
+  if (!split && depth < 3) {
+    const tmp = new THREE.Vector3()
+    let minH = Infinity, maxH = -Infinity
+    for (let j = 0; j < 3; j++) {
+      const vv = v0 + (v1 - v0) * (j * 0.5)
+      for (let i = 0; i < 3; i++) {
+        const uu = u0 + (u1 - u0) * (i * 0.5)
+        cubeFaceUnitDir(face, uu, vv, tmp)
+        const h = sampleNacreHeight(tmp.x, tmp.y, tmp.z)
+        if (h < minH) minH = h
+        if (h > maxH) maxH = h
+      }
+    }
+    const relief = maxH - minH
+    const threshold = depth === 0 ? 44.0 : depth === 1 ? 38.0 : 62.0
+    if (relief > threshold) split = true
   }
 
   if (split) {
@@ -99,7 +119,7 @@ function buildCubeSphereFaceGeometry(face) {
   const indices = []
 
   const SKIRT_DROP = 14.0
-  const GRID_BY_DEPTH = [26, 20, 18, 22]
+  const GRID_BY_DEPTH = [26, 20, 16, 22]
   const chordA = new THREE.Vector3()
   const chordB = new THREE.Vector3()
   const corner = new THREE.Vector3()
@@ -419,7 +439,7 @@ function createNacreTerrainMaterial(contact, axis) {
         // Distance-adaptive frequency LOD fades (zero orbit shimmer, razor-sharp 2 m AGL gravel!)
         float mesoVis   = 1.0 - smoothstep(420.0, 1750.0, camDist);
         float fineVis   = 1.0 - smoothstep(180.0, 920.0, camDist);
-        float gravelVis = 1.0 - smoothstep(26.0, 165.0, camDist);
+        float gravelVis = 1.0 - smoothstep(42.0, 260.0, camDist);
 
         vec3 wTri = pow(max(abs(ln), vec3(1e-4)), vec3(4.0));
         wTri /= max(wTri.x + wTri.y + wTri.z, 1e-4);
@@ -439,7 +459,7 @@ function createNacreTerrainMaterial(contact, axis) {
         vec4 gGravel = vec4(.5,0.,0.,0.);
         float regolithGain = 1.0;
         if (gravelVis > .001) {
-          vec3 uvw = (vLocalPos + gMeso.yzw*.36) / 5.4;
+          vec3 uvw = (vLocalPos + gMeso.yzw*.42) / 7.8;
           vec3 color = texture2D(uRegolith,uvw.zy).rgb*wTri.x
                      + texture2D(uRegolith,uvw.xz).rgb*wTri.y
                      + texture2D(uRegolith,uvw.xy).rgb*wTri.z;
@@ -467,9 +487,9 @@ function createNacreTerrainMaterial(contact, axis) {
         // Frequency-balanced local 3D surface gradient: rich rocky strata, regolith ruts, pebbles + sparse pits!
         vec3 localGrad = gMacro.yzw * (19.0 * naturalMask)
                        + gMeso.yzw * (4.1 * naturalMask * (0.40 + 0.60 * mesoVis))
-                       + gPitsMeso.yzw * (1.25 * flatPitMask * mesoVis)
-                       + gFine.yzw * (0.76 * fineVis * (0.30 + 0.70 * naturalMask))
-                       + gPitsFine.yzw * (0.28 * fineVis * flatPitMask)
+                       + gPitsMeso.yzw * (0.62 * flatPitMask * mesoVis)
+                       + gFine.yzw * (0.78 * fineVis * (0.30 + 0.70 * naturalMask))
+                       + gPitsFine.yzw * (0.18 * fineVis * flatPitMask)
                        + gGravel.yzw * (2.4 * gravelVis);
 
         // Transform exact local gradient through Nacre's body rotation into world space & tangent-project
@@ -487,7 +507,7 @@ function createNacreTerrainMaterial(contact, axis) {
         float fine  = gFine.x;
         float gravel = gGravel.x;
         float grit = clamp(macro * 0.40 + meso * 0.30 + fine * 0.18 + gravel * 0.12, 0.0, 1.0);
-        float pitDarken = clamp(1.0 + (gPitsMeso.x * mesoVis + gPitsFine.x * fineVis * 0.6) * flatPitMask * 0.36, 0.68, 1.14);
+        float pitDarken = clamp(1.0 + (gPitsMeso.x * mesoVis + gPitsFine.x * fineVis * 0.5) * flatPitMask * 0.16, 0.84, 1.08);
 
         // Stratified basalt & iron-dust albedo tuned to Umbra Expanse.
         float strata = 0.5 + 0.5 * sin(heightM * 0.28 + macro * 4.4 + meso * 1.1);
@@ -501,16 +521,19 @@ function createNacreTerrainMaterial(contact, axis) {
         albedo = mix(albedo, basaltDark * 1.14, slopeRock * 0.56);
         albedo *= (0.70 + 0.56 * grit) * pitDarken;
 
-        // Biome nuance: sintered ceramic mesa on Rim Observatory vs deep slate in Shadow Basin.
-        float rimMask = smoothstep(0.5, 1.0, biomeId) * (1.0 - smoothstep(1.2, 1.8, biomeId));
+        // Biome nuance: noise-broken sintered ceramic mesa on Rim Observatory vs deep slate in Shadow Basin.
+        vec3 localUnit = normalize(vLocalPos);
+        vec3 rimAnchorDir = normalize(vec3(${RIM_ANCHOR.unitDir.x.toFixed(5)}, ${RIM_ANCHOR.unitDir.y.toFixed(5)}, ${RIM_ANCHOR.unitDir.z.toFixed(5)}));
+        float angToRim = acos(clamp(dot(localUnit, rimAnchorDir), -1.0, 1.0));
+        float rimMask = 1.0 - smoothstep(0.028, 0.068, angToRim + (macro - 0.5) * 0.016 + (meso - 0.5) * 0.008);
         float basinMask = smoothstep(1.5, 2.0, biomeId);
-        albedo = mix(albedo, vec3(0.40, 0.37, 0.36) * (0.82 + 0.28 * fine), rimMask * 0.52);
+        albedo = mix(albedo, vec3(0.39, 0.36, 0.35) * (0.80 + 0.30 * grit), rimMask * 0.44);
         albedo = mix(albedo, vec3(0.08, 0.09, 0.13) * (0.76 + 0.38 * grit), basinMask * 0.64);
         albedo *= regolithGain * hullOcclusion(vLocalPos);
 
-        // Harsh airless lunar terminator lighting + Umbra crimson planetshine bounce (D3D11 NaN-safe).
+        // Dramatic low-angle airless lunar raking sunlight on Rim Observatory while Shadow Basin remains in canyon night.
         vec3 radUp = normalize(vWorldPos - vec3(${NACRE_CENTER.x.toFixed(1)}, ${NACRE_CENTER.y.toFixed(1)}, ${NACRE_CENTER.z.toFixed(1)}));
-        vec3 sunDir = normalize(mix(uSunDir, normalize(vec3(-0.93, 0.18, -0.22)), 0.72));
+        vec3 sunDir = normalize(mix(uSunDir, normalize(vec3(0.86, 0.30, -0.18)), 0.78));
         float horizonVis = smoothstep(-0.14, 0.16, dot(radUp, sunDir));
         float canyonShadow = 1.0 - basinMask * 0.86;
         float ndl = max(0.0, dot(n, sunDir)) * horizonVis * canyonShadow * (1.0 - 0.9 * uEclipse);
@@ -844,18 +867,53 @@ function buildSurfaceLandmarks(contact, axis) {
         const a1 = ((i + 1) / segs) * Math.PI * 2
         const shade = 0.84 + 0.16 * (r / rings)
         if (isWindowBand && i % 2 === 0) {
-          pushStructFace([pt(a0, phi0, radius), pt(a1, phi0, radius), pt(a1, phi1, radius), pt(a0, phi1, radius)], 0x1a2634, 0.9)
-          const am0 = a0 + 0.055, am1 = a1 - 0.055
-          const pm0 = phi0 + 0.04, pm1 = phi1 - 0.04
+          // Recessed dark titanium viewport housing with dual split cabin panes + central mullion
+          pushStructFace([pt(a0, phi0, radius - 0.08), pt(a1, phi0, radius - 0.08), pt(a1, phi1, radius - 0.08), pt(a0, phi1, radius - 0.08)], 0x17212d, 0.92)
+          const aMid = (a0 + a1) * 0.5
+          const pm0 = phi0 + 0.055, pm1 = phi1 - 0.065
+          const leftA0 = a0 + 0.055, leftA1 = aMid - 0.024
+          const rightA0 = aMid + 0.024, rightA1 = a1 - 0.055
+          // Left and right recessed glazing strips (warm observatory interior amber-cyan gradient)
           pushGlowFace(
             glowSolid,
-            [pt(am0, pm0, radius + 0.22), pt(am1, pm0, radius + 0.22), pt(am1, pm1, radius + 0.22), pt(am0, pm1, radius + 0.22)],
+            [pt(leftA0, pm0, radius + 0.08), pt(leftA1, pm0, radius + 0.08), pt(leftA1, pm1, radius + 0.08), pt(leftA0, pm1, radius + 0.08)],
             hexWin,
-            1.42,
+            1.08,
             0.0
           )
+          pushGlowFace(
+            glowSolid,
+            [pt(rightA0, pm0, radius + 0.08), pt(rightA1, pm0, radius + 0.08), pt(rightA1, pm1, radius + 0.08), pt(rightA0, pm1, radius + 0.08)],
+            hexWin,
+            1.02,
+            0.0
+          )
+          // Vertical central structural mullion + overhead brow hood louver
+          pushStructFace([
+            pt(aMid - 0.022, phi0, radius + 0.24),
+            pt(aMid + 0.022, phi0, radius + 0.24),
+            pt(aMid + 0.022, phi1, radius + 0.24),
+            pt(aMid - 0.022, phi1, radius + 0.24)
+          ], hexRib, 0.95)
+          pushStructFace([
+            pt(a0 + 0.02, phi1 - 0.055, radius + 0.34),
+            pt(a1 - 0.02, phi1 - 0.055, radius + 0.34),
+            pt(a1 - 0.02, phi1 + 0.015, radius + 0.26),
+            pt(a0 + 0.02, phi1 + 0.015, radius + 0.26)
+          ], 0x3b4855, 0.94)
         } else {
           pushStructFace([pt(a0, phi0, radius), pt(a1, phi0, radius), pt(a1, phi1, radius), pt(a0, phi1, radius)], hexShell, shade)
+          // Lower-ring exterior structural pressure buttresses on alternating panels
+          if (r === 0 && i % 2 === 1) {
+            const aMid = (a0 + a1) * 0.5
+            const bW = 0.048
+            pushStructFace([
+              pt(aMid - bW, phi0, radius + 0.72),
+              pt(aMid + bW, phi0, radius + 0.72),
+              pt(aMid + bW * 0.55, phi1, radius + 0.26),
+              pt(aMid - bW * 0.55, phi1, radius + 0.26)
+            ], 0x4b5865, 0.90)
+          }
         }
         const ribW = 0.032
         pushStructFace([
@@ -877,8 +935,11 @@ function buildSurfaceLandmarks(contact, axis) {
         ], hexRib, 0.88)
       }
     }
-    addFrustum(origin, frame, cx, baseY + radius * 0.96, cz, 3.6, 2.4, 2.2, 8, Math.PI / 8, 0x586673, 0.95)
-    addBox(origin, frame, cx, baseY + radius * 0.96 + 2.6, cz, 1.4, 0.9, 1.4, 0, 0x45edff, true, 1.55, 0)
+    addFrustum(origin, frame, cx, baseY + radius * 0.94, cz, 4.4, 3.2, 1.6, 12, Math.PI / 12, 0x475563, 0.94)
+    addFrustum(origin, frame, cx, baseY + radius * 0.94 + 1.5, cz, 2.8, 1.9, 1.8, 8, Math.PI / 8, 0x627280, 0.96)
+    addBox(origin, frame, cx, baseY + radius * 0.94 + 3.55, cz, 1.15, 0.65, 1.15, 0, 0x45edff, true, 1.45, 0)
+    addStrut(origin, frame, [cx + 1.8, baseY + radius * 0.96, cz - 1.2], [cx + 2.2, baseY + radius * 0.96 + 6.4, cz - 1.5], 0.12, 0x8a9aa8, 0.95)
+    addStrut(origin, frame, [cx - 1.6, baseY + radius * 0.96, cz + 1.4], [cx - 1.9, baseY + radius * 0.96 + 4.8, cz + 1.7], 0.10, 0x8a9aa8, 0.95)
   }
 
   function addCryoSphereTank(origin, frame, cx, baseY, cz, r, hexBody, hexBand) {
@@ -1637,7 +1698,7 @@ function createNearSurfaceClutterPool() {
         albedo *= (0.72 + 0.52 * (g1.x * 0.55 + g2.x * 0.45));
 
         vec3 radUp = normalize(vWorldPos - vec3(${NACRE_CENTER.x.toFixed(1)}, ${NACRE_CENTER.y.toFixed(1)}, ${NACRE_CENTER.z.toFixed(1)}));
-        vec3 sunDir = normalize(mix(uSunDir, normalize(vec3(-0.93, 0.18, -0.22)), 0.72));
+        vec3 sunDir = normalize(mix(uSunDir, normalize(vec3(0.86, 0.30, -0.18)), 0.78));
         float horizonVis = smoothstep(-0.14, 0.16, dot(radUp, sunDir));
         float ndl = max(0.0, dot(n, sunDir)) * horizonVis * (1.0 - 0.9 * uEclipse);
         float ndv = clamp(dot(n, viewDir), 0.0, 1.0);
