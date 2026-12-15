@@ -1,5 +1,11 @@
-// Frequencies are in Hz. The ship's idle resonance shares the score's low A.
-// 6-bus spatial procedural Web Audio engine with caption parity & AudioContext recovery.
+// 6-bus spatial procedural Web Audio engine with Electro-Wave / Synth-Wave dynamic
+// soundtrack, "ARIA-07" multi-persona aerospace voice computer, hyper-realistic
+// spaceship & space foley, caption parity, and AudioContext recovery.
+
+import { ElectroWaveEngine, SYNTHWAVE_TRACKS } from './audio/synthwave.js'
+import { AvionicsVoiceEngine, VOICE_CATALOG, VOICE_PERSONAS } from './audio/voice.js'
+
+export { SYNTHWAVE_TRACKS, VOICE_CATALOG, VOICE_PERSONAS }
 
 export const AUDIO_BUSES = Object.freeze(['engine', 'foley', 'echo', 'music', 'alerts', 'ui'])
 
@@ -11,7 +17,9 @@ export const CUE_CAPTIONS = Object.freeze({
   approach: Object.freeze({ text: 'Gate aperture approach', bus: 'alerts', priority: 'normal' }),
   jump: Object.freeze({ text: 'Gate transit initiated', bus: 'engine', priority: 'high' }),
   arrive: Object.freeze({ text: 'Sector transit complete', bus: 'alerts', priority: 'high' }),
-  brake: Object.freeze({ text: 'Retro-braking thrusters', bus: 'foley', priority: 'normal' }),
+  brake: Object.freeze({ text: 'Thrust reversers deployed', bus: 'foley', priority: 'normal' }),
+  boost: Object.freeze({ text: 'Afterburner boost ignited', bus: 'engine', priority: 'normal' }),
+  gear: Object.freeze({ text: 'Landing gear actuator', bus: 'foley', priority: 'normal' }),
   alert: Object.freeze({ text: 'Collision proximity warning', bus: 'alerts', priority: 'warning' }),
   warning: Object.freeze({ text: 'Flight envelope warning', bus: 'alerts', priority: 'warning' }),
   clearance: Object.freeze({ text: 'Approach clearance granted', bus: 'alerts', priority: 'high' }),
@@ -58,6 +66,11 @@ const NOTES = {
 
 const SECTOR_NAMES = ['kepler', 'vesper', 'umbra']
 const DUCKING_CUES = new Set(['alert', 'warning', 'clearance'])
+const VOICE_ENABLED_CUES = new Set([
+  'engage', 'disengage', 'select', 'approach', 'jump', 'arrive',
+  'clearance', 'dock', 'undock', 'touchdown', 'alert', 'warning',
+  'echo-scan', 'echo-lock', 'echo-fix'
+])
 
 const clamp = value => Math.min(1, Math.max(0, Number.isFinite(value) ? value : 0))
 const clampPan = value => Math.min(1, Math.max(-1, Number.isFinite(value) ? value : 0))
@@ -73,6 +86,27 @@ function normalizeSector(sector) {
     if (low === 'kepler' || low === 'vesper' || low === 'umbra') return low
   }
   return null
+}
+
+/**
+ * Extracts scalar RCS thrust magnitude and stereo pan from either a numeric scalar
+ * or a 6-DOF RCS object `{ pitch, yaw, roll, strafeX, strafeY, brake }`.
+ */
+export function parseRcsTelemetry(rcsInput, fallbackPan = 0) {
+  if (typeof rcsInput === 'number') {
+    return { amount: clamp(rcsInput), pan: clampPan(fallbackPan) }
+  }
+  if (rcsInput && typeof rcsInput === 'object') {
+    const pitch = Math.abs(rcsInput.pitch || 0)
+    const yaw = rcsInput.yaw || 0
+    const roll = rcsInput.roll || 0
+    const sx = rcsInput.strafeX || 0
+    const sy = Math.abs(rcsInput.strafeY || 0)
+    const amount = clamp(Math.max(pitch, Math.abs(yaw), Math.abs(roll), Math.abs(sx), sy))
+    const rawPan = clampPan((yaw * 0.65) + (sx * 0.85) + (roll * 0.45))
+    return { amount, pan: rawPan || clampPan(fallbackPan) }
+  }
+  return { amount: 0, pan: 0 }
 }
 
 function level(context, output, amount) {
@@ -112,13 +146,21 @@ export class FlightAudio {
     this.enabled = false
     this.paused = false
     this.mono = Boolean(options.mono)
+    this.musicMode = ['synthwave', 'ambient', 'off'].includes(options.musicMode)
+      ? options.musicMode
+      : 'synthwave'
+    this.voiceEnabled = options.voiceComms !== false
     this.sector = normalizeSector(options.sector) || 'kepler'
     this.cockpit = false
     this.cockpitCutoffHz = 18000
     this.proximity = 0
+    this.airbrake = 0
+    this.atmoIntensity = 0
+    this.lastSpeedMps = 0
     this.musicDuckLevel = 1
     this.duckUntil = 0
     this.virtualClock = 0
+    this.bootAnnounced = false
 
     this.echoState = {
       signal: 0,
@@ -126,7 +168,6 @@ export class FlightAudio {
       intervalSec: 0.95,
       carrierHz: 520
     }
-
     this.busVolumes = {
       engine: 1,
       foley: 1,
@@ -142,8 +183,15 @@ export class FlightAudio {
         }
       }
     }
-
     this.onCaption = typeof options.onCaption === 'function' ? options.onCaption : null
+
+    // Engineered ARIA-07 multi-persona avionics voice engine
+    this.voice = new AvionicsVoiceEngine({
+      enabled: this.voiceEnabled,
+      volume: 0.94,
+      onDuck: dur => this._triggerMusicDuck(dur)
+    })
+    this.synthwave = null
 
     this.chord = 0
     this.nextChord = 0
@@ -153,10 +201,15 @@ export class FlightAudio {
     this.lastCue = new Map()
     this.seenEventKeys = new Set()
     this.buses = {}
-
     this.ctx = null
     this.sleepTimer = null
     this.recoveryTimer = null
+
+    // Edge trackers for reactive spacecraft cues
+    this._wasBoosting = false
+    this._wasDepleted = false
+    this._wasAtmo = false
+
     this.visibility = () => this.sync()
     this.onDeviceChange = () => this.recoverContext()
   }
@@ -166,6 +219,40 @@ export class FlightAudio {
    */
   setCaptionHandler(fn) {
     this.onCaption = typeof fn === 'function' ? fn : null
+  }
+
+  /**
+   * Switches score mode between `'synthwave'` (Electro-Wave), `'ambient'`, and `'off'`.
+   */
+  setMusicMode(mode) {
+    if (!['synthwave', 'ambient', 'off'].includes(mode)) return this.musicMode
+    this.musicMode = mode
+    if (this.synthwave) {
+      this.synthwave.active = mode === 'synthwave'
+      if (mode === 'synthwave') this.synthwave.resetSchedule()
+    }
+    if (this.ctx && this.score) {
+      this.score.gain.setTargetAtTime(mode === 'off' ? 0 : 1, this.ctx.currentTime, 0.14)
+    }
+    return this.musicMode
+  }
+
+  /**
+   * Enables or disables ARIA-07 / NAVCOM / Station ATC flight-deck voice callouts.
+   */
+  setVoiceEnabled(enabled) {
+    this.voiceEnabled = Boolean(enabled)
+    this.voice.setEnabled(this.voiceEnabled)
+    return this.voiceEnabled
+  }
+
+  /**
+   * Triggers a contextual spacecraft/navigation/ATC/Echo voice callout directly.
+   */
+  announce(eventId, opts = {}) {
+    if (!this.voiceEnabled) return false
+    if (this.paused && !opts.force) return false
+    return this.voice.announce(eventId, opts)
   }
 
   /**
@@ -179,6 +266,9 @@ export class FlightAudio {
     const node = this.buses[bus]
     if (node && this.ctx) {
       node.gain.setTargetAtTime(clamped, this.ctx.currentTime, 0.04)
+    }
+    if (bus === 'alerts') {
+      this.voice.setVolume(clamped)
     }
     return clamped
   }
@@ -213,8 +303,8 @@ export class FlightAudio {
   }
 
   setEnabled(enabled) {
+    const firstBoot = Boolean(enabled && !this.ctx)
     if (enabled && !this.ctx) {
-      // Create and resume in the original pointer/keyboard gesture.
       try {
         const Context = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext)
         if (!Context) {
@@ -242,7 +332,26 @@ export class FlightAudio {
       }
     }
     this.enabled = Boolean(enabled)
+    if (!this.enabled) {
+      this.voice.cancelAll()
+    }
     this.sync()
+
+    // Subtle avionics boot shimmer + ARIA-07 online greeting on first live user gesture
+    if (firstBoot && this.enabled && !this.bootAnnounced) {
+      this.bootAnnounced = true
+      if (this.ctx) {
+        const t = this.ctx.currentTime + 0.05
+        ;[220, 329.63, 440, 659.26].forEach((hz, i) => {
+          this.tone(t + i * 0.065, hz, hz * 1.004, 0.024, 0.015, 0.65, (i - 1.5) * 0.25, this.buses.ui, true, 'triangle')
+        })
+      }
+      if (this.voiceEnabled) {
+        setTimeout(() => {
+          if (this.enabled && !this.paused) this.voice.announce('online')
+        }, 320)
+      }
+    }
     return this.enabled
   }
 
@@ -253,6 +362,7 @@ export class FlightAudio {
     if (c.state === 'suspended' || c.state === 'interrupted') {
       c.resume().then(() => {
         this.lastMix = -1
+        this.synthwave?.resetSchedule()
         this.sync()
       }).catch(() => {
         this.recoveryTimer = setTimeout(() => this.recoverContext(), 400)
@@ -275,21 +385,19 @@ export class FlightAudio {
         }
       }, 220)
     }
-    this.master.gain.setTargetAtTime(active ? 0.8 : 0, c.currentTime, active ? 0.12 : 0.03)
+    this.master.gain.setTargetAtTime(active ? 0.84 : 0, c.currentTime, active ? 0.12 : 0.03)
   }
 
   build() {
     const c = this.ctx
-
-    // Peak limiter protects ears across stacked cues and boost surges.
+    // Mastering limiter protects ears across stacked synthwave, boost surges & voice callouts.
     const limiter = c.createDynamicsCompressor()
-    limiter.threshold.value = -11
+    limiter.threshold.value = -10.5
     limiter.knee.value = 8
     limiter.ratio.value = 6
-    limiter.attack.value = 0.005
-    limiter.release.value = 0.22
+    limiter.attack.value = 0.004
+    limiter.release.value = 0.2
     limiter.connect(c.destination)
-
     this.master = level(c, limiter, 0)
 
     // Mono / stereo downmix bus
@@ -302,10 +410,10 @@ export class FlightAudio {
     // Pressurized cockpit lowpass acoustic perspective filter (engine + foley + exterior)
     this.cockpitFilter = filter(c, this.flight, 'lowpass', this.cockpit ? 1150 : 18000, 0.75)
 
-    // Music ducking node (smoothly ducks under warnings, alerts, and voice/clearances)
+    // Music ducking node (smoothly ducks under warnings, alerts, and ARIA-07 / ATC voice)
     this.musicDuck = level(c, this.flight, this.musicDuckLevel)
 
-    // 6 distinct buses
+    // 6 distinct buses (preserves strict 6-bus contract)
     this.buses = {
       engine: level(c, this.cockpitFilter, this.busVolumes.engine),
       foley: level(c, this.cockpitFilter, this.busVolumes.foley),
@@ -315,24 +423,30 @@ export class FlightAudio {
       ui: level(c, this.monoRouter, this.busVolumes.ui)
     }
 
-    // Backward-compatible alias for score sub-bus (warp attenuation)
-    this.score = level(c, this.buses.music, 1)
+    // Score sub-bus (warp attenuation & music mode off-gate)
+    this.score = level(c, this.buses.music, this.musicMode === 'off' ? 0 : 1)
 
-    // Short dark reflections give instruments and Echo returns a shared acoustic space.
+    // Short dark reflections give instruments, voice comms, and Echo returns a shared acoustic space.
     this.room = c.createDelay(0.5)
     this.room.delayTime.value = 0.328
     const tail = filter(c, this.flight, 'lowpass', 1850, 0.4)
     this.room.connect(level(c, tail, 0.28))
     tail.connect(level(c, this.room, 1.45))
 
-    // Shared stereo white-noise buffer for engine airflow, proximity whoosh, brake, and RCS puffs.
+    // Shared stereo white-noise buffer for engine airflow, proximity whoosh, reverser roar, atmo & RCS.
     this.noise = c.createBuffer(2, Math.max(1, Math.floor(c.sampleRate * 4)), c.sampleRate)
     for (let i = 0; i < 2; i++) {
       const data = this.noise.getChannelData(i)
       for (let j = 0; j < data.length; j++) data[j] = Math.random() * 2 - 1
     }
 
-    // Engine bus: airflow rumble + jet hiss + periodic core + triangle turbine
+    // Attach Electro-Wave Synth-Wave score engine & ARIA-07 voice DSP engine
+    this.synthwave = new ElectroWaveEngine(c, this.score, this.noise, x => this.effectivePan(x))
+    this.synthwave.setSector(this.sector)
+    this.synthwave.active = this.musicMode === 'synthwave'
+    this.voice.attachAudio(c, this.buses.alerts, this.noise, x => this.effectivePan(x))
+
+    // Engine bus: airflow rumble + ion jet shear + stereo twin-nacelle plasma core + magnetic turbine
     const air = c.createBufferSource()
     air.buffer = this.noise
     air.loop = true
@@ -352,8 +466,15 @@ export class FlightAudio {
     this.motor = c.createOscillator()
     this.motor.setPeriodicWave(wave)
     this.motor.frequency.value = 55
-    this.motor.connect(this.core)
+    this.motor.connect(pan(c, this.core, -0.22))
     this.motor.start()
+
+    // Second nacelle phase-beating twin engine harmonic (subtle stereo separation!)
+    this.motorR = c.createOscillator()
+    this.motorR.setPeriodicWave(wave)
+    this.motorR.frequency.value = 55.65
+    this.motorR.connect(pan(c, this.core, 0.22))
+    this.motorR.start()
 
     this.spin = level(c, this.buses.engine, 0)
     this.turbine = c.createOscillator()
@@ -362,7 +483,32 @@ export class FlightAudio {
     this.turbine.connect(this.spin)
     this.turbine.start()
 
-    // Subtle cabin pressurized hull resonance (active in cockpit view)
+    // Continuous velocity-coupled thrust-reverser plasma spill roar + fuselage buffet (foley bus)
+    this.revAirGain = level(c, this.buses.foley, 0)
+    this.revAirFilter = filter(c, this.revAirGain, 'bandpass', 680, 1.15)
+    const revAir = c.createBufferSource()
+    revAir.buffer = this.noise
+    revAir.loop = true
+    revAir.connect(this.revAirFilter)
+    revAir.start()
+
+    this.revSubGain = level(c, this.buses.foley, 0)
+    this.revSub = c.createOscillator()
+    this.revSub.type = 'triangle'
+    this.revSub.frequency.value = 52
+    this.revSub.connect(this.revSubGain)
+    this.revSub.start()
+
+    // Continuous planetary upper-atmosphere ion skim & thermal hull buffet (foley bus)
+    this.atmoGain = level(c, this.buses.foley, 0)
+    this.atmoFilter = filter(c, this.atmoGain, 'bandpass', 320, 1.4)
+    const atmoSrc = c.createBufferSource()
+    atmoSrc.buffer = this.noise
+    atmoSrc.loop = true
+    atmoSrc.connect(this.atmoFilter)
+    atmoSrc.start()
+
+    // Subtle cabin pressurized hull resonance + avionics hum (active in cockpit view)
     this.cabinGain = level(c, this.buses.foley, 0)
     this.cabinOsc = c.createOscillator()
     this.cabinOsc.type = 'sine'
@@ -406,7 +552,6 @@ export class FlightAudio {
       ? opts.caption.trim()
       : (meta ? meta.text : null)
     if (!text) return null
-
     const entry = {
       cue: cueName,
       text,
@@ -423,7 +568,7 @@ export class FlightAudio {
   }
 
   /**
-   * Emits a radio clearance / comms alert with guaranteed music ducking and caption.
+   * Emits a radio clearance / comms alert with guaranteed music ducking, ATC voice & caption.
    */
   clearance(text, opts = {}) {
     return this.cue('clearance', { ...opts, caption: text })
@@ -432,13 +577,14 @@ export class FlightAudio {
   update(dt, speed, boost, warp, paused, extras = {}) {
     const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(0.25, dt) : 0
     this.virtualClock += safeDt
-
+    this.voice.tick(safeDt)
     const c = this.ctx
     if (this.paused !== !!paused) {
       this.paused = !!paused
       if (c && this.flight) {
         this.flight.gain.setTargetAtTime(paused ? 0 : 1, c.currentTime, 0.08)
       }
+      if (this.paused) this.voice.cancelAll()
     }
 
     // Update logical audio state even when muted or headless so transitions stay coherent.
@@ -446,15 +592,17 @@ export class FlightAudio {
     const nextSector = normalizeSector(ext.sector)
     if (nextSector && nextSector !== this.sector) {
       this.sector = nextSector
-      // Schedule next sector bed smoothly soon after sector change
+      this.synthwave?.setSector(nextSector)
       if (c && this.nextChord > c.currentTime + 2.5) {
         this.nextChord = c.currentTime + 1.4
       }
     }
-
     this.cockpit = Boolean(ext.cockpit)
     this.cockpitCutoffHz = this.cockpit ? 1150 : 18000
     this.proximity = clamp(ext.proximity)
+    this.airbrake = clamp(ext.airbrake)
+    this.atmoIntensity = clamp(ext.atmoIntensity)
+    if (Number.isFinite(ext.speedMps)) this.lastSpeedMps = ext.speedMps
 
     const echoSig = clamp(ext.echoSignal)
     const echoPan = this.effectivePan(ext.echoPan)
@@ -467,8 +615,27 @@ export class FlightAudio {
       carrierHz: echoHz
     }
 
+    // Reactive spaceship system edge detection (boost ignition, boost depletion, upper-atmosphere skim)
+    const boostingNow = clamp(boost) > 0.35
+    if (boostingNow && !this._wasBoosting && !this.paused) {
+      this.cue('boost', { silentCaption: true })
+    }
+    this._wasBoosting = boostingNow
+
+    const depletedNow = Boolean(ext.depleted)
+    if (depletedNow && !this._wasDepleted && !this.paused && this.enabled) {
+      this.voice.announce('boost-empty')
+    }
+    this._wasDepleted = depletedNow
+
+    const atmoHot = this.atmoIntensity > 0.38
+    if (atmoHot && !this._wasAtmo && !this.paused && this.enabled) {
+      this.voice.announce('atmo')
+    }
+    this._wasAtmo = atmoHot
+
     const now = this._clockNow()
-    const shouldDuck = Boolean(ext.duckMusic || ext.voiceActive) || now < this.duckUntil
+    const shouldDuck = Boolean(ext.duckMusic || ext.voiceActive || this.voice.speaking) || now < this.duckUntil
     if (ext.duckMusic || ext.voiceActive) {
       this.duckUntil = Math.max(this.duckUntil, now + 0.35)
     }
@@ -476,7 +643,7 @@ export class FlightAudio {
 
     if (!this.enabled || this.paused || isDocumentHidden() || !c || c.state !== 'running') return
 
-    // Use audio clock so motor & beds remain smooth across uneven animation frames.
+    // Use audio clock so motor, synthwave & foley remain smooth across uneven animation frames.
     const t = c.currentTime
     if (t - this.lastMix < 0.032) return
     this.lastMix = t
@@ -484,25 +651,44 @@ export class FlightAudio {
     const s = clamp(speed)
     const b = clamp(boost)
     const w = clamp(warp)
+    const brk = this.airbrake
+    const kinetic = clamp(this.lastSpeedMps ? this.lastSpeedMps / 280 : s * 3.2)
+    const brakeLoad = brk * (0.24 + 0.76 * kinetic)
     const load = 0.6 * s + 0.4 * b
 
     // Pressurized cockpit acoustic filter & subtle cabin pressure hum
     this.cockpitFilter.frequency.setTargetAtTime(this.cockpitCutoffHz, t, 0.14)
-    this.cabinGain.gain.setTargetAtTime(this.cockpit ? 0.024 + 0.015 * load : 0, t, 0.16)
+    this.cabinGain.gain.setTargetAtTime(this.cockpit ? 0.026 + 0.016 * load : 0, t, 0.16)
 
-    // Music ducking under warnings / voice
+    // Music ducking under warnings / ARIA-07 / ATC voice
     this.musicDuck.gain.setTargetAtTime(this.musicDuckLevel, t, shouldDuck ? 0.06 : 0.42)
 
-    // Main drive synthesis on engine bus
-    this.motor.frequency.setTargetAtTime(55 + 26 * s + 11 * b - 16 * w, t, 0.16)
-    this.core.gain.setTargetAtTime(0.068 + 0.043 * load + 0.055 * w, t, 0.08)
-    this.turbine.frequency.setTargetAtTime(165 + 111 * s + 56 * b + 160 * w, t, 0.29)
-    this.spin.gain.setTargetAtTime(0.004 + 0.011 * load + 0.01 * w, t, 0.09)
-    this.low.frequency.setTargetAtTime(175 + 235 * load + 120 * w, t, 0.16)
-    this.rumble.gain.setTargetAtTime(0.28 + 0.36 * load + 0.2 * w, t, 0.1)
-    this.high.frequency.setTargetAtTime(430 + 470 * s + 680 * b + 1200 * w, t, 0.12)
-    this.jet.gain.setTargetAtTime(0.018 + 0.068 * s + 0.082 * b + 0.09 * w, t, 0.07)
-    this.score.gain.setTargetAtTime(1 - 0.6 * w, t, 0.36)
+    // Twin-nacelle main drive synthesis on engine bus (chokes slightly as reverser clamshells close!)
+    const chokeFactor = 1 - 0.52 * brk
+    const baseMotorHz = 55 + 26 * s + 12 * b - 16 * w - 7 * brk
+    this.motor.frequency.setTargetAtTime(baseMotorHz, t, 0.14)
+    this.motorR.frequency.setTargetAtTime(baseMotorHz * 1.012, t, 0.14)
+    this.core.gain.setTargetAtTime((0.065 + 0.044 * load + 0.055 * w) * (0.65 + 0.35 * chokeFactor), t, 0.08)
+    this.turbine.frequency.setTargetAtTime(165 + 118 * s + 64 * b + 160 * w - 28 * brk, t, 0.26)
+    this.spin.gain.setTargetAtTime(0.004 + 0.012 * load + 0.01 * w, t, 0.09)
+    this.low.frequency.setTargetAtTime(175 + 240 * load + 120 * w, t, 0.15)
+    this.rumble.gain.setTargetAtTime((0.26 + 0.36 * load + 0.2 * w) * (0.55 + 0.45 * chokeFactor), t, 0.1)
+    this.high.frequency.setTargetAtTime(430 + 490 * s + 720 * b + 1200 * w, t, 0.12)
+    this.jet.gain.setTargetAtTime((0.018 + 0.068 * s + 0.088 * b + 0.09 * w) * chokeFactor, t, 0.07)
+
+    // Continuous velocity-coupled thrust-reverser plasma spill roar + fuselage buffet
+    this.revAirFilter.frequency.setTargetAtTime(340 + 1320 * brakeLoad, t, 0.06)
+    this.revAirGain.gain.setTargetAtTime(0.38 * brakeLoad, t, 0.06)
+    this.revSub.frequency.setTargetAtTime(44 + 30 * brakeLoad, t, 0.07)
+    this.revSubGain.gain.setTargetAtTime(0.11 * brakeLoad, t, 0.07)
+
+    // Planetary upper-atmosphere ion skim buffet
+    const atmoEnergy = this.atmoIntensity * (0.35 + 0.65 * Math.max(s, b))
+    this.atmoFilter.frequency.setTargetAtTime(220 + 980 * atmoEnergy, t, 0.09)
+    this.atmoGain.gain.setTargetAtTime(0.24 * atmoEnergy, t, 0.09)
+
+    // Score sub-bus attenuation under warp or musicMode === 'off'
+    this.score.gain.setTargetAtTime(this.musicMode === 'off' ? 0 : (1 - 0.58 * w), t, 0.32)
 
     // Asteroid proximity sub-bass flyby whoosh on foley bus
     const prox = this.proximity
@@ -512,11 +698,11 @@ export class FlightAudio {
     this.proxAirFilter.frequency.setTargetAtTime(95 + 310 * prox + 180 * s, t, 0.07)
     this.proxAirGain.gain.setTargetAtTime(0.32 * proxEnergy, t, 0.06)
 
-    // Continuous RCS thruster puff foley when strafe/attitude thrusters fire
-    const rcsAmt = clamp(ext.rcs)
-    if (rcsAmt > 0.08 && t >= this.nextRcsPuff) {
-      this._rcsPuff(t, 0.045 * rcsAmt, this.effectivePan(ext.rcsPan ?? 0))
-      this.nextRcsPuff = t + 0.11
+    // Continuous 6-DOF cold-gas nitrogen RCS thruster puffs (supports both scalar & pose.rcs object!)
+    const rcsInfo = parseRcsTelemetry(ext.rcs, ext.rcsPan ?? 0)
+    if (rcsInfo.amount > 0.08 && t >= this.nextRcsPuff) {
+      this._rcsPuff(t, 0.052 * rcsInfo.amount, this.effectivePan(rcsInfo.pan))
+      this.nextRcsPuff = t + 0.105
     }
 
     // Stereo-panned Echo homing receiver beat on echo bus
@@ -530,8 +716,17 @@ export class FlightAudio {
       this.nextEchoBeat = t + echoInterval
     }
 
-    // Sector-unique procedural ambient music beds
-    if (t >= this.nextChord) {
+    // Dynamic Score Engine: Electro-Wave Synth-Wave (default) OR classic Ambient sector beds
+    if (this.musicMode === 'synthwave' && this.synthwave) {
+      this.synthwave.update(t, {
+        speed: s,
+        boost: b,
+        airbrake: brk,
+        warp: w,
+        echoSignal: echoSig,
+        sector: this.sector
+      })
+    } else if (this.musicMode === 'ambient' && t >= this.nextChord) {
       this._scheduleSectorBed(t)
     }
   }
@@ -539,7 +734,6 @@ export class FlightAudio {
   _scheduleSectorBed(t) {
     const c = this.ctx
     if (this.sector === 'vesper') {
-      // Vesper Drift: granular crystalline ice rhythm & shimmering bell harmonics
       const cluster = VESPER_GRAINS[this.chord++ % VESPER_GRAINS.length]
       const grainCount = 6
       for (let i = 0; i < grainCount; i++) {
@@ -557,38 +751,32 @@ export class FlightAudio {
         voice.start(start)
         voice.stop(start + 3.7)
       }
-      // Underlying warm glacial pad root
       const pad = c.createOscillator()
       pad.type = 'sine'
       pad.frequency.value = midiToHz(cluster[0] - 24)
       const padAmp = level(c, this.score, 0)
       padAmp.gain.setValueAtTime(0, t)
-      padAmp.gain.linearRampToValueAtTime(0.022, t + 2.2)
-      padAmp.gain.linearRampToValueAtTime(0, t + 8.6)
+      padAmp.gain.linearRampToValueAtTime(0.022, t + 3.2)
+      padAmp.gain.linearRampToValueAtTime(0, t + 11.5)
       pad.connect(padAmp)
       pad.start(t)
-      pad.stop(t + 8.7)
-      this.nextChord = t + 6.8
+      pad.stop(t + 11.6)
+      this.nextChord = t + 8.6
       return
     }
 
     if (this.sector === 'umbra') {
-      // Umbra Expanse: deep slowly detuning drone with dark sub-harmonics
-      const chord = UMBRA_DRONES[this.chord++ % UMBRA_DRONES.length]
-      const bedFilter = filter(c, this.score, 'lowpass', 420, 0.9)
-      bedFilter.frequency.setValueAtTime(340, t)
-      bedFilter.frequency.linearRampToValueAtTime(620, t + 7)
-      bedFilter.frequency.linearRampToValueAtTime(290, t + 16)
-      chord.forEach((note, i) => {
+      const notes = UMBRA_DRONES[this.chord++ % UMBRA_DRONES.length]
+      notes.forEach((note, i) => {
         const hz = midiToHz(note)
         const start = t + 0.04 + i * 0.45
         const voice = c.createOscillator()
         voice.type = i === 0 ? 'sawtooth' : 'triangle'
         voice.frequency.value = hz
-        voice.detune.setValueAtTime(i % 2 ? -4 : 4, start)
-        voice.detune.linearRampToValueAtTime(i % 2 ? 14 : -13, start + 16.5)
-        const p = this.effectivePan([0, -0.32, 0.36, -0.18][i])
-        const amp = level(c, pan(c, bedFilter, p), 0)
+        voice.detune.linearRampToValueAtTime(i % 2 ? 7 : -7, start + 15)
+        const p = this.effectivePan([0, -0.36, 0.42, -0.18][i])
+        const dest = filter(c, pan(c, this.score, p), 'lowpass', i === 0 ? 180 : 420, 0.7)
+        const amp = level(c, dest, 0)
         amp.gain.setValueAtTime(0, start)
         amp.gain.linearRampToValueAtTime(0.024 - i * 0.003, start + 4.8)
         amp.gain.linearRampToValueAtTime(0, start + 16.5)
@@ -600,7 +788,6 @@ export class FlightAudio {
       return
     }
 
-    // Kepler Reach (default): sparse warm harmonic Arclight chords
     const notes = KEPLER_CHORDS[this.chord++ % KEPLER_CHORDS.length]
     notes.forEach((note, i) => {
       const hz = midiToHz(note)
@@ -652,28 +839,30 @@ export class FlightAudio {
 
   _rcsPuff(t, peak = 0.065, x = 0) {
     const c = this.ctx
+    // Crisp 4ms solenoid micro-valve click
+    this.tone(t, 3600, 1400, peak * 0.26, 0.001, 0.012, x, this.buses.foley, false, 'triangle')
+    // Pressurized cold-gas nitrogen release burst
     const src = c.createBufferSource()
     src.buffer = this.noise
     const amp = envelope(c, pan(c, this.buses.foley, this.effectivePan(x)), t, peak, 0.004, 0.095)
-    const band = filter(c, amp, 'bandpass', 2200, 1.4)
+    const band = filter(c, amp, 'bandpass', 2200, 1.45)
     band.frequency.setValueAtTime(1750, t)
-    band.frequency.exponentialRampToValueAtTime(3100, t + 0.08)
+    band.frequency.exponentialRampToValueAtTime(3400, t + 0.085)
     src.connect(band)
-    src.start(t)
+    src.start(t, Math.random() * 1.5)
     src.stop(t + 0.11)
   }
 
   /**
    * Plays a procedural cue on its designated bus, handles sequence/cooldown
-   * deduplication, ducks music on warnings/clearances, and emits captions
-   * even when audio is muted or running headless.
+   * deduplication, ducks music on warnings/clearances, triggers ARIA-07 / ATC
+   * voice callouts when appropriate, and emits captions even when muted/headless.
    */
   cue(name, opts = {}) {
     if (!name || typeof name !== 'string') return false
     if (isDocumentHidden()) return false
     if (this.paused && name !== 'click' && !opts.forceCaption) return false
 
-    // Sequence/event-key deduplication (docs/02-ENGINEERING.md)
     if (opts.eventKey) {
       if (this.seenEventKeys.has(opts.eventKey)) return false
       this.seenEventKeys.add(opts.eventKey)
@@ -693,7 +882,31 @@ export class FlightAudio {
     }
 
     // Caption parity: always emit human-readable caption even if audio is muted.
-    this._emitCaption(name, opts)
+    if (!opts.silentCaption) {
+      this._emitCaption(name, opts)
+    }
+
+    // Trigger engineered ARIA-07 / NAVCOM / ATC / ECHO voice callout
+    if (this.voiceEnabled && !opts.noVoice && (this.enabled || opts.forceVoice)) {
+      if (name === 'arrive') {
+        const sectorKey = `arrive-${this.sector}`
+        this.voice.announce(VOICE_CATALOG[sectorKey] ? sectorKey : 'arrive', {
+          text: opts.voiceText || undefined
+        })
+      } else if (name === 'brake') {
+        // Only speak on high-speed reverse-braking (tapping Space at rest stays clean mechanical SFX)
+        if (this.lastSpeedMps >= 105) {
+          this.voice.announce('brake')
+        }
+      } else if (name === 'boost') {
+        this.voice.announce('boost-on')
+      } else if (VOICE_ENABLED_CUES.has(name)) {
+        this.voice.announce(name, {
+          text: opts.voiceText || (name === 'clearance' && opts.caption ? opts.caption : undefined),
+          pan: opts.pan
+        })
+      }
+    }
 
     if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return true
 
@@ -701,19 +914,39 @@ export class FlightAudio {
     const x = this.effectivePan(opts.pan ?? 0)
 
     if (name === 'click') {
-      this.tone(t, 1120, 760, 0.032, 0.002, 0.07, 0, this.buses.ui)
+      // Tactile ceramic-glass avionics haptic micro-click
+      this.tone(t, 1480, 740, 0.032, 0.0015, 0.045, 0, this.buses.ui, false, 'triangle')
+      this.tone(t + 0.003, 520, 290, 0.016, 0.002, 0.055, 0, this.buses.ui, false, 'sine')
     } else if (name === 'jump') {
-      this.sweep(t, 180, 4600, 1.7, 0.56, this.buses.engine)
-      this.sweep(t + 0.33, 2400, 90, 2.2, 0.32, this.buses.engine)
-      this.tone(t, 145, 34, 0.18, 0.22, 2.0, 0, this.buses.engine, true)
-      this.tone(t, 220, 1040, 0.035, 0.3, 1.6, 0, this.buses.engine, true)
+      // Deep hyperspace charge + sub-bass boom + crystalline harmonic warp sweep
+      this.sweep(t, 160, 5200, 1.85, 0.56, this.buses.engine)
+      this.sweep(t + 0.32, 2600, 82, 2.35, 0.34, this.buses.engine)
+      this.tone(t, 152, 32, 0.22, 0.18, 2.15, 0, this.buses.engine, true)
+      this.tone(t, 220, 1180, 0.042, 0.28, 1.65, -0.25, this.buses.engine, true, 'triangle')
+      this.tone(t + 0.06, 330, 1320, 0.03, 0.32, 1.55, 0.25, this.buses.engine, true, 'sine')
     } else if (name === 'brake') {
-      this.sweep(t, 1450, 90, 1.12, 0.3, this.buses.foley)
-      this.tone(t, 124, 52, 0.07, 0.06, 0.8, 0, this.buses.foley, true)
+      // 2-stage thrust-reverser foley: hydraulic piston slide + armored clamshell lock thud + cascade plasma vent pop
+      this.tone(t, 185, 465, 0.052, 0.012, 0.14, -0.22, this.buses.foley, false, 'triangle')
+      this.tone(t + 0.012, 192, 478, 0.046, 0.012, 0.14, 0.22, this.buses.foley, false, 'triangle')
+      // Stage 2 clamshell lock-in metallic clunk (~95ms)
+      this.tone(t + 0.095, 118, 38, 0.145, 0.005, 0.28, 0, this.buses.foley, true, 'triangle')
+      this.tone(t + 0.10, 680, 210, 0.048, 0.003, 0.11, 0, this.buses.foley, false, 'sawtooth')
+      // Pressurized cascade plasma vent burst
+      this.sweep(t + 0.07, 1680, 140, 0.92, 0.34, this.buses.foley, 1.05, -0.3)
+      this.sweep(t + 0.085, 1520, 120, 0.92, 0.32, this.buses.foley, 1.05, 0.3)
+    } else if (name === 'boost') {
+      // Afterburner ignition sub-drop + roaring plasma flash
+      this.tone(t, 135, 34, 0.19, 0.012, 0.62, 0, this.buses.engine, true, 'sine')
+      this.sweep(t, 240, 2400, 0.72, 0.36, this.buses.engine, 0.9)
+      this.tone(t + 0.02, 220, 440, 0.042, 0.04, 0.45, 0, this.buses.engine, true, 'triangle')
+    } else if (name === 'gear') {
+      // Hydraulic landing-strut servo sweep + heavy bay latch lock
+      this.tone(t, 140, 340, 0.055, 0.02, 0.42, 0, this.buses.foley, true, 'triangle')
+      this.sweep(t + 0.04, 280, 920, 0.48, 0.18, this.buses.foley, 1.2)
+      this.tone(t + 0.44, 96, 36, 0.14, 0.005, 0.24, 0, this.buses.foley, true, 'triangle')
     } else if (name === 'rcs') {
       this._rcsPuff(t, 0.075, x)
     } else if (name === 'dock') {
-      // Heavy mechanical docking clamps + bay pressurization sweep + confirmation triad
       this.tone(t, 112, 42, 0.16, 0.008, 0.42, 0, this.buses.foley, true, 'triangle')
       this.tone(t + 0.04, 620, 280, 0.06, 0.004, 0.18, -0.2, this.buses.foley, true)
       this.sweep(t + 0.18, 360, 1480, 1.15, 0.22, this.buses.foley, 1.1)
@@ -721,26 +954,21 @@ export class FlightAudio {
         this.tone(t + 0.42 + i * 0.11, hz, hz, 0.04, 0.015, 0.65, i % 2 ? 0.2 : -0.2, this.buses.alerts, true)
       })
     } else if (name === 'undock') {
-      // Sharp clamp release + magnetic decouple pulse + clearance chime
       this.tone(t, 920, 240, 0.075, 0.003, 0.16, 0, this.buses.foley, true, 'triangle')
       this.sweep(t + 0.05, 680, 120, 0.72, 0.2, this.buses.foley, 0.9)
       this.tone(t + 0.22, 440, 659.26, 0.045, 0.012, 0.55, 0.15, this.buses.alerts, true)
     } else if (name === 'touchdown') {
-      // Damped landing-gear strut compression thump + regolith crunch + stability lock
       this.tone(t, 88, 28, 0.2, 0.006, 0.52, 0, this.buses.foley, true, 'triangle')
       this.sweep(t + 0.02, 420, 110, 0.48, 0.24, this.buses.foley, 1.3)
       this.tone(t + 0.28, 392, 523.25, 0.042, 0.015, 0.72, 0, this.buses.alerts, true)
     } else if (name === 'echo-scan') {
-      // Sweeping cyberspace carrier shimmer
       this.sweep(t, 420, 2400, 0.85, 0.16, this.buses.echo, 2.2, x)
       this.tone(t, 360, 1180, 0.048, 0.05, 0.72, x, this.buses.echo, true)
       this.tone(t + 0.08, 540, 1320, 0.026, 0.06, 0.62, -x * 0.5, this.buses.echo, true)
     } else if (name === 'echo-lock') {
-      // Crisp bearing acquisition double lock
       this.tone(t, 660, 660, 0.055, 0.006, 0.22, x, this.buses.echo, true)
       this.tone(t + 0.11, 990, 990, 0.06, 0.006, 0.34, x, this.buses.echo, true)
     } else if (name === 'echo-fix') {
-      // Resonant triangulation fix resolution arpeggio
       this.tone(t, 220, 220, 0.075, 0.04, 1.45, 0, this.buses.echo, true, 'triangle')
       ;[440, 659.26, 880, 1318.51].forEach((hz, i) => {
         this.tone(t + i * 0.095, hz, hz, 0.052 / (1 + 0.12 * i), 0.014, 1.15, i % 2 ? 0.32 : -0.32, this.buses.echo, true)
@@ -765,7 +993,6 @@ export class FlightAudio {
         )
       })
     }
-
     return true
   }
 
@@ -773,6 +1000,8 @@ export class FlightAudio {
     this.enabled = false
     clearTimeout(this.sleepTimer)
     clearTimeout(this.recoveryTimer)
+    this.voice?.dispose()
+    this.synthwave = null
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.visibility)
     }

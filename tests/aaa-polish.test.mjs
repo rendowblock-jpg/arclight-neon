@@ -149,3 +149,52 @@ test('Planet low-orbit shaders use quintic C2 noise and HUD declutters close way
   assert.match(shipSrc, /arclight-airbrake-v3/, 'ship.js must use 2-stage translating target-clamshell thrust reversers & cascade vents')
   assert.match(shipSrc, /REVERSER_PLUMES/, 'ship.js must render velocity-coupled volumetric thrust-reverser spill plumes')
 })
+
+test('Electro-Wave synthwave score, ARIA-07 multi-persona voice engine & 6-DOF RCS audio telemetry', async () => {
+  const { SYNTHWAVE_TRACKS } = await import('../src/audio/synthwave.js')
+  const { AvionicsVoiceEngine, VOICE_PERSONAS, VOICE_CATALOG, selectBestVoices } = await import('../src/audio/voice.js')
+  const { FlightAudio, parseRcsTelemetry } = await import('../src/audio.js')
+
+  // All 3 sectors have distinct electro-wave tracks with 8-bar progressions
+  for (const sec of ['kepler', 'vesper', 'umbra']) {
+    const tr = SYNTHWAVE_TRACKS[sec]
+    assert.ok(tr && tr.bpm >= 95 && tr.bpm <= 120, `Valid synthwave BPM for ${sec}`)
+    assert.equal(tr.chords.length, 8, `8-bar electro-wave progression for ${sec}`)
+  }
+
+  // Multi-persona voice selector prioritizes natural/neural voices & rejects novelty voices
+  const picked = selectBestVoices([
+    { name: 'Zarvox', lang: 'en-US', localService: true },
+    { name: 'Microsoft Aria Online (Natural) - English (United States)', lang: 'en-US', localService: false },
+    { name: 'Google UK English Male', lang: 'en-GB', localService: false },
+    { name: 'eSpeak English', lang: 'en-US', localService: true }
+  ])
+  assert.match(picked.primary.name, /Aria/i, 'Primary ship AI picks natural Aria voice')
+  assert.match(picked.atc.name, /UK English Male/i, 'Station ATC pairs distinct human controller voice')
+
+  // AvionicsVoiceEngine cooldowns, phrase rotation & ducking work deterministically headless
+  let duckedSec = 0
+  const voice = new AvionicsVoiceEngine({ onDuck: d => { duckedSec = d } })
+  assert.ok(VOICE_PERSONAS.aria && VOICE_PERSONAS.nav && VOICE_PERSONAS.atc && VOICE_PERSONAS.echo)
+  assert.ok(VOICE_CATALOG.brake && VOICE_CATALOG.dock && VOICE_CATALOG['echo-fix'])
+  assert.equal(voice.announce('engage'), true)
+  assert.ok(duckedSec > 1, 'Voice callout ducks electro-wave score')
+  assert.equal(voice.announce('engage'), false, 'Immediate duplicate suppressed by cooldown')
+  voice.tick(5)
+  assert.equal(voice.announce('engage'), true, 'Allowed after cooldown expires')
+  assert.notEqual(voice.history[0].text, voice.history[1].text, 'Rotates natural phrasing across repeats')
+
+  // parseRcsTelemetry handles both scalar & 6-DOF pose.rcs objects cleanly
+  assert.equal(parseRcsTelemetry(0.6, -0.4).amount, 0.6)
+  const objRcs = parseRcsTelemetry({ pitch: 0.2, yaw: 0.8, roll: 0, strafeX: 0.5, strafeY: 0, brake: 0 })
+  assert.equal(objRcs.amount, 0.8)
+  assert.ok(objRcs.pan > 0.5, 'Starboard yaw/strafe pans RCS puff right')
+
+  // FlightAudio defaults to synthwave score + ARIA-07 voice and toggles cleanly
+  const audio = new FlightAudio()
+  assert.equal(audio.musicMode, 'synthwave')
+  assert.equal(audio.voiceEnabled, true)
+  assert.equal(audio.setMusicMode('ambient'), 'ambient')
+  assert.equal(audio.setVoiceEnabled(false), false)
+  audio.dispose()
+})

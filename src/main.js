@@ -413,6 +413,8 @@ function showPause() {
     menuButton('largeType', 'Large type', settings.state.largeType ? 'On' : 'Off') +
     menuButton('highContrast', 'High contrast', settings.state.highContrast ? 'On' : 'Off') +
     menuButton('captionsToggle', 'Captions', settings.state.captions ? 'On' : 'Off') +
+    menuButton('musicMode', 'Score', settings.state.musicMode === 'synthwave' ? 'Electro-Wave' : settings.state.musicMode === 'ambient' ? 'Ambient' : 'Off') +
+    menuButton('voiceToggle', 'Flight voice', settings.state.voiceComms ? 'ARIA-07' : 'Off') +
     menuButton('monoToggle', 'Mono audio', settings.state.monoAudio ? 'On' : 'Off') +
     menuButton('audio', 'Sound', sound ? 'On' : 'Muted') +
     menuButton('reset', 'Reset position', 'R') +
@@ -528,13 +530,15 @@ function action(name) {
     if (section || flight.jump) return
     const on = mission.toggleHeadlight()
     audio.cue('click')
+    if (on) audio.announce('light-on')
     hud.notice(on ? 'Searchlight  ·  On' : 'Searchlight  ·  Auto')
     return
   }
   if (name === 'gear') {
     if (section || flight.jump) return
     const on = mission.toggleGear()
-    audio.cue('click')
+    audio.cue('gear')
+    audio.announce(on ? 'gear-down' : 'gear-up')
     hud.notice(on ? 'Landing gear  ·  Deployed' : 'Landing gear  ·  Retracted')
     return
   }
@@ -585,9 +589,28 @@ function action(name) {
     if (section === 'pause') showPause()
     return
   }
+  if (name === 'musicMode') {
+    const order = ['synthwave', 'ambient', 'off']
+    const next = order[(order.indexOf(settings.state.musicMode) + 1) % order.length]
+    settings.set('musicMode', next)
+    audio.setMusicMode(next)
+    audio.cue('click')
+    if (section === 'pause') showPause()
+    return
+  }
+  if (name === 'voiceToggle') {
+    settings.set('voiceComms', !settings.state.voiceComms)
+    audio.setVoiceEnabled(settings.state.voiceComms)
+    audio.cue('click')
+    if (settings.state.voiceComms) audio.announce('online', { force: true, text: 'ARIA Zero-Seven voice comms active.' })
+    if (section === 'pause') showPause()
+    return
+  }
   if (name === 'monoToggle') {
     settings.set('monoAudio', !settings.state.monoAudio)
     audio.setMono(settings.state.monoAudio)
+  audio.setMusicMode(settings.state.musicMode)
+  audio.setVoiceEnabled(settings.state.voiceComms)
     audio.cue('click')
     if (section === 'pause') showPause()
     return
@@ -595,6 +618,8 @@ function action(name) {
   if (name === 'assist') {
     if (flight.jump) return
     flight.setAssist(!flight.assist)
+    audio.cue('click')
+    audio.announce(flight.assist ? 'assist-on' : 'assist-off')
     if (section === 'pause') showPause()
     else hud.notice(flight.assist ? 'Flight assist  ·  Coupled' : 'Flight assist  ·  Inertial drift')
     return
@@ -657,6 +682,7 @@ function action(name) {
     scene.view = (scene.view + 1) % 3
     scene.orbitX = scene.orbitY = 0
     audio.cue('click')
+    if (scene.view === 2) audio.announce('cockpit-on')
     hud.notice(viewNames[scene.view])
   }
   if (name === 'pilot') {
@@ -756,6 +782,10 @@ function frame(now) {
     echoSignal: missionSnapshot?.echo?.active ? (missionSnapshot.echo.homingStrength || 0) : 0,
     echoPan: missionSnapshot?.echo?.stereoPan || 0,
     proximity,
+    airbrake: pose.airbrake || 0,
+    speedMps: pose.speed || 0,
+    depleted: Boolean(pose.depleted),
+    atmoIntensity: missionSnapshot?.planet?.atmoIntensity || 0,
     rcs: pose.rcs
   })
   updateTelemetryOverlay()

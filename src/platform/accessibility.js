@@ -9,6 +9,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   highContrast: false,
   captions: false,
   monoAudio: false,
+  musicMode: 'synthwave', // 'synthwave' | 'ambient' | 'off'
+  voiceComms: true,
   volumes: {
     engine: 0.85,
     foley: 0.85,
@@ -31,7 +33,8 @@ export function createSettingsStore() {
       const parsed = JSON.parse(raw)
       if (parsed && typeof parsed === 'object') {
         if (['compat', 'balanced', 'ultra'].includes(parsed.graphicsTier)) state.graphicsTier = parsed.graphicsTier
-        for (const k of ['autoScale', 'reducedMotion', 'largeType', 'highContrast', 'captions', 'monoAudio']) {
+        if (['synthwave', 'ambient', 'off'].includes(parsed.musicMode)) state.musicMode = parsed.musicMode
+        for (const k of ['autoScale', 'reducedMotion', 'largeType', 'highContrast', 'captions', 'monoAudio', 'voiceComms']) {
           if (typeof parsed[k] === 'boolean') state[k] = parsed[k]
         }
         if (parsed.volumes && typeof parsed.volumes === 'object') {
