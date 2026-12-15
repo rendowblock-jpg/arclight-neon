@@ -5,6 +5,7 @@ import { MissionBridge } from './sim/mission-bridge.js'
 import { DEFAULT_ROCK_CATALOG } from './world/rocks.js'
 import { createScene } from './scene.js'
 import { FlightAudio } from './audio.js'
+import { VOICE_PACK_URLS } from './audio/voice-assets.js'
 import { createHUD, $ } from './hud.js'
 import { createInputController } from './platform/input.js'
 import { MAX_SAVE_BYTES, VoyageStore } from './platform/storage.js'
@@ -15,6 +16,7 @@ import { renderJournalHTML } from './view/journal.js'
 
 const settings = createSettingsStore()
 const audio = new FlightAudio()
+audio.setVoicePack(VOICE_PACK_URLS)
 const captions = createCaptionFeed($('#captions'))
 const flight = new Flight(name => audio.cue(name), {
   graph: WORLD_GRAPH,
@@ -530,7 +532,6 @@ function action(name) {
     if (section || flight.jump) return
     const on = mission.toggleHeadlight()
     audio.cue('click')
-    if (on) audio.announce('light-on')
     hud.notice(on ? 'Searchlight  ·  On' : 'Searchlight  ·  Auto')
     return
   }
@@ -602,7 +603,7 @@ function action(name) {
     settings.set('voiceComms', !settings.state.voiceComms)
     audio.setVoiceEnabled(settings.state.voiceComms)
     audio.cue('click')
-    if (settings.state.voiceComms) audio.announce('online', { force: true, text: 'ARIA Zero-Seven voice comms active.' })
+    if (settings.state.voiceComms) audio.announce('online', { force: true })
     if (section === 'pause') showPause()
     return
   }
@@ -682,7 +683,6 @@ function action(name) {
     scene.view = (scene.view + 1) % 3
     scene.orbitX = scene.orbitY = 0
     audio.cue('click')
-    if (scene.view === 2) audio.announce('cockpit-on')
     hud.notice(viewNames[scene.view])
   }
   if (name === 'pilot') {

@@ -1,60 +1,53 @@
-// "ARIA-07" Aerospace Avionics Voice Computer & Radio-Comms DSP Engine.
-// Combines natural/neural OS voice selection (multi-persona: Ship AI, NAVCOM,
-// Station ATC, Echo Receiver) with authentic Web Audio cockpit radio framing
-// (PTT ceramic relay click, VHF squelch burst, NASA Quindar ATC pips, 3-band
-// vocal formant carrier bed/fallback, and roger-beep de-key squelch).
+// "ARIA-07" Studio Avionics Voice Computer & Cinema Radio-Comms Engine.
+// Plays studio-recorded, mastered deep-baritone / warm-ATC / velvet-Echo audio
+// clips directly through a warm Web Audio cockpit cinema vocal chain (chest shelf,
+// silk air rolloff, whisper-subtle stereo cockpit early reflections) so voices
+// blend effortlessly with the retro electro-wave synthwave soundtrack.
+// Gracefully falls back to natural browser SpeechSynthesis only for custom
+// unrecorded dynamic text strings.
 
 const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, Number.isFinite(v) ? v : lo))
-
-// Vowel formant frequency table (F1, F2, F3 in Hz) for the 3-band vocal resonator
-const VOWEL_FORMANTS = [
-  [730, 1090, 2440], // /a/
-  [530, 1840, 2480], // /e/
-  [270, 2290, 3010], // /i/
-  [570, 840, 2410],  // /o/
-  [300, 870, 2240]   // /u/
-]
 
 export const VOICE_PERSONAS = Object.freeze({
   aria: Object.freeze({
     label: 'ARIA-07',
     role: 'ship',
-    rate: 1.0,
-    pitch: 0.94,
-    volume: 0.92,
-    chime: [880, 1174.66],
+    rate: 0.94,
+    pitch: 0.86,
+    volume: 0.96,
+    chime: [587.33, 880],
     quindar: false,
-    carrierHz: 175
+    carrierHz: 118
   }),
   nav: Object.freeze({
     label: 'NAVCOM',
     role: 'navigation',
-    rate: 1.05,
-    pitch: 0.98,
-    volume: 0.9,
-    chime: [1046.5, 1318.51],
+    rate: 0.96,
+    pitch: 0.88,
+    volume: 0.94,
+    chime: [659.26, 987.77],
     quindar: false,
-    carrierHz: 192
+    carrierHz: 124
   }),
   atc: Object.freeze({
     label: 'FLIGHT CONTROL',
     role: 'station',
-    rate: 0.96,
-    pitch: 0.86,
-    volume: 0.94,
+    rate: 0.95,
+    pitch: 0.92,
+    volume: 0.96,
     chime: [2525],
     quindar: true,
-    carrierHz: 132
+    carrierHz: 168
   }),
   echo: Object.freeze({
     label: 'ECHO ARRAY',
     role: 'science',
-    rate: 0.96,
-    pitch: 1.02,
-    volume: 0.88,
-    chime: [659.26, 987.77, 1318.51],
+    rate: 0.92,
+    pitch: 0.96,
+    volume: 0.92,
+    chime: [523.25, 783.99],
     quindar: false,
-    carrierHz: 210
+    carrierHz: 152
   })
 })
 
@@ -76,176 +69,176 @@ export const VOICE_CATALOG = Object.freeze({
   engage: Object.freeze({
     persona: 'nav',
     priority: 'normal',
-    cooldown: 3.5,
+    cooldown: 4.5,
     lines: ['Autopilot engaged. Intercept course locked.', 'Flight director active. Plotting intercept.']
   }),
   disengage: Object.freeze({
     persona: 'nav',
     priority: 'normal',
-    cooldown: 3.5,
-    lines: ['Manual flight control restored.', 'Autopilot disengaged. You have the helm.']
+    cooldown: 4.5,
+    lines: ['Manual flight restored. You have the helm.', 'Autopilot disengaged. Manual control active.']
   }),
   select: Object.freeze({
     persona: 'nav',
     priority: 'low',
-    cooldown: 2.2,
+    cooldown: 6,
     lines: ['Target acquired.', 'Navigation waypoint locked.']
   }),
   approach: Object.freeze({
     persona: 'nav',
     priority: 'high',
-    cooldown: 8,
+    cooldown: 12,
     lines: ['Approaching jump gate aperture. Align vector.', 'Gate resonance rising. Ready for transit.']
   }),
   jump: Object.freeze({
     persona: 'aria',
     priority: 'high',
-    cooldown: 5,
+    cooldown: 8,
     lines: ['Jump drive engaged. Entering transit.', 'Frame shift active. Stand by for sector entry.']
   }),
   'arrive-kepler': Object.freeze({
     persona: 'atc',
     priority: 'high',
-    cooldown: 6,
-    lines: ['Welcome to Kepler Reach orbital space. Meridian traffic is nominal.']
+    cooldown: 10,
+    lines: ['Welcome to Kepler Reach. Meridian traffic is clear.']
   }),
   'arrive-vesper': Object.freeze({
     persona: 'nav',
     priority: 'high',
-    cooldown: 6,
-    lines: ['Transit complete. Entering Vesper Ring. Ice debris density elevated.']
+    cooldown: 10,
+    lines: ['Entering Vesper Ring. Ice field telemetry active.']
   }),
   'arrive-umbra': Object.freeze({
     persona: 'nav',
     priority: 'high',
-    cooldown: 6,
-    lines: ['Transit complete. Entering Umbra Expanse. Thermal corridor ahead.']
+    cooldown: 10,
+    lines: ['Entering Umbra Expanse. Thermal corridor ahead.']
   }),
   arrive: Object.freeze({
     persona: 'nav',
     priority: 'high',
-    cooldown: 5,
+    cooldown: 8,
     lines: ['Sector transit complete. Orbital telemetry nominal.']
   }),
   brake: Object.freeze({
     persona: 'aria',
     priority: 'low',
-    cooldown: 7.5,
+    cooldown: 16,
     lines: ['Thrust reversers deployed.', 'Retro-braking active.']
   }),
   'boost-on': Object.freeze({
     persona: 'aria',
     priority: 'low',
-    cooldown: 7,
+    cooldown: 18,
     lines: ['Afterburner engaged.', 'Overdrive thrust active.']
   }),
   'boost-empty': Object.freeze({
     persona: 'aria',
     priority: 'normal',
-    cooldown: 9,
-    lines: ['Boost capacitor depleted. Recharging.']
+    cooldown: 16,
+    lines: ['Boost capacitor recharging.']
   }),
   'assist-off': Object.freeze({
     persona: 'aria',
     priority: 'normal',
-    cooldown: 2.5,
-    lines: ['Flight assist decoupled. Inertial drift active.']
+    cooldown: 5,
+    lines: ['Flight assist decoupled. Inertial drift.']
   }),
   'assist-on': Object.freeze({
     persona: 'aria',
     priority: 'normal',
-    cooldown: 2.5,
-    lines: ['Flight assist coupled. Stability restored.']
+    cooldown: 5,
+    lines: ['Flight assist coupled.']
   }),
   'gear-down': Object.freeze({
     persona: 'aria',
     priority: 'normal',
-    cooldown: 4,
+    cooldown: 6,
     lines: ['Landing gear deployed.']
   }),
   'gear-up': Object.freeze({
     persona: 'aria',
     priority: 'normal',
-    cooldown: 4,
+    cooldown: 6,
     lines: ['Landing gear retracted.']
   }),
   'light-on': Object.freeze({
     persona: 'aria',
     priority: 'low',
-    cooldown: 4,
+    cooldown: 12,
     lines: ['Forward floodlight engaged.']
   }),
   'cockpit-on': Object.freeze({
     persona: 'aria',
     priority: 'low',
-    cooldown: 8,
+    cooldown: 12,
     lines: ['Cockpit visor active.']
   }),
   clearance: Object.freeze({
     persona: 'atc',
     priority: 'high',
-    cooldown: 5,
-    lines: ['Arclight Zero-Seven, approach clearance granted. Align with docking axis.']
+    cooldown: 8,
+    lines: ['Arclight Zero-Seven, cleared for docking approach.']
   }),
   dock: Object.freeze({
     persona: 'atc',
     priority: 'high',
-    cooldown: 4,
-    lines: ['Magnetic clamps locked. Bay pressurized. Welcome aboard, pilot.']
+    cooldown: 6,
+    lines: ['Clamps locked. Bay pressurized. Welcome aboard.']
   }),
   undock: Object.freeze({
     persona: 'atc',
     priority: 'high',
-    cooldown: 4,
-    lines: ['Docking clamps released. Clear of station corridor. Safe flight.']
+    cooldown: 6,
+    lines: ['Clamps released. Clear of corridor. Safe flight.']
   }),
   touchdown: Object.freeze({
     persona: 'aria',
     priority: 'high',
-    cooldown: 4,
+    cooldown: 6,
     lines: ['Touchdown confirmed. Surface gear locked.']
   }),
   alert: Object.freeze({
     persona: 'aria',
     priority: 'critical',
-    cooldown: 4.5,
-    lines: ['Caution. Asteroid proximity.', 'Proximity warning. Clear obstacle vector.']
+    cooldown: 7,
+    lines: ['Caution. Proximity alert.', 'Proximity warning. Clear obstacle vector.']
   }),
   warning: Object.freeze({
     persona: 'aria',
     priority: 'warning',
-    cooldown: 5,
+    cooldown: 8,
     lines: ['Flight envelope warning.']
   }),
   atmo: Object.freeze({
     persona: 'aria',
     priority: 'warning',
-    cooldown: 11,
+    cooldown: 16,
     lines: ['Upper atmosphere interface. Hull thermal rising.']
   }),
   'echo-scan': Object.freeze({
     persona: 'echo',
     priority: 'normal',
-    cooldown: 5,
+    cooldown: 10,
     lines: ['Echo receiver active. Scanning subspace carrier.']
   }),
   'echo-lock': Object.freeze({
     persona: 'echo',
     priority: 'high',
-    cooldown: 5,
-    lines: ['Echo bearing locked. Follow telemetry tone.']
+    cooldown: 8,
+    lines: ['Echo bearing locked. Follow the carrier.']
   }),
   'echo-fix': Object.freeze({
     persona: 'echo',
     priority: 'high',
-    cooldown: 4,
-    lines: ['Triangulation fix resolved. Echo archive updated.']
+    cooldown: 6,
+    lines: ['Triangulation complete. Echo archived.']
   })
 })
 
 /**
- * Scores available OS/browser SpeechSynthesis voices so ARIA-07 always chooses
- * the cleanest, most natural neural/studio voice and pairs a distinct ATC voice.
+ * Scores available OS/browser SpeechSynthesis voices as a graceful fallback
+ * if an unrecorded custom text string is requested without a studio clip.
  */
 export function scoreSpeechVoice(voice, preferRole = 'ship') {
   if (!voice || typeof voice.name !== 'string') return -1000
@@ -254,21 +247,17 @@ export function scoreSpeechVoice(voice, preferRole = 'ship') {
   if (!lang.startsWith('en')) return -500
 
   let score = 0
-  // Penalize novelty / robotic voices
   if (/(espeak|albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|good news|hysterical|pipe organ|trinoids|whisper|zarvox|jester|superstar|wobble)/.test(name)) {
     return -400
   }
-  // Reward modern neural / natural / studio voices
   if (/(natural|neural|online|premium|enhanced|siri)/.test(name)) score += 60
   if (/(google us english|google uk english)/.test(name)) score += 52
   if (lang === 'en-us' || lang === 'en-gb') score += 16
 
   if (preferRole === 'station') {
-    // Prefer warm authoritative controller voice for Station ATC
     if (/(daniel|guy|ryan|andrew|christopher|alex|oliver|google uk english male|arthur|davis)/.test(name)) score += 34
     if (/(karen|serena|sonia|libby)/.test(name)) score += 20
   } else {
-    // Prefer crisp futuristic flight-deck AI voice for ARIA-07 / NAVCOM / ECHO
     if (/(aria|jenny|samantha|ava|zoe|allison|serena|google uk english female|google us english|sonia|emma|nova|victoria)/.test(name)) score += 36
     if (/(female)/.test(name)) score += 10
   }
@@ -285,14 +274,38 @@ export function selectBestVoices(voices = []) {
   const primary = scoreSpeechVoice(rankedPrimary[0], 'ship') > -100 ? rankedPrimary[0] : null
 
   const rankedAtc = [...english].sort((a, b) => scoreSpeechVoice(b, 'station') - scoreSpeechVoice(a, 'station'))
-  let atc = rankedAtc.find(v => v !== primary && scoreSpeechVoice(v, 'station') > -100) || primary
+  const atc = rankedAtc.find(v => v !== primary && scoreSpeechVoice(v, 'station') > -100) || primary
   return { primary, atc }
+}
+
+/**
+ * Decodes either a data:audio/...;base64,... URI (instant, works offline & on file://)
+ * or a relative/HTTP URL into an ArrayBuffer for Web Audio decoding.
+ */
+async function loadClipArrayBuffer(url) {
+  if (typeof url !== 'string' || !url) return null
+  if (url.startsWith('data:')) {
+    const comma = url.indexOf(',')
+    if (comma < 0) return null
+    const b64 = url.slice(comma + 1)
+    if (typeof atob === 'function') {
+      const bin = atob(b64)
+      const bytes = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+      return bytes.buffer
+    }
+    return null
+  }
+  if (typeof fetch !== 'function') return null
+  const res = await fetch(url)
+  if (!res.ok) return null
+  return res.arrayBuffer()
 }
 
 export class AvionicsVoiceEngine {
   constructor(options = {}) {
     this.enabled = options.enabled !== false
-    this.volume = clamp(options.volume ?? 0.92)
+    this.volume = clamp(options.volume ?? 0.94)
     this.onDuck = typeof options.onDuck === 'function' ? options.onDuck : null
     this.onCaption = typeof options.onCaption === 'function' ? options.onCaption : null
 
@@ -301,6 +314,13 @@ export class AvionicsVoiceEngine {
     this.noise = null
     this.effectivePan = x => x
 
+    // Studio voice pack URL map & decoded AudioBuffer cache
+    this.voicePackUrls = {}
+    this.clipBuffers = new Map()
+    this.clipPending = new Map()
+    this.activeSource = null
+    this.vocalBus = null
+
     this.speaking = false
     this.queue = []
     this.history = []
@@ -308,10 +328,31 @@ export class AvionicsVoiceEngine {
     this.phraseCounter = new Map()
     this.voices = { primary: null, atc: null }
     this.activeTimer = null
+    this._watchdogTimer = null
+    this._playToken = 0
     this.virtualClock = 0
 
     this._onVoicesChanged = () => this._refreshVoices()
-    this._bindSpeechVoices()
+    this._refreshVoices()
+    if (typeof window !== 'undefined' && window.speechSynthesis?.addEventListener) {
+      window.speechSynthesis.addEventListener('voiceschanged', this._onVoicesChanged)
+    }
+  }
+
+  /**
+   * Registers studio-recorded voice clip URLs (keyed by VOICE_CATALOG eventId).
+   */
+  setVoicePack(urls) {
+    if (!urls || typeof urls !== 'object') return 0
+    this.voicePackUrls = { ...urls }
+    if (this.ctx && this.ctx.state === 'running') {
+      this._preloadClips(['online', 'engage', 'disengage', 'jump', 'brake', 'boost-on'])
+    }
+    return Object.keys(this.voicePackUrls).length
+  }
+
+  hasStudioClip(eventId) {
+    return Boolean(this.voicePackUrls && typeof this.voicePackUrls[eventId] === 'string' && this.voicePackUrls[eventId])
   }
 
   attachAudio(ctx, outputBus, noiseBuffer, effectivePanFn) {
@@ -319,6 +360,132 @@ export class AvionicsVoiceEngine {
     this.output = outputBus
     this.noise = noiseBuffer
     this.effectivePan = effectivePanFn || (x => x)
+    this.clipBuffers.clear()
+    this.clipPending.clear()
+    this._buildVocalChain()
+    if (Object.keys(this.voicePackUrls).length > 0) {
+      this._preloadClips(['online', 'engage', 'disengage', 'jump', 'brake', 'boost-on'])
+    }
+  }
+
+  /**
+   * Builds a warm cinema studio vocal processing bus inside Web Audio:
+   * gentle baritone chest shelf, silky presence polish, analog high-cut,
+   * and whisper-subtle stereo cockpit early reflections so voices melt
+   * smoothly into the retro synthwave soundstage.
+   */
+  _buildVocalChain() {
+    const c = this.ctx
+    if (!c || !this.output) return
+
+    this.vocalInput = c.createGain()
+    this.vocalInput.gain.value = 1.0
+
+    // Warm chest body lift (+1.6 dB @ 145 Hz)
+    const chest = c.createBiquadFilter()
+    chest.type = 'lowshelf'
+    chest.frequency.value = 145
+    chest.gain.value = 1.6
+
+    // Intimate presence silk (+1.2 dB @ 3050 Hz, wide gentle Q)
+    const presence = c.createBiquadFilter()
+    presence.type = 'peaking'
+    presence.frequency.value = 3050
+    presence.Q.value = 0.8
+    presence.gain.value = 1.2
+
+    // Velvet top-end rolloff (removes any digital mp3 glare above 9.5 kHz)
+    const silkLp = c.createBiquadFilter()
+    silkLp.type = 'lowpass'
+    silkLp.frequency.value = 9500
+    silkLp.Q.value = 0.55
+
+    this.vocalBus = c.createGain()
+    this.vocalBus.gain.value = 1.08
+
+    this.vocalInput.connect(chest)
+    chest.connect(presence)
+    presence.connect(silkLp)
+    silkLp.connect(this.vocalBus)
+    this.vocalBus.connect(this.output)
+
+    // Subtle luxury stereo cockpit room reflection (-20 dB) so voice lives inside the dark ship
+    const refSend = c.createGain()
+    refSend.gain.value = 0.095
+    silkLp.connect(refSend)
+
+    const refLp = c.createBiquadFilter()
+    refLp.type = 'lowpass'
+    refLp.frequency.value = 2100
+    refSend.connect(refLp)
+
+    const dL = c.createDelay(0.2)
+    const dR = c.createDelay(0.2)
+    dL.delayTime.value = 0.029
+    dR.delayTime.value = 0.044
+    refLp.connect(dL)
+    refLp.connect(dR)
+
+    if (c.createStereoPanner) {
+      const pL = c.createStereoPanner()
+      const pR = c.createStereoPanner()
+      pL.pan.value = -0.58
+      pR.pan.value = 0.58
+      dL.connect(pL)
+      dR.connect(pR)
+      pL.connect(this.output)
+      pR.connect(this.output)
+    } else {
+      dL.connect(this.output)
+      dR.connect(this.output)
+    }
+  }
+
+  _preloadClips(ids) {
+    for (const id of ids) {
+      if (this.hasStudioClip(id)) {
+        this._getClipBuffer(id).catch(() => {})
+      }
+    }
+  }
+
+  async _getClipBuffer(eventId) {
+    if (!this.ctx || !this.hasStudioClip(eventId)) return null
+    if (this.clipBuffers.has(eventId)) return this.clipBuffers.get(eventId)
+    if (this.clipPending.has(eventId)) return this.clipPending.get(eventId)
+
+    const url = this.voicePackUrls[eventId]
+    const ctxRef = this.ctx
+    const task = (async () => {
+      try {
+        const raw = await loadClipArrayBuffer(url)
+        if (!raw || this.ctx !== ctxRef) return null
+        const decoded = await ctxRef.decodeAudioData(raw.slice(0))
+        if (this.ctx === ctxRef) {
+          this.clipBuffers.set(eventId, decoded)
+        }
+        return decoded
+      } catch {
+        return null
+      } finally {
+        this.clipPending.delete(eventId)
+      }
+    })()
+
+    this.clipPending.set(eventId, task)
+    return task
+  }
+
+  _refreshVoices() {
+    if (typeof window === 'undefined' || !window.speechSynthesis?.getVoices) return
+    try {
+      const list = window.speechSynthesis.getVoices()
+      if (list && list.length) {
+        this.voices = selectBestVoices(list)
+      }
+    } catch {
+      // ignore restricted environments
+    }
   }
 
   setEnabled(enabled) {
@@ -332,96 +499,78 @@ export class AvionicsVoiceEngine {
     return this.volume
   }
 
-  _bindSpeechVoices() {
-    if (typeof window === 'undefined' || !window.speechSynthesis) return
-    this._refreshVoices()
-    try {
-      window.speechSynthesis.addEventListener?.('voiceschanged', this._onVoicesChanged)
-    } catch {
-      // Older browsers only support onvoiceschanged
-      window.speechSynthesis.onvoiceschanged = this._onVoicesChanged
-    }
-  }
-
-  _refreshVoices() {
-    if (typeof window === 'undefined' || !window.speechSynthesis) return
-    try {
-      const list = window.speechSynthesis.getVoices?.() || []
-      this.voices = selectBestVoices(list)
-    } catch {
-      // Ignore restricted speech APIs
-    }
+  tick(dt = 0) {
+    this.virtualClock += Math.max(0, Number.isFinite(dt) ? dt : 0)
   }
 
   _now() {
     return this.ctx ? this.ctx.currentTime : this.virtualClock
   }
 
-  tick(dt) {
-    if (Number.isFinite(dt) && dt > 0) this.virtualClock += dt
-  }
-
   /**
-   * Triggers a contextual spacecraft / navigation / ATC / Echo voice callout.
-   * Handles priority preemption, cooldown anti-spam, phrase rotation, radio DSP, and ducking.
+   * Queues or speaks a curated avionics voice event.
+   * Returns true if accepted (passes cooldown & enabled checks), false if suppressed.
    */
   announce(eventId, opts = {}) {
-    if (!this.enabled || !eventId) return false
-    const spec = VOICE_CATALOG[eventId]
+    if (!this.enabled) return false
+    const entry = VOICE_CATALOG[eventId]
     const customText = typeof opts.text === 'string' && opts.text.trim() ? opts.text.trim() : null
-    if (!spec && !customText) return false
+    if (!entry && !customText) return false
 
-    const personaKey = opts.persona || spec?.persona || 'aria'
-    const persona = VOICE_PERSONAS[personaKey] || VOICE_PERSONAS.aria
-    const priority = opts.priority || spec?.priority || 'normal'
-    const rank = PRIORITY_RANK[priority] || 2
-    const cooldown = opts.cooldown ?? spec?.cooldown ?? 4
     const now = this._now()
+    const cooldown = opts.force ? 0 : (entry ? entry.cooldown : 2.5)
+    const prev = this.lastSpoken.get(eventId)
+    if (prev !== undefined && (now - prev) < cooldown) return false
+    this.lastSpoken.set(eventId, now)
 
-    if (!opts.force && now - (this.lastSpoken.get(eventId) ?? -100) < cooldown) {
-      return false
-    }
+    const personaKey = opts.persona || (entry ? entry.persona : 'aria')
+    const persona = VOICE_PERSONAS[personaKey] || VOICE_PERSONAS.aria
+    const priority = opts.priority || (entry ? entry.priority : 'normal')
 
     let text = customText
-    if (!text && spec?.lines?.length) {
+    if (!text && entry?.lines?.length) {
       const idx = this.phraseCounter.get(eventId) || 0
-      text = spec.lines[idx % spec.lines.length]
+      text = entry.lines[idx % entry.lines.length]
       this.phraseCounter.set(eventId, idx + 1)
     }
     if (!text) return false
 
-    this.lastSpoken.set(eventId, now)
+    // Prefer studio clip whenever the eventId exists in our studio pack and no
+    // bespoke dynamic sentence overrides it (unless caller allows studio clip).
+    const useStudioClip = this.hasStudioClip(eventId) && (!customText || opts.preferClip === true)
 
     const item = {
       eventId,
-      text,
       personaKey,
       persona,
       priority,
-      rank,
-      pan: clamp(opts.pan ?? (personaKey === 'atc' ? 0.14 : personaKey === 'echo' ? -0.16 : 0), -1, 1),
+      rank: PRIORITY_RANK[priority] || 2,
+      text,
+      useStudioClip,
+      pan: clamp(opts.pan ?? 0, -1, 1),
       time: now
     }
 
-    // Critical / warning alerts preempt active low/normal speech immediately
-    if (rank >= PRIORITY_RANK.warning && this.speaking) {
+    this.history.push(item)
+    if (this.history.length > 32) this.history.shift()
+
+    // Critical / warning callouts immediately preempt low-priority chatter
+    if (item.rank >= PRIORITY_RANK.warning) {
       this._abortActiveSpeech()
       this.queue = this.queue.filter(q => q.rank >= PRIORITY_RANK.high)
       this.queue.unshift(item)
     } else {
-      // Keep queue crisp (max 2 pending items so announcements never lag behind flight)
-      if (this.queue.length >= 2) {
-        if (rank > this.queue[this.queue.length - 1].rank) {
-          this.queue.pop()
+      // Prevent queue piling — keep max 1 queued item so speech stays timely & never drags
+      if (this.queue.length >= 1) {
+        if (item.rank > this.queue[0].rank) {
+          this.queue[0] = item
         } else {
-          return false
+          return true
         }
+      } else {
+        this.queue.push(item)
       }
-      this.queue.push(item)
     }
-
-    this.history.push({ eventId, text, persona: personaKey, priority, time: now })
-    if (this.history.length > 64) this.history.shift()
 
     if (!this.speaking) {
       this._drainNext()
@@ -435,21 +584,34 @@ export class AvionicsVoiceEngine {
       return
     }
     const item = this.queue.shift()
+    this._playItem(item)
+  }
+
+  _playItem(item) {
+    const token = ++this._playToken
     this.speaking = true
+    const wordCount = item.text.split(/\s+/).length
+    const estDur = Math.max(1.5, Math.min(4.8, 0.75 + wordCount * 0.34))
 
-    // Estimate utterance duration (~68ms per char, bounded 1.1s..4.2s)
-    const estDur = Math.max(1.1, Math.min(4.2, item.text.length * 0.064 + 0.35))
-    if (this.onDuck) this.onDuck(estDur + 0.35)
-
-    // 1. Always play crisp engineered radio PTT key-up + telemetry chirp on Web Audio
-    if (this.ctx && this.output && this.ctx.state === 'running') {
-      this._playPrePTT(this.ctx.currentTime + 0.004, item)
+    // Open the silky vocal mid-pocket EQ on the music bus (NEVER kills the synthwave groove!)
+    if (this.onDuck) {
+      try { this.onDuck(estDur + 0.35, item) } catch { /* ignore */ }
     }
 
-    // 2. Speak via natural/neural browser SpeechSynthesis + subtle cockpit formant carrier bed
-    const hasSpeech = typeof window !== 'undefined' && typeof window.SpeechSynthesisUtterance === 'function' && window.speechSynthesis
-    let spokeNative = false
+    const canAudio = Boolean(this.ctx && this.output && this.ctx.state === 'running' && this.volume > 0.02)
 
+    // 1. Primary path: Studio-recorded, ffmpeg-mastered deep cinematic MP3 clip via Web Audio!
+    if (canAudio && item.useStudioClip) {
+      this._playStudioClip(item, token)
+      return
+    }
+
+    // 2. Fallback path for custom unrecorded dynamic strings (e.g., custom ATC text)
+    if (canAudio) {
+      this._playPreChime(this.ctx.currentTime + 0.004, item)
+    }
+
+    const hasSpeech = typeof window !== 'undefined' && typeof window.SpeechSynthesisUtterance === 'function' && window.speechSynthesis
     if (hasSpeech && this.volume > 0.02) {
       try {
         if (!this.voices.primary) this._refreshVoices()
@@ -460,202 +622,158 @@ export class AvionicsVoiceEngine {
         utter.lang = chosen?.lang || 'en-US'
         utter.rate = item.persona.rate
         utter.pitch = item.persona.pitch
-        utter.volume = clamp(this.volume * item.persona.volume)
+        utter.volume = clamp(this.volume * item.persona.volume * 0.82)
 
         let settled = false
         const finish = () => {
-          if (settled) return
+          if (settled || token !== this._playToken) return
           settled = true
           clearTimeout(this.activeTimer)
+          clearTimeout(this._watchdogTimer)
           this.activeTimer = null
-          if (this.ctx && this.output && this.ctx.state === 'running') {
-            this._playPostSquelch(this.ctx.currentTime + 0.01, item)
-          }
+          this._watchdogTimer = null
           this.speaking = false
-          setTimeout(() => this._drainNext(), 140)
+          setTimeout(() => this._drainNext(), 220)
         }
-
         utter.onend = finish
         utter.onerror = finish
 
-        // Subtle futuristic cockpit radio carrier bed underneath voice (-24 dB)
-        if (this.ctx && this.output && this.ctx.state === 'running') {
-          this._playFormantTelemetryBed(this.ctx.currentTime + 0.06, item, estDur * 0.72, 0.012)
-        }
-
-        // Delay speech 75ms so the PTT relay click + pre-chime lands cleanly before the first word
         clearTimeout(this.activeTimer)
         this.activeTimer = setTimeout(() => {
+          if (token !== this._playToken) return
           try { synth.speak(utter) } catch { finish() }
-        }, 75)
-
-        // Safety watchdog in case browser speech engine stalls on a locked tab
-        this._watchdogTimer = setTimeout(finish, (estDur + 1.8) * 1000)
-        spokeNative = true
+        }, 70)
+        this._watchdogTimer = setTimeout(finish, (estDur + 2.0) * 1000)
+        return
       } catch {
-        spokeNative = false
+        // fall through to clean completion
       }
     }
 
-    // 3. Offline/headless fallback: musical 3-band formant telemetry cadence + roger squelch
-    if (!spokeNative) {
-      if (this.ctx && this.output && this.ctx.state === 'running') {
-        const t = this.ctx.currentTime + 0.06
-        const dur = Math.min(1.4, Math.max(0.45, item.text.length * 0.028))
-        this._playFormantTelemetryBed(t, item, dur, 0.046)
-        this._playPostSquelch(t + dur + 0.04, item)
+    // Headless Node / muted completion
+    this.speaking = false
+  }
+
+  async _playStudioClip(item, token) {
+    const buffer = await this._getClipBuffer(item.eventId)
+    if (token !== this._playToken || !this.enabled || !this.ctx || this.ctx.state !== 'running') {
+      if (token === this._playToken) this.speaking = false
+      return
+    }
+    if (!buffer) {
+      this.speaking = false
+      setTimeout(() => this._drainNext(), 160)
+      return
+    }
+
+    const c = this.ctx
+    const now = c.currentTime
+    const leadDelay = item.persona.quindar ? 0.075 : 0.045
+    const startAt = now + leadDelay
+
+    // Extend vocal mid-pocket EQ cleanly to the exact decoded clip duration!
+    if (this.onDuck) {
+      try { this.onDuck(buffer.duration + leadDelay + 0.22, item) } catch { /* ignore */ }
+    }
+
+    // Delicate, silky telemetry pre-chime (zero harsh white-noise static bursts!)
+    this._playPreChime(now + 0.005, item)
+
+    const src = c.createBufferSource()
+    src.buffer = buffer
+    const gain = c.createGain()
+    const targetGain = clamp(this.volume * item.persona.volume, 0, 1.2)
+    gain.gain.setValueAtTime(0.0001, startAt)
+    gain.gain.linearRampToValueAtTime(targetGain, startAt + 0.018)
+
+    const dest = this.vocalInput || this.output
+    const p = this.effectivePan(item.pan * 0.25)
+    if (p && c.createStereoPanner) {
+      const panner = c.createStereoPanner()
+      panner.pan.value = p
+      src.connect(gain)
+      gain.connect(panner)
+      panner.connect(dest)
+    } else {
+      src.connect(gain)
+      gain.connect(dest)
+    }
+
+    this.activeSource = src
+    let settled = false
+    const finish = () => {
+      if (settled || token !== this._playToken) return
+      settled = true
+      clearTimeout(this._watchdogTimer)
+      this._watchdogTimer = null
+      if (this.activeSource === src) this.activeSource = null
+      if (item.persona.quindar && this.ctx && this.output && this.ctx.state === 'running') {
+        this._playOutQuindar(this.ctx.currentTime + 0.02)
       }
       this.speaking = false
+      setTimeout(() => this._drainNext(), 240)
     }
-  }
-
-  _playPrePTT(t, item) {
-    const c = this.ctx
-    const p = this.effectivePan(item.pan)
-    const dest = (p && c.createStereoPanner) ? (() => {
-      const node = c.createStereoPanner()
-      node.pan.value = p
-      node.connect(this.output)
-      return node
-    })() : this.output
-
-    // Micro ceramic PTT switch click + brief VHF squelch hiss (28ms)
-    if (this.noise) {
-      const src = c.createBufferSource()
-      src.buffer = this.noise
-      const bp = c.createBiquadFilter()
-      bp.type = 'bandpass'
-      bp.frequency.value = item.persona.quindar ? 2100 : 2850
-      bp.Q.value = 1.6
-      const g = c.createGain()
-      g.gain.setValueAtTime(0.0001, t)
-      g.gain.linearRampToValueAtTime(0.055 * this.volume, t + 0.003)
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.032)
-      src.connect(bp)
-      bp.connect(g)
-      g.connect(dest)
-      src.start(t, Math.random() * 1.5)
-      src.stop(t + 0.04)
-    }
-
-    // Persona harmonic telemetry pre-chime (NASA 2525 Hz Quindar pip for Station ATC, twin-tone for ARIA/NAV/ECHO)
-    const notes = item.persona.chime
-    notes.forEach((hz, i) => {
-      const start = t + 0.012 + i * 0.048
-      const dur = item.persona.quindar ? 0.065 : 0.095
-      const osc = c.createOscillator()
-      osc.type = item.persona.quindar ? 'sine' : 'triangle'
-      osc.frequency.value = hz
-      const g = c.createGain()
-      const peak = (item.persona.quindar ? 0.028 : 0.036) * this.volume
-      g.gain.setValueAtTime(0.0001, start)
-      g.gain.linearRampToValueAtTime(peak, start + 0.005)
-      g.gain.exponentialRampToValueAtTime(0.0001, start + dur)
-      osc.connect(g)
-      g.connect(dest)
-      osc.start(start)
-      osc.stop(start + dur + 0.01)
-    })
-  }
-
-  _playPostSquelch(t, item) {
-    const c = this.ctx
-    const dest = this.output
-    // NASA 2475 Hz out-Quindar for Station ATC or subtle 18ms radio release click for ARIA-07
-    if (item.persona.quindar) {
-      const osc = c.createOscillator()
-      osc.type = 'sine'
-      osc.frequency.value = 2475
-      const g = c.createGain()
-      g.gain.setValueAtTime(0.0001, t)
-      g.gain.linearRampToValueAtTime(0.022 * this.volume, t + 0.004)
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.055)
-      osc.connect(g)
-      g.connect(dest)
-      osc.start(t)
-      osc.stop(t + 0.065)
-    }
-    if (this.noise) {
-      const src = c.createBufferSource()
-      src.buffer = this.noise
-      const bp = c.createBiquadFilter()
-      bp.type = 'bandpass'
-      bp.frequency.setValueAtTime(1950, t)
-      bp.frequency.exponentialRampToValueAtTime(880, t + 0.026)
-      bp.Q.value = 1.9
-      const g = c.createGain()
-      g.gain.setValueAtTime(0.0001, t)
-      g.gain.linearRampToValueAtTime(0.038 * this.volume, t + 0.003)
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.028)
-      src.connect(bp)
-      bp.connect(g)
-      g.connect(dest)
-      src.start(t, Math.random() * 1.5)
-      src.stop(t + 0.034)
-    }
+    src.onended = finish
+    src.start(startAt)
+    this._watchdogTimer = setTimeout(finish, (buffer.duration + leadDelay + 1.2) * 1000)
   }
 
   /**
-   * 3-band vocal formant resonator bank (F1/F2/F3 + VHF radio bandpass).
-   * Runs ultra-softly beneath native TTS for pressurized helmet-radio cohesion,
-   * and at audible level when browser speech synthesis is unavailable.
+   * Whisper-soft pure harmonic pre-chime (-24 dB) that cues ARIA-07 / ATC / ECHO
+   * gracefully without harsh noise bursts or disrupting the synthwave groove.
    */
-  _playFormantTelemetryBed(t, item, dur, peakAmp) {
+  _playPreChime(t, item) {
     const c = this.ctx
-    const carrier = c.createOscillator()
-    carrier.type = 'sawtooth'
-    carrier.frequency.setValueAtTime(item.persona.carrierHz, t)
-
-    // Radio band-limit (380 Hz .. 3200 Hz)
-    const radioHp = c.createBiquadFilter()
-    radioHp.type = 'highpass'
-    radioHp.frequency.value = 380
-    const radioLp = c.createBiquadFilter()
-    radioLp.type = 'lowpass'
-    radioLp.frequency.value = 3200
-
-    const masterG = c.createGain()
-    masterG.gain.setValueAtTime(0.0001, t)
-    masterG.gain.linearRampToValueAtTime(peakAmp * this.volume, t + 0.04)
-    masterG.gain.setValueAtTime(peakAmp * this.volume * 0.85, t + Math.max(0.08, dur - 0.08))
-    masterG.gain.exponentialRampToValueAtTime(0.0001, t + dur)
-
-    radioHp.connect(radioLp)
-    radioLp.connect(masterG)
-    masterG.connect(this.output)
-
-    // 3 parallel formant resonators modulated across syllabic vowel targets
-    const f1 = c.createBiquadFilter()
-    const f2 = c.createBiquadFilter()
-    const f3 = c.createBiquadFilter()
-    ;[f1, f2, f3].forEach((f, idx) => {
-      f.type = 'bandpass'
-      f.Q.value = idx === 0 ? 5.5 : idx === 1 ? 7.0 : 8.5
-      carrier.connect(f)
-      f.connect(radioHp)
+    if (!c || !this.output) return
+    const notes = item.persona.chime
+    notes.forEach((hz, i) => {
+      const start = t + i * 0.044
+      const dur = item.persona.quindar ? 0.055 : 0.085
+      const osc = c.createOscillator()
+      osc.type = 'sine'
+      osc.frequency.value = hz
+      const g = c.createGain()
+      const peak = (item.persona.quindar ? 0.015 : 0.018) * this.volume
+      g.gain.setValueAtTime(0.0001, start)
+      g.gain.linearRampToValueAtTime(peak, start + 0.008)
+      g.gain.exponentialRampToValueAtTime(0.0001, start + dur)
+      osc.connect(g)
+      g.connect(this.output)
+      osc.start(start)
+      osc.stop(start + dur + 0.015)
     })
+  }
 
-    const syllables = Math.max(3, Math.min(10, Math.round(item.text.split(/\s+/).length * 1.4)))
-    const step = dur / syllables
-    for (let i = 0; i < syllables; i++) {
-      const when = t + i * step
-      const hash = (item.text.charCodeAt(i % item.text.length) + i * 7) % VOWEL_FORMANTS.length
-      const [a, b, d] = VOWEL_FORMANTS[hash]
-      f1.frequency.setTargetAtTime(a, when, 0.025)
-      f2.frequency.setTargetAtTime(b, when, 0.025)
-      f3.frequency.setTargetAtTime(d, when, 0.025)
-      carrier.frequency.setTargetAtTime(item.persona.carrierHz * (0.94 + (hash * 0.032)), when, 0.03)
-    }
-
-    carrier.start(t)
-    carrier.stop(t + dur + 0.03)
+  _playOutQuindar(t) {
+    const c = this.ctx
+    if (!c || !this.output) return
+    const osc = c.createOscillator()
+    osc.type = 'sine'
+    osc.frequency.value = 2475
+    const g = c.createGain()
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.linearRampToValueAtTime(0.012 * this.volume, t + 0.006)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05)
+    osc.connect(g)
+    g.connect(this.output)
+    osc.start(t)
+    osc.stop(t + 0.06)
   }
 
   _abortActiveSpeech() {
+    this._playToken++
     clearTimeout(this.activeTimer)
     clearTimeout(this._watchdogTimer)
     this.activeTimer = null
     this._watchdogTimer = null
+    if (this.activeSource) {
+      try {
+        this.activeSource.onended = null
+        this.activeSource.stop()
+        this.activeSource.disconnect()
+      } catch { /* ignore */ }
+      this.activeSource = null
+    }
     if (typeof window !== 'undefined' && window.speechSynthesis) {
       try { window.speechSynthesis.cancel() } catch { /* ignore */ }
     }
@@ -669,11 +787,15 @@ export class AvionicsVoiceEngine {
 
   dispose() {
     this.cancelAll()
+    this.clipBuffers.clear()
+    this.clipPending.clear()
     if (typeof window !== 'undefined' && window.speechSynthesis?.removeEventListener) {
       window.speechSynthesis.removeEventListener('voiceschanged', this._onVoicesChanged)
     }
     this.ctx = null
     this.output = null
     this.noise = null
+    this.vocalInput = null
+    this.vocalBus = null
   }
 }

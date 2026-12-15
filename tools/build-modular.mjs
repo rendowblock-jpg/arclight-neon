@@ -19,7 +19,7 @@ const result = await build({
   entryNames: '[name]-[hash]',
   assetNames: 'assets/[name]-[hash]',
   publicPath: './',
-  loader: { '.webp': 'file', '.jpg': 'file', '.woff2': 'file' },
+  loader: { '.webp': 'file', '.jpg': 'file', '.woff2': 'file', '.mp3': 'file' },
   metafile: true,
   legalComments: 'none'
 })

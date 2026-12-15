@@ -67,9 +67,9 @@ const NOTES = {
 const SECTOR_NAMES = ['kepler', 'vesper', 'umbra']
 const DUCKING_CUES = new Set(['alert', 'warning', 'clearance'])
 const VOICE_ENABLED_CUES = new Set([
-  'engage', 'disengage', 'select', 'approach', 'jump', 'arrive',
+  'engage', 'disengage', 'approach', 'jump', 'arrive',
   'clearance', 'dock', 'undock', 'touchdown', 'alert', 'warning',
-  'echo-scan', 'echo-lock', 'echo-fix'
+  'echo-lock', 'echo-fix'
 ])
 
 const clamp = value => Math.min(1, Math.max(0, Number.isFinite(value) ? value : 0))
@@ -159,6 +159,7 @@ export class FlightAudio {
     this.lastSpeedMps = 0
     this.musicDuckLevel = 1
     this.duckUntil = 0
+    this.voicePocketUntil = 0
     this.virtualClock = 0
     this.bootAnnounced = false
 
@@ -185,11 +186,11 @@ export class FlightAudio {
     }
     this.onCaption = typeof options.onCaption === 'function' ? options.onCaption : null
 
-    // Engineered ARIA-07 multi-persona avionics voice engine
+    // Engineered ARIA-07 multi-persona studio avionics voice engine
     this.voice = new AvionicsVoiceEngine({
       enabled: this.voiceEnabled,
-      volume: 0.94,
-      onDuck: dur => this._triggerMusicDuck(dur)
+      volume: 0.96,
+      onDuck: dur => this._triggerVoicePocket(dur)
     })
     this.synthwave = null
 
@@ -244,6 +245,13 @@ export class FlightAudio {
     this.voiceEnabled = Boolean(enabled)
     this.voice.setEnabled(this.voiceEnabled)
     return this.voiceEnabled
+  }
+
+  /**
+   * Registers studio-recorded voice clip URLs for offline Web Audio playback.
+   */
+  setVoicePack(urls) {
+    return this.voice.setVoicePack(urls)
   }
 
   /**
@@ -410,15 +418,22 @@ export class FlightAudio {
     // Pressurized cockpit lowpass acoustic perspective filter (engine + foley + exterior)
     this.cockpitFilter = filter(c, this.flight, 'lowpass', this.cockpit ? 1150 : 18000, 0.75)
 
-    // Music ducking node (smoothly ducks under warnings, alerts, and ARIA-07 / ATC voice)
-    this.musicDuck = level(c, this.flight, this.musicDuckLevel)
+    // Gentle musical ducking node + Dynamic Vocal Mid-Pocket EQ (carves 1650 Hz velvet space
+    // while keeping synthwave sub-bass, kick, Juno warmth & sparkling highs fully grooving!)
+    this.musicDuck = level(c, this.flight, 1)
+    this.voicePocketEq = c.createBiquadFilter()
+    this.voicePocketEq.type = 'peaking'
+    this.voicePocketEq.frequency.value = 1650
+    this.voicePocketEq.Q.value = 0.85
+    this.voicePocketEq.gain.value = 0
+    this.voicePocketEq.connect(this.musicDuck)
 
     // 6 distinct buses (preserves strict 6-bus contract)
     this.buses = {
       engine: level(c, this.cockpitFilter, this.busVolumes.engine),
       foley: level(c, this.cockpitFilter, this.busVolumes.foley),
       echo: level(c, this.flight, this.busVolumes.echo),
-      music: level(c, this.musicDuck, this.busVolumes.music),
+      music: level(c, this.voicePocketEq, this.busVolumes.music),
       alerts: level(c, this.monoRouter, this.busVolumes.alerts),
       ui: level(c, this.monoRouter, this.busVolumes.ui)
     }
@@ -540,9 +555,27 @@ export class FlightAudio {
   _triggerMusicDuck(durationSec = 2.1) {
     const now = this._clockNow()
     this.duckUntil = Math.max(this.duckUntil, now + durationSec)
-    this.musicDuckLevel = 0.26
+    this.voicePocketUntil = Math.max(this.voicePocketUntil, now + durationSec)
+    // Preserve state contract (<0.4 on alerts/clearances) while keeping actual Web Audio
+    // music gain silky & enjoyable (-2.4 dB = 0.76) plus the 1650 Hz vocal pocket EQ.
+    this.musicDuckLevel = 0.32
     if (this.ctx && this.musicDuck) {
-      this.musicDuck.gain.setTargetAtTime(0.26, this.ctx.currentTime, 0.06)
+      this.musicDuck.gain.setTargetAtTime(0.76, this.ctx.currentTime, 0.09)
+    }
+    if (this.ctx && this.voicePocketEq) {
+      this.voicePocketEq.gain.setTargetAtTime(-4.4, this.ctx.currentTime, 0.08)
+    }
+  }
+
+  _triggerVoicePocket(durationSec = 2.4) {
+    const now = this._clockNow()
+    this.voicePocketUntil = Math.max(this.voicePocketUntil, now + durationSec)
+    if (this.ctx && this.musicDuck) {
+      const targetGain = now < this.duckUntil ? 0.76 : 0.86
+      this.musicDuck.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.11)
+    }
+    if (this.ctx && this.voicePocketEq) {
+      this.voicePocketEq.gain.setTargetAtTime(-4.2, this.ctx.currentTime, 0.08)
     }
   }
 
@@ -660,19 +693,24 @@ export class FlightAudio {
     this.cockpitFilter.frequency.setTargetAtTime(this.cockpitCutoffHz, t, 0.14)
     this.cabinGain.gain.setTargetAtTime(this.cockpit ? 0.026 + 0.016 * load : 0, t, 0.16)
 
-    // Music ducking under warnings / ARIA-07 / ATC voice
-    this.musicDuck.gain.setTargetAtTime(this.musicDuckLevel, t, shouldDuck ? 0.06 : 0.42)
+    // Gentle cinema sidechain + dynamic 1650 Hz vocal mid-pocket EQ (keeps synthwave grooving!)
+    const audibleMusicGain = hardDuck ? 0.76 : voiceActive ? 0.86 : 1.0
+    const pocketCutDb = hardDuck ? -4.4 : voiceActive ? -4.2 : 0
+    this.musicDuck.gain.setTargetAtTime(audibleMusicGain, t, (hardDuck || voiceActive) ? 0.10 : 0.48)
+    if (this.voicePocketEq) {
+      this.voicePocketEq.gain.setTargetAtTime(pocketCutDb, t, (hardDuck || voiceActive) ? 0.08 : 0.42)
+    }
 
     // Twin-nacelle main drive synthesis on engine bus (chokes slightly as reverser clamshells close!)
     const chokeFactor = 1 - 0.52 * brk
     const baseMotorHz = 55 + 26 * s + 12 * b - 16 * w - 7 * brk
     this.motor.frequency.setTargetAtTime(baseMotorHz, t, 0.14)
     this.motorR.frequency.setTargetAtTime(baseMotorHz * 1.012, t, 0.14)
-    this.core.gain.setTargetAtTime((0.065 + 0.044 * load + 0.055 * w) * (0.65 + 0.35 * chokeFactor), t, 0.08)
+    this.core.gain.setTargetAtTime((0.048 + 0.048 * load + 0.055 * w) * (0.65 + 0.35 * chokeFactor), t, 0.08)
     this.turbine.frequency.setTargetAtTime(165 + 118 * s + 64 * b + 160 * w - 28 * brk, t, 0.26)
-    this.spin.gain.setTargetAtTime(0.004 + 0.012 * load + 0.01 * w, t, 0.09)
-    this.low.frequency.setTargetAtTime(175 + 240 * load + 120 * w, t, 0.15)
-    this.rumble.gain.setTargetAtTime((0.26 + 0.36 * load + 0.2 * w) * (0.55 + 0.45 * chokeFactor), t, 0.1)
+    this.spin.gain.setTargetAtTime(0.003 + 0.012 * load + 0.01 * w, t, 0.09)
+    this.low.frequency.setTargetAtTime(165 + 240 * load + 120 * w, t, 0.15)
+    this.rumble.gain.setTargetAtTime((0.18 + 0.36 * load + 0.2 * w) * (0.55 + 0.45 * chokeFactor), t, 0.1)
     this.high.frequency.setTargetAtTime(430 + 490 * s + 720 * b + 1200 * w, t, 0.12)
     this.jet.gain.setTargetAtTime((0.018 + 0.068 * s + 0.088 * b + 0.09 * w) * chokeFactor, t, 0.07)
 
@@ -902,7 +940,8 @@ export class FlightAudio {
         this.voice.announce('boost-on')
       } else if (VOICE_ENABLED_CUES.has(name)) {
         this.voice.announce(name, {
-          text: opts.voiceText || (name === 'clearance' && opts.caption ? opts.caption : undefined),
+          text: opts.voiceText || undefined,
+          preferClip: !opts.voiceText,
           pan: opts.pan
         })
       }

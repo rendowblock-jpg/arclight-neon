@@ -198,3 +198,27 @@ test('Electro-Wave synthwave score, ARIA-07 multi-persona voice engine & 6-DOF R
   assert.equal(audio.setVoiceEnabled(false), false)
   audio.dispose()
 })
+
+test('Studio voice pack assets, warm vocal pocket EQ & analog tape synthwave mastering', async () => {
+  const voiceAssetsSrc = fs.readFileSync(path.join(ROOT, 'src/audio/voice-assets.js'), 'utf8')
+  const mp3Imports = [...voiceAssetsSrc.matchAll(/import\s+\w+\s+from\s+"([^"]+\.mp3)"/g)]
+  assert.ok(mp3Imports.length >= 24, `Expected >= 24 studio MP3 voice clips wired in voice-assets.js (got ${mp3Imports.length})`)
+  for (const [, relPath] of mp3Imports) {
+    const abs = path.resolve(ROOT, 'src/audio', relPath)
+    assert.ok(fs.existsSync(abs), `Missing studio voice MP3 on disk: ${abs}`)
+    assert.ok(fs.statSync(abs).size > 4000, `Studio voice MP3 looks empty/corrupt: ${abs}`)
+  }
+  const audioSrc = fs.readFileSync(path.join(ROOT, 'src/audio.js'), 'utf8')
+  assert.match(audioSrc, /voicePocketEq/, 'audio.js must use dynamic vocal mid-pocket EQ instead of crushing music volume')
+  assert.match(audioSrc, /_triggerVoicePocket/, 'audio.js must separate gentle voice pocket from hard alert ducking')
+  const synthSrc = fs.readFileSync(path.join(ROOT, 'src/audio/synthwave.js'), 'utf8')
+  assert.match(synthSrc, /makeTapeCurve/, 'synthwave.js must apply warm analog tape saturation')
+  const voiceSrc = fs.readFileSync(path.join(ROOT, 'src/audio/voice.js'), 'utf8')
+  assert.match(voiceSrc, /_playStudioClip/, 'voice.js must play studio-recorded Web Audio AudioBuffers')
+  const { AvionicsVoiceEngine } = await import('../src/audio/voice.js')
+  const v = new AvionicsVoiceEngine()
+  assert.equal(v.setVoicePack({ online: 'data:audio/mpeg;base64,AA==' }), 1)
+  assert.equal(v.hasStudioClip('online'), true)
+  assert.equal(v.hasStudioClip('nonexistent'), false)
+  v.dispose()
+})
