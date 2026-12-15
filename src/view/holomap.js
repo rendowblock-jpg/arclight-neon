@@ -475,6 +475,69 @@ const SCOPED_CSS = `
  * @param {HTMLElement} containerEl
  * @param {object} [options]
  */
+/**
+ * Pure deterministic 2D screen-space label de-overlapping solver.
+ * Places rectangular callout cards around their anchors without intersecting
+ * previously placed labels, clamping strictly within the canvas safe margin.
+ */
+export function resolveLabelLayout(items, width, height, margin = 8) {
+  const placed = []
+  const pad = 4
+  const overlaps = (a, b) =>
+    a.x < b.x + b.w + pad &&
+    a.x + a.w + pad > b.x &&
+    a.y < b.y + b.h + pad &&
+    a.y + a.h + pad > b.y
+
+  const sorted = items.map((item, idx) => ({ ...item, _idx: idx }))
+    .sort((a, b) => (b.priority || 0) - (a.priority || 0))
+
+  const results = new Array(items.length)
+  for (const it of sorted) {
+    const bw = it.w
+    const bh = it.h
+    const ax = it.anchorX
+    const ay = it.anchorY
+    const candidates = [
+      [ax + 13, ay - bh * 0.5],
+      [ax - 13 - bw, ay - bh * 0.5],
+      [ax + 13, ay - bh - 8],
+      [ax + 13, ay + 10],
+      [ax - 13 - bw, ay - bh - 8],
+      [ax - 13 - bw, ay + 10],
+      [ax - bw * 0.5, ay - bh - 16],
+      [ax - bw * 0.5, ay + 16],
+      [ax + 24, ay - bh - 26],
+      [ax + 24, ay + 26],
+      [ax - 24 - bw, ay - bh - 26],
+      [ax - 24 - bw, ay + 26],
+      [ax - bw * 0.5, ay - bh - 44],
+      [ax - bw * 0.5, ay + 44]
+    ]
+    let chosen = null
+    let bestScore = Infinity
+    for (let i = 0; i < candidates.length; i++) {
+      const cx = clamp(candidates[i][0], margin, Math.max(margin, width - bw - margin))
+      const cy = clamp(candidates[i][1], margin, Math.max(margin, height - bh - margin))
+      const box = { x: cx, y: cy, w: bw, h: bh }
+      let hitCount = 0
+      for (let j = 0; j < placed.length; j++) {
+        if (overlaps(box, placed[j])) hitCount++
+      }
+      const distPenalty = Math.hypot((cx + bw * 0.5) - ax, (cy + bh * 0.5) - ay) * 0.015
+      const score = hitCount * 1000 + i * 2 + distPenalty
+      if (score < bestScore) {
+        bestScore = score
+        chosen = { ...box, nudged: i > 1 }
+        if (hitCount === 0 && i <= 1) break
+      }
+    }
+    placed.push(chosen)
+    results[it._idx] = { ...it, x: chosen.x, y: chosen.y, nudged: chosen.nudged }
+  }
+  return results
+}
+
 export function createHolomap(containerEl, options = {}) {
   if (!containerEl || typeof containerEl.appendChild !== 'function') {
     throw new TypeError('createHolomap requires a valid DOM container element')
@@ -521,6 +584,7 @@ export function createHolomap(containerEl, options = {}) {
   let selectedTargetId = options.initialTargetId || catalog.sectors.get(initialSectorId)?.targets[0]?.id || null
   let hoveredHit = null
   let hitList = []
+  let placedBoxes = []
 
   // Camera state (current + target for smooth damping)
   const defaultCameraFor = (tab, mode) => {
@@ -925,7 +989,51 @@ export function createHolomap(containerEl, options = {}) {
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.fillText(text, x, y + 0.5)
+    placedBoxes.push({ x: rx, y: ry, w: pw, h: ph })
     ctx.restore()
+  }
+
+  function placeLabelBox(ax, ay, bw, bh) {
+    const pad = 4
+    const hits = (b) => {
+      let c = 0
+      for (let i = 0; i < placedBoxes.length; i++) {
+        const o = placedBoxes[i]
+        if (b.x < o.x + o.w + pad && b.x + b.w + pad > o.x && b.y < o.y + o.h + pad && b.y + b.h + pad > o.y) c++
+      }
+      return c
+    }
+    const candidates = [
+      [ax + 13, ay - bh * 0.5],
+      [ax - 13 - bw, ay - bh * 0.5],
+      [ax + 13, ay - bh - 9],
+      [ax + 13, ay + 11],
+      [ax - 13 - bw, ay - bh - 9],
+      [ax - 13 - bw, ay + 11],
+      [ax - bw * 0.5, ay - bh - 16],
+      [ax - bw * 0.5, ay + 16],
+      [ax + 24, ay - bh - 26],
+      [ax + 24, ay + 26],
+      [ax - 24 - bw, ay - bh - 26],
+      [ax - 24 - bw, ay + 26],
+      [ax - bw * 0.5, ay - bh - 44],
+      [ax - bw * 0.5, ay + 44]
+    ]
+    let best = null
+    let bestScore = Infinity
+    for (let i = 0; i < candidates.length; i++) {
+      const cx = clamp(candidates[i][0], 8, Math.max(8, width - bw - 8))
+      const cy = clamp(candidates[i][1], 8, Math.max(8, height - bh - 8))
+      const box = { x: cx, y: cy, w: bw, h: bh, nudged: i > 1 }
+      const score = hits(box) * 1000 + i * 2 + Math.hypot((cx + bw * 0.5) - ax, (cy + bh * 0.5) - ay) * 0.015
+      if (score < bestScore) {
+        bestScore = score
+        best = box
+        if (score < 10) break
+      }
+    }
+    placedBoxes.push(best)
+    return best
   }
 
   function drawLabel(x, y, title, sub = '', color = '#f2f8ff', selected = false) {
@@ -936,15 +1044,23 @@ export function createHolomap(containerEl, options = {}) {
     const w2 = sub ? ctx.measureText(sub).width : 0
     const bw = Math.max(w1, w2) + 12
     const bh = sub ? 27 : 17
-    const lx = x + 12
-    const ly = y - bh * 0.5
+    const placed = placeLabelBox(x, y, bw, bh)
+    const drawX = placed.x
+    const drawY = placed.y
 
-    // Keep label inside canvas bounds softly
-    const drawX = lx + bw > width - 8 ? x - 12 - bw : lx
-    const drawY = clamp(ly, 8, height - bh - 8)
+    if (placed.nudged) {
+      const targetX = clamp(x, drawX, drawX + bw)
+      const targetY = clamp(y, drawY, drawY + bh)
+      ctx.strokeStyle = selected ? 'rgba(255, 179, 87, 0.72)' : 'rgba(135, 200, 240, 0.42)'
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.moveTo(x, y)
+      ctx.lineTo(targetX, targetY)
+      ctx.stroke()
+    }
 
-    ctx.fillStyle = selected ? 'rgba(18, 30, 46, 0.92)' : 'rgba(4, 12, 24, 0.82)'
-    ctx.strokeStyle = selected ? '#ffb357' : 'rgba(115, 231, 255, 0.25)'
+    ctx.fillStyle = selected ? 'rgba(18, 30, 46, 0.94)' : 'rgba(4, 12, 24, 0.86)'
+    ctx.strokeStyle = selected ? '#ffb357' : 'rgba(115, 231, 255, 0.28)'
     ctx.lineWidth = selected ? 1.25 : 1
     ctx.beginPath()
     ctx.roundRect ? ctx.roundRect(drawX, drawY, bw, bh, 4) : ctx.rect(drawX, drawY, bw, bh)
@@ -1585,6 +1701,7 @@ export function createHolomap(containerEl, options = {}) {
   function render() {
     if (disposed || !ctx) return
     hitList = []
+    placedBoxes = []
 
     ctx.save()
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)

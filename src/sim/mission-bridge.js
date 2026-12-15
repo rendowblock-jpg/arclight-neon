@@ -14,6 +14,9 @@ import { NACRE_ANCHORS, NACRE_SECTOR_INDEX, nacreLocalToSector } from '../world/
 import { getPlanetProximity, PLANET_BODIES } from '../view/planets.js'
 
 const _wp = new Vector3()
+const _echoMPos = new Vector3()
+const _echoRPos = new Vector3()
+const _echoMid = new Vector3()
 
 // Stage above the actual pad surface, inside the 1,200 m landing-assist envelope.
 function padEntryPosition(anchor, timeSec, out) {
@@ -362,12 +365,17 @@ export class MissionBridge {
     if (pose.sector === 0 && relay && (relay.state === 'recorded' || relay.state === 'filed')) {
       const meridian = getStationForSector(0)
       if (meridian) {
-        const mPos = resolveEntityWorldPos(meridian, timeSec, new Vector3())
-        const rPos = new Vector3(...relay.worldPos)
-        const mid = rPos.clone().lerp(mPos, 0.5).add(new Vector3(0, 620, 0))
+        const mPos = resolveEntityWorldPos(meridian, timeSec, _echoMPos)
+        _echoRPos.set(relay.worldPos[0], relay.worldPos[1], relay.worldPos[2])
+        _echoMid.lerpVectors(_echoRPos, mPos, 0.5)
+        _echoMid.y += 620
         ribbons.push({
           style: relay.state === 'filed' ? 'verified' : 'inferred',
-          points: [rPos.toArray(), mid.toArray(), mPos.toArray()]
+          points: [
+            [_echoRPos.x, _echoRPos.y, _echoRPos.z],
+            [_echoMid.x, _echoMid.y, _echoMid.z],
+            [mPos.x, mPos.y, mPos.z]
+          ]
         })
       }
     }

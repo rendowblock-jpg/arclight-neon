@@ -201,16 +201,16 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
       relay.update(time, dt, repaired)
     }
 
-    // Update living scheduled orbital traffic
-    if (mission?.traffic) {
-      trafficPool.update(time, dt, mission.traffic, camera)
-    }
-
     // Update camera rig (responds to rock proximity, low-orbit atmosphere skim & Nacre surface wash)
     _rigEnv.atmoIntensity = planetProx?.atmoIntensity || 0
     _rigEnv.dustIntensity = mission?.nacre?.dustIntensity || 0
     const { fp, bob } = rig.update(pose, time, dt, innerWidth, innerHeight, _rigEnv)
     camera.updateMatrixWorld()
+
+    // Update living scheduled orbital traffic aligned to current camera
+    if (mission?.traffic) {
+      trafficPool.update(time, dt, mission.traffic, camera)
+    }
     _fieldExtras.camera = camera
     field(pose, time, _fieldExtras)
     const motion = rig.reducedMotion ? 0 : 1

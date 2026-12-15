@@ -12,13 +12,17 @@ import { MAX_SAVE_BYTES, VoyageStore } from './platform/storage.js'
 import { createCaptionFeed } from './platform/captions.js'
 import { createSettingsStore } from './platform/accessibility.js'
 import { createHolomap } from './view/holomap.js'
+import { getStationForSector } from './world/expedition.js'
 import { renderJournalHTML } from './view/journal.js'
 
 const settings = createSettingsStore()
 const audio = new FlightAudio()
 audio.setVoicePack(VOICE_PACK_URLS)
 const captions = createCaptionFeed($('#captions'))
-const flight = new Flight(name => audio.cue(name), {
+const flight = new Flight(name => {
+  if (name === 'arrive') audio.setSector(flight.sector)
+  audio.cue(name)
+}, {
   graph: WORLD_GRAPH,
   onEvent: ev => {
     if (ev?.kind === 'arrive-waypoint') {
@@ -313,10 +317,8 @@ function showMap() {
       `<button data-action="route0" class="${chosen === 0 ? 'selected' : ''}"><span>${a.gate} Gate</span><span>${distanceText(gates[0].pos.distanceTo(flight.pos))}</span></button>` +
       `<button data-action="route1" class="${chosen === 1 ? 'selected' : ''}"><span>${b.gate} Gate</span><span>${distanceText(gates[1].pos.distanceTo(flight.pos))}</span></button>` +
     '</div>' +
-    primary('go', 'Engage autopilot') +
-    menuButton('plot', 'Set as target') +
-    menuButton('tour', 'Cinematic tour', 'J') +
-    '<p class="help">Drag the 3D chart to orbit, wheel to zoom, click any gate, station, Echo site, or Nacre pad to track. Switch between 3D and Flat view at top-right.</p>'
+    menuButton('tour', 'Launch cinematic orbital tour', 'J') +
+    '<p class="help">Drag to orbit, scroll to zoom, click any gate, station, Echo lead, or Nacre pad — double-click or use the chart bar above to engage autopilot.</p>'
 
   const stage = $('#holoStage')
   if (stage) {
@@ -404,24 +406,31 @@ function showControls() {
 
 function showPause() {
   disposeHolomap()
+  const tierShort = { compat: 'Compat', balanced: 'Balanced', ultra: 'Ultra' }[settings.state.graphicsTier] || 'Compat'
+  const scoreShort = settings.state.musicMode === 'synthwave' ? 'Electro-Wave' : settings.state.musicMode === 'ambient' ? 'Ambient' : 'Off'
   sheet.innerHTML =
     primary('return', 'Resume flight') +
-    menuButton('journal', 'Expedition journal', 'Tab') +
-    menuButton('controls', 'Flight controls', 'H') +
-    menuButton('map', '3D Star chart', 'M') +
-    menuButton('assist', 'Flight assist', flight.assist ? 'Coupled' : 'Drift') +
-    menuButton('quality', 'Graphics tier', tierLabels[settings.state.graphicsTier]) +
-    menuButton('motion', 'Reduced motion', settings.state.reducedMotion ? 'On' : 'Off') +
-    menuButton('largeType', 'Large type', settings.state.largeType ? 'On' : 'Off') +
-    menuButton('highContrast', 'High contrast', settings.state.highContrast ? 'On' : 'Off') +
-    menuButton('captionsToggle', 'Captions', settings.state.captions ? 'On' : 'Off') +
-    menuButton('musicMode', 'Score', settings.state.musicMode === 'synthwave' ? 'Electro-Wave' : settings.state.musicMode === 'ambient' ? 'Ambient' : 'Off') +
-    menuButton('voiceToggle', 'Flight voice', settings.state.voiceComms ? 'ARIA-07' : 'Off') +
-    menuButton('monoToggle', 'Mono audio', settings.state.monoAudio ? 'On' : 'Off') +
-    menuButton('audio', 'Sound', sound ? 'On' : 'Muted') +
-    menuButton('reset', 'Reset position', 'R') +
+    '<div class="pause-grid">' +
+      '<div class="pause-sec">Navigation &amp; Flight</div>' +
+      menuButton('map', '3D Star chart', 'M') +
+      menuButton('journal', 'Expedition journal', 'Tab') +
+      menuButton('controls', 'Flight controls', 'H') +
+      menuButton('assist', 'Flight assist', flight.assist ? 'Coupled' : 'Drift') +
+      '<div class="pause-sec">Audio &amp; Avionics Voice</div>' +
+      menuButton('musicMode', 'Score', scoreShort) +
+      menuButton('voiceToggle', 'Flight voice', settings.state.voiceComms ? 'ARIA-07' : 'Off') +
+      menuButton('audio', 'Master sound', sound ? 'On' : 'Muted') +
+      menuButton('monoToggle', 'Mono mix', settings.state.monoAudio ? 'On' : 'Off') +
+      '<div class="pause-sec">Display &amp; Accessibility</div>' +
+      menuButton('quality', 'Graphics', tierShort) +
+      menuButton('captionsToggle', 'Captions', settings.state.captions ? 'On' : 'Off') +
+      menuButton('motion', 'Reduced motion', settings.state.reducedMotion ? 'On' : 'Off') +
+      menuButton('highContrast', 'High contrast', settings.state.highContrast ? 'On' : 'Off') +
+      menuButton('largeType', 'Large type', settings.state.largeType ? 'On' : 'Off') +
+      menuButton('reset', 'Reset ship', 'R') +
+    '</div>' +
     '<div class="credits">ARCLIGHT 07 &nbsp; / &nbsp; ' + flight.jumps + ' transit' + (flight.jumps === 1 ? '' : 's') +
-    '<br>Planet maps adapted from <a target="_blank" rel="noopener" href="https://www.solarsystemscope.com/textures/">Solar System Scope</a> · <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></div>'
+    ' · Planet maps adapted from <a target="_blank" rel="noopener" href="https://www.solarsystemscope.com/textures/">Solar System Scope</a> (<a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)</div>'
 }
 
 function menu(name) {
@@ -516,15 +525,42 @@ function action(name) {
     if (telemetryEl) telemetryEl.hidden = !showTelemetry
     return
   }
+  if (name === 'track-station') {
+    if (section || tour || flight.jump) return
+    const st = getStationForSector(flight.sector)
+    if (st) {
+      const wp = mission.trackEntityById(st.id, clock.simTime)
+      audio.cue('select')
+      missionSnapshot = mission.tick(0, flight, {}, DEFAULT_ROCK_CATALOG, clock.simTime, Boolean(tour))
+      if (wp) hud.notice('Station locked  ·  ' + wp.name)
+    }
+    return
+  }
+  if (name.startsWith('jump-sector:')) {
+    const destIdx = Number(name.slice(12))
+    const routeIdx = flight.gates.findIndex((g, idx) => flight.dest(idx) === destIdx)
+    if (routeIdx >= 0) {
+      chosen = routeIdx
+      mission.clearTrackedTarget?.()
+      if (flight.auto) flight.autopilot(false)
+      flight.select(routeIdx)
+      menu(null)
+      flight.autopilot(true)
+      hud.notice('Autopilot  ·  ' + worlds[destIdx].gate + ' Gate')
+    }
+    return
+  }
   if (name === 'echo') {
     if (section || tour || flight.jump) return
     const on = mission.toggleEcho()
+    missionSnapshot = mission.tick(0, flight, {}, DEFAULT_ROCK_CATALOG, clock.simTime, Boolean(tour))
     hud.notice(on ? 'Echo cyberspace  ·  Active' : 'Echo cyberspace  ·  Standby')
     return
   }
   if (name === 'context') {
     if (section || tour || flight.jump) return
     const res = mission.executeContextAction(flight, clock.simTime)
+    missionSnapshot = mission.tick(0, flight, {}, DEFAULT_ROCK_CATALOG, clock.simTime, Boolean(tour))
     if (res && !res.result?.ok && res.result?.reason) hud.notice(res.result.reason)
     return
   }
@@ -610,8 +646,6 @@ function action(name) {
   if (name === 'monoToggle') {
     settings.set('monoAudio', !settings.state.monoAudio)
     audio.setMono(settings.state.monoAudio)
-  audio.setMusicMode(settings.state.musicMode)
-  audio.setVoiceEnabled(settings.state.voiceComms)
     audio.cue('click')
     if (section === 'pause') showPause()
     return
@@ -668,6 +702,9 @@ function action(name) {
   if (name === 'route0' || name === 'route1') {
     chosen = Number(name.slice(-1))
     sheet.querySelectorAll('.quick-routes button').forEach((btn, idx) => btn.classList.toggle('selected', idx === chosen))
+    if (activeHolomap && flight.gates[chosen]) {
+      activeHolomap.selectTarget(flight.gates[chosen].id, { notify: false })
+    }
     audio.cue('select')
     return
   }
@@ -791,6 +828,9 @@ function frame(now) {
       speedMps: pose.speed || 0,
       depleted: Boolean(pose.depleted),
       atmoIntensity: missionSnapshot?.planet?.atmoIntensity || 0,
+      echoActive: Boolean(missionSnapshot?.echo?.active),
+      docked: missionSnapshot?.docking?.state === 'docked',
+      landed: Boolean(missionSnapshot?.nacre?.landed),
       rcs: pose.rcs
     })
   } catch (err) {
@@ -806,6 +846,8 @@ function frame(now) {
 async function launch() {
   settings.applyDOM()
   audio.setMono(settings.state.monoAudio)
+  audio.setMusicMode(settings.state.musicMode)
+  audio.setVoiceEnabled(settings.state.voiceComms)
   audio.setCaptionHandler((entry, meta) => {
     if (!settings.state.captions || !entry) return
     const text = typeof entry === 'string' ? entry : entry.text

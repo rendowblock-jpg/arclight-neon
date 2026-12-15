@@ -17,6 +17,10 @@ const v = new Vector3()
 const rot = new Quaternion()
 const forward = new Vector3()
 const velDir = new Vector3()
+const _stPos = new Vector3()
+const _echoPos = new Vector3()
+const _stationScrPos = new Vector3()
+const _projOut = { x: 0, y: 0 }
 const amber = '#ffb357'
 const cyan = '#59dcff'
 const emerald = '#58e09e'
@@ -145,17 +149,18 @@ function drawRadar({ ctx: c, w, h }, pose, graph, mission, now) {
     c.restore()
   }
 
-  // Plot sector station
+  // Plot sector station (zero allocation)
   const st = getStationForSector(pose.sector)
   if (st) {
-    const stPos = resolveEntityWorldPos(st, now, new Vector3())
-    plotBlip(stPos, emerald, 'station')
+    resolveEntityWorldPos(st, now, _stPos)
+    plotBlip(_stPos, emerald, 'station')
   }
 
-  // Plot active Echo signal when survey is on
+  // Plot active Echo signal when survey is on (zero allocation)
   if (mission?.echo?.active && mission.echo.uncertaintyEllipsoid?.center) {
     const cp = mission.echo.uncertaintyEllipsoid.center
-    plotBlip(new Vector3(cp[0], cp[1], cp[2]), cyan, 'dot')
+    _echoPos.set(cp[0], cp[1], cp[2])
+    plotBlip(_echoPos, cyan, 'dot')
   }
 
   // Plot sector gates
@@ -181,7 +186,9 @@ function projectToScreen(worldPos, camera, W, H) {
   const x = W * 0.5 * (1 + v.x)
   const y = H * 0.5 * (1 - v.y)
   if (x < 24 || x > W - 24 || y < 60 || y > H - 60) return null
-  return { x, y }
+  _projOut.x = x
+  _projOut.y = y
+  return _projOut
 }
 
 function drawTracker(pose, camera) {
@@ -224,11 +231,14 @@ function drawTracker(pose, camera) {
   dom.tag.hidden = center || (W < 475 && x < W * 0.32)
   dom.line.setAttribute('d', dom.tag.hidden ? '' : 'M ' + (dx * 15) + ' 0 h ' + (dx * (length - 49)) + ' l ' + (dx * 34) + ' ' + dy)
   text(dom.targetName, nav.targetName)
-  text(dom.range, distanceText(distance))
+  const etaStr = nav.etaSec !== null && nav.etaSec < 600
+    ? ` · ETA ${Math.max(1, Math.round(nav.etaSec))}s`
+    : ''
+  text(dom.range, distanceText(distance) + etaStr)
 }
 
 export function createHUD(flight, scene, graph = WORLD_GRAPH) {
-  let tape, radar, until = 0, last = 0
+  let tape, radar, until = 0, last = 0, lastApproachHtml = ''
   const resize = () => {
     tape = prepare(dom.tape)
     radar = prepare(dom.radar)
@@ -247,11 +257,13 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
     dom.transit.style.opacity = scene.reducedMotion ? 0 : (warp ? Math.pow(warp, 7) : 0)
     dom.hud.style.opacity = jump ? 0 : 1
     dom.hud.inert = Boolean(jump) || document.body.classList.contains('touring') || scene.photoMode
+    document.body.classList.toggle('cockpit-view', scene.view === 2)
     text(dom.warpTitle, jump && warp < 0.85 ? (jump > 1.32 ? nav.sectorName : 'In transit') : '')
     if (jump) {
       if (dom.prograde) dom.prograde.hidden = true
       if (dom.echoMarker) dom.echoMarker.hidden = true
       if (dom.waypointMarker) dom.waypointMarker.hidden = true
+      if (dom.stationMarker) dom.stationMarker.hidden = true
       if (dom.echoBar) dom.echoBar.hidden = true
       if (dom.contextAction) dom.contextAction.hidden = true
       return
@@ -314,7 +326,7 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
     }
     if (dom.echoMarker) {
       const cp = echo?.active && echo.uncertaintyEllipsoid?.center
-      const scr = cp ? projectToScreen(new Vector3(cp[0], cp[1], cp[2]), scene.camera, W, H) : null
+      const scr = cp ? projectToScreen(_echoPos.set(cp[0], cp[1], cp[2]), scene.camera, W, H) : null
       dom.echoMarker.hidden = !scr
       if (scr) {
         dom.echoMarker.style.transform = `translate3d(${scr.x}px,${scr.y}px,0)`
@@ -338,37 +350,60 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
       }
     }
 
-    // Precision Docking or Nacre Surface Descent Telemetry HUD
+    // Clickable Sector Orbital Station Landmark Beacon (Meridian / Spindle / Cairn)
+    if (dom.stationMarker) {
+      const sectorStation = getStationForSector(pose.sector)
+      const alreadyTracked = mission?.waypoint && sectorStation && mission.waypoint.id === sectorStation.id
+      const dockedOrLanded = Boolean(mission?.nacre?.landed) || mission?.docking?.state === 'docked'
+      let stScr = null
+      let stDist = Infinity
+      if (sectorStation && !alreadyTracked && !dockedOrLanded) {
+        resolveEntityWorldPos(sectorStation, now, _stationScrPos)
+        stDist = pose.pos.distanceTo(_stationScrPos)
+        if (stDist > 340 && stDist < 22000) {
+          stScr = projectToScreen(_stationScrPos, scene.camera, W, H)
+        }
+      }
+      dom.stationMarker.hidden = !stScr
+      if (stScr && sectorStation) {
+        dom.stationMarker.style.transform = `translate3d(${stScr.x}px,${stScr.y}px,0)`
+        text(dom.stName, sectorStation.name)
+        text(dom.stRange, distanceText(stDist))
+      }
+    }
+
+    // Precision Docking or Nacre Surface Descent Telemetry HUD (cached HTML avoids 60-120 Hz DOM churn)
     if (dom.approachHud) {
       const dock = mission?.docking
       const nacre = mission?.nacre
+      let nextHtml = ''
       if (dock && (dock.state === 'cleared' || dock.state === 'approaching' || dock.state === 'docked')) {
-        dom.approachHud.hidden = false
         const envCls = dock.inEnvelope || dock.state === 'docked' ? 'ok' : ''
-        dom.approachHud.innerHTML =
+        nextHtml =
           `<b>DOCKING · ${dock.state.toUpperCase()}</b>` +
           `<div>AXIAL ${Math.round(dock.axialDist)} m · CLOSURE ${dock.closureMps.toFixed(1)} m/s</div>` +
           `<div class="${envCls}">LAT X ${dock.lateralX.toFixed(1)} m · Y ${dock.lateralY.toFixed(1)} m · ROLL ${dock.rollErrDeg.toFixed(0)}°</div>` +
           `<div>${dock.clearanceCaption || 'Align with bay chevrons'}</div>`
       } else if (nacre && nacre.inGravityWell) {
-        dom.approachHud.hidden = false
         const slpCls = nacre.safeSlope ? 'ok' : 'warn'
-        dom.approachHud.innerHTML =
+        nextHtml =
           `<b>NACRE SURFACE · ${(nacre.padId || nacre.biome || 'ORBIT').toUpperCase()}</b>` +
           `<div>AGL ${Math.max(0, Math.round(nacre.aglM))} m · SINK ${nacre.sinkRateMps.toFixed(1)} m/s</div>` +
           `<div class="${slpCls}">SLOPE ${nacre.slopeDeg.toFixed(1)}° · GEAR ${Math.round(nacre.gearDeploy * 100)}%</div>` +
           `<div>${nacre.landed ? 'TOUCHDOWN LOCKED' : nacre.warning || (nacre.landingAssist ? 'LANDING ASSIST ACTIVE' : 'PRESS [Y] GEAR · [ENTER] ASSIST')}</div>`
       } else if (mission?.planet && (mission.planet.altitudeM < 3250 || mission.planet.inRingPlane)) {
         const pl = mission.planet
-        dom.approachHud.hidden = false
         const altTxt = pl.altitudeM >= 1000 ? `${(pl.altitudeM / 1000).toFixed(2)} km` : `${Math.max(0, Math.round(pl.altitudeM))} m`
         const floorWarn = pl.inAtmosphere ? 'warn' : 'ok'
-        dom.approachHud.innerHTML =
+        nextHtml =
           `<b>${pl.inRingPlane ? 'VESPER RING PLANE' : `ORBITAL APPROACH · ${(pl.name || 'WORLD').toUpperCase()}`}</b>` +
           `<div>ALT ${altTxt} · ${pl.inRingPlane ? `ICE DENSITY ${Math.round((pl.ringDensity || 0) * 100)}%` : `FLOOR ${Math.round(pl.orbitalFloorM || 950)} m`}</div>` +
           `<div class="${floorWarn}">${pl.inAtmosphere ? 'THERMAL LIFT ACTIVE' : pl.inRingPlane ? 'FLY-THROUGH RING CORRIDOR' : 'LOW ORBIT SKIM CLEAR'}</div>`
-      } else {
-        dom.approachHud.hidden = true
+      }
+      dom.approachHud.hidden = !nextHtml
+      if (nextHtml && nextHtml !== lastApproachHtml) {
+        dom.approachHud.innerHTML = nextHtml
+        lastApproachHtml = nextHtml
       }
     }
 
@@ -381,23 +416,33 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
 
     text(dom.sector, nav.sectorName)
     text(dom.speed, String(Math.round(speed)))
+    const brakingNow = (pose.airbrake || 0) > 0.12
     const statusText = mission?.nacre?.landed
       ? 'Surface hold'
       : mission?.docking?.state === 'docked'
         ? 'Docked'
         : auto
           ? 'Autopilot'
-          : boost > 0.2
-            ? 'Boost active'
-            : assist === false
-              ? 'Inertial drift'
-              : throttle < 0
-                ? 'Reverse'
-                : 'Manual flight'
+          : brakingNow
+            ? 'Retro brake'
+            : boost > 0.2
+              ? 'Boost active'
+              : assist === false
+                ? 'Inertial drift'
+                : throttle < 0
+                  ? 'Reverse'
+                  : 'Manual flight'
     text(dom.status, statusText)
-    text(dom.throttle, Math.round(throttle * 100) + '%')
+    if (dom.assistBadge) {
+      text(dom.assistBadge, assist === false ? 'DRIFT' : 'CPL')
+      dom.assistBadge.classList.toggle('drift', assist === false)
+    }
+    const thrustBar = labels.thrust
+    const thrustDisplay = brakingNow ? Math.min(1, pose.airbrake || 0) : Math.abs(throttle)
+    text(dom.throttle, brakingNow ? 'BRK' : (Math.round(throttle * 100) + '%'))
     text(dom.charge, Math.round(charge * 100) + '%')
-    labels.thrust.style.transform = 'scaleX(' + Math.abs(throttle) + ')'
+    thrustBar.classList.toggle('braking', brakingNow)
+    thrustBar.style.transform = 'scaleX(' + thrustDisplay + ')'
     labels.power.style.transform = 'scaleX(' + charge + ')'
     labels.pilot.classList.toggle('on', auto)
     labels.pilot.setAttribute('aria-pressed', String(auto))

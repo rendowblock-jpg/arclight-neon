@@ -221,7 +221,7 @@ export class ElectroWaveEngine {
     this.nextStepTime = 0
   }
 
-  update(t, { speed = 0, boost = 0, airbrake = 0, warp = 0, echoSignal = 0, sector = null } = {}) {
+  update(t, { speed = 0, boost = 0, airbrake = 0, warp = 0, echoSignal = 0, echoActive = false, serene = false, sector = null } = {}) {
     if (!this.active || !this.ctx || !this.masterFilter) return
     if (sector) this.setSector(sector)
 
@@ -230,17 +230,23 @@ export class ElectroWaveEngine {
       this.delayPanL.pan.setTargetAtTime(this.effectivePan(-0.66), t, 0.08)
       this.delayPanR.pan.setTargetAtTime(this.effectivePan(0.66), t, 0.08)
     }
+    if (this.shimmerIn) {
+      const shimmerTarget = serene ? 0.46 : echoActive ? 0.48 : 0.34
+      this.shimmerIn.gain.setTargetAtTime(shimmerTarget, t, 0.22)
+    }
 
     const track = SYNTHWAVE_TRACKS[this.sector] || SYNTHWAVE_TRACKS.kepler
-    // Rich retro synthwave groove is alive even at calm cruise (0.32 floor), soaring to 1.0 on boost
-    const targetIntensity = clamp(0.32 + speed * 0.46 + boost * 0.40 + echoSignal * 0.14)
+    // Rich retro synthwave groove is alive even at calm cruise (0.32 floor), soaring to 1.0 on boost,
+    // and gently relaxing to a warm pad-forward groove while docked or landed on Nacre.
+    const floor = serene ? 0.12 : 0.32
+    const targetIntensity = clamp(floor + speed * 0.46 + boost * 0.40 + echoSignal * 0.14)
     this.intensity += (targetIntensity - this.intensity) * 0.10
     const targetDive = clamp(airbrake * (0.42 + 0.52 * speed))
     this.brakeDive += (targetDive - this.brakeDive) * 0.16
     this.sectorDip *= 0.88
 
     // Dynamic master synthwave filter: lush & warm at cruise, euphoric on boost, velvety resonant dive on brake
-    const baseCutoff = 1950 + this.intensity * 4200 + boost * 1650
+    const baseCutoff = (serene ? 1480 : 1950) + this.intensity * 4200 + boost * 1650
     const cutoff = Math.max(
       460,
       baseCutoff * (1 - 0.65 * this.brakeDive) * (1 - 0.42 * warp) * (1 - 0.55 * this.sectorDip)

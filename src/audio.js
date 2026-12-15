@@ -241,6 +241,17 @@ export class FlightAudio {
   /**
    * Enables or disables ARIA-07 / NAVCOM / Station ATC flight-deck voice callouts.
    */
+  /**
+   * Synchronizes the active sector immediately (e.g. mid-transit before arrival voice cues).
+   */
+  setSector(sector) {
+    const norm = normalizeSector(sector)
+    if (!norm) return this.sector
+    this.sector = norm
+    this.synthwave?.setSector(norm)
+    return this.sector
+  }
+
   setVoiceEnabled(enabled) {
     this.voiceEnabled = Boolean(enabled)
     this.voice.setEnabled(this.voiceEnabled)
@@ -766,6 +777,8 @@ export class FlightAudio {
         airbrake: brk,
         warp: w,
         echoSignal: echoSig,
+        echoActive: Boolean(extras?.echoActive),
+        serene: Boolean(extras?.docked || extras?.landed),
         sector: this.sector
       })
     } else if (this.musicMode === 'ambient' && t >= this.nextChord) {

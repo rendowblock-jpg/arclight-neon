@@ -992,9 +992,9 @@ void main() {
   float ndv = clamp(dot(N, V), 0.0, 1.0);
   float powder = safePow(ndl, 0.66) * (0.90 + 0.24 * (1.0 - ndv));
 
-  // Cool sapphire planetshine from Kepler illuminating Tide's night hemisphere.
-  float bounce = smoothstep(-0.25, 0.85, dot(Np, uPlanetBounceDir));
-  vec3 nightFill = vec3(0.008, 0.019, 0.038) * (0.42 + 0.88 * bounce);
+  // Cool sapphire earthshine from Kepler illuminating Tide's night hemisphere (prevents flat black shadow cutout).
+  float bounce = smoothstep(-0.32, 0.85, dot(Np, uPlanetBounceDir));
+  vec3 nightFill = vec3(0.042, 0.082, 0.142) * (0.35 + 0.95 * bounce) + vec3(0.014, 0.020, 0.030);
 
   vec3 lit = albedo * (vec3(1.0, 0.95, 0.88) * powder * 2.15 + nightFill);
   // Crisp grazing sunlit dust rim.
@@ -1229,9 +1229,9 @@ void main() {
   vec3 H = normalize(uSunDir + V);
   float specFrost = safePow(max(0.0, dot(Np, H)), 42.0) * (0.45 + 0.55 * (1.0 - fissure)) * horizonVis;
 
-  // Subtle warm honey-gold planetshine bounce from Vesper on the planet-facing hemisphere.
-  float vesperBounce = smoothstep(-0.22, 0.88, dot(Np, uPlanetBounceDir));
-  vec3 planetFill = vec3(0.042, 0.028, 0.018) * (0.28 + 0.78 * vesperBounce);
+  // Warm honey-gold ring & planetshine bounce from Vesper on Rime's shadowed hemisphere.
+  float vesperBounce = smoothstep(-0.30, 0.88, dot(Np, uPlanetBounceDir));
+  vec3 planetFill = vec3(0.092, 0.068, 0.044) * (0.34 + 0.92 * vesperBounce) + vec3(0.016, 0.024, 0.036);
 
   vec3 lit = albedo * (vec3(1.0, 0.95, 0.88) * safePow(ndl, 0.68) * 1.85 + planetFill)
            + vec3(0.76, 0.92, 1.0) * specFrost * 0.48;

@@ -1663,10 +1663,11 @@ export function createTrafficPool(maxCount = 4) {
           gl_FragColor = vec4(vColor * g, g);
         } else {
           float crossFade = 1.0 - abs(vUv.x * 2.0 - 1.0);
-          float core = crossFade * crossFade;
-          float tail = vUv.y;
-          float a = core * tail * 0.82;
-          if (a < 0.006) discard;
+          float core = smoothstep(0.0, 0.85, crossFade);
+          float glow = core * core * 0.72 + core * 0.28;
+          float tail = vUv.y * vUv.y;
+          float a = glow * tail * 0.76;
+          if (a < 0.005) discard;
           gl_FragColor = vec4(vColor * a, a);
         }
       }
@@ -1720,7 +1721,7 @@ export function createTrafficPool(maxCount = 4) {
     return out.set(0, 0, 0)
   }
 
-  function update(time, dt = 0, actors = null) {
+  function update(time, dt = 0, actors = null, camera = null) {
     if (!Array.isArray(actors) || actors.length === 0) {
       hulls.count = 0
       fxGeo.setDrawRange(0, 0)
@@ -1814,17 +1815,27 @@ export function createTrafficPool(maxCount = 4) {
       const trailG = isTender ? 0.88 : 1.15
       const trailB = isTender ? 0.24 : 1.48
 
-      // Write fading wake ribbon segments.
+      // Write camera-facing, distance-compensated smooth wake ribbon segments (never collapses edge-on or subpixel-dots).
+      const camPos = camera ? camera.position : _zeroVec
+      const distCam = Math.hypot(_scratchPos.x - camPos.x, _scratchPos.y - camPos.y, _scratchPos.z - camPos.z)
+      const distLift = Math.min(3.4, 1.0 + distCam * 0.00048)
+      const toCamX = camPos.x - _scratchPos.x, toCamY = camPos.y - _scratchPos.y, toCamZ = camPos.z - _scratchPos.z
+      let bbX = _scratchFwd.y * toCamZ - _scratchFwd.z * toCamY
+      let bbY = _scratchFwd.z * toCamX - _scratchFwd.x * toCamZ
+      let bbZ = _scratchFwd.x * toCamY - _scratchFwd.y * toCamX
+      const bbLen = Math.hypot(bbX, bbY, bbZ)
+      if (bbLen > 1e-4) { bbX /= bbLen; bbY /= bbLen; bbZ /= bbLen }
+      else { bbX = _scratchRight.x; bbY = _scratchRight.y; bbZ = _scratchRight.z }
       for (let k = 0; k < TRAIL_SAMPLES - 1; k++) {
         const a3 = k * 3, b3 = (k + 1) * 3
         const t0 = 1 - k / (TRAIL_SAMPLES - 1)
         const t1 = 1 - (k + 1) / (TRAIL_SAMPLES - 1)
-        const w0 = (1.65 * t0 + 0.35) * scale
-        const w1 = (1.65 * t1 + 0.35) * scale
+        const w0 = (2.15 * t0 + 0.55) * scale * distLift
+        const w1 = (2.15 * t1 + 0.55) * scale * distLift
         const ax = tr.pts[a3], ay = tr.pts[a3 + 1], az = tr.pts[a3 + 2]
         const bx = tr.pts[b3], by = tr.pts[b3 + 1], bz = tr.pts[b3 + 2]
-        const arx = tr.right[a3] * w0, ary = tr.right[a3 + 1] * w0, arz = tr.right[a3 + 2] * w0
-        const brx = tr.right[b3] * w1, bry = tr.right[b3 + 1] * w1, brz = tr.right[b3 + 2] * w1
+        const arx = bbX * w0, ary = bbY * w0, arz = bbZ * w0
+        const brx = bbX * w1, bry = bbY * w1, brz = bbZ * w1
 
         writeVert(vertCursor, ax - arx, ay - ary, az - arz, trailR, trailG, trailB, 0, t0)
         writeVert(vertCursor + 1, ax + arx, ay + ary, az + arz, trailR, trailG, trailB, 1, t0)

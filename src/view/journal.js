@@ -43,7 +43,7 @@ export function renderJournalHTML({ expeditionData, echoSnapshot, saveStatus, cu
     return `<div class="j-sector ${isHere ? 'here' : ''}">
       <div class="j-sec-head">
         <span><strong>${sec.name}</strong> · Station: ${sec.station.name}</span>
-        ${isHere ? `<span class="j-site-act"><button class="j-track" data-action="track:${sec.station.id}">Target Station</button><button class="j-track" data-action="fly:${sec.station.id}">Fly to Dock</button></span>` : '<em>Jump to explore</em>'}
+        ${isHere ? `<span class="j-site-act"><button class="j-track" data-action="track:${sec.station.id}">Target Station</button><button class="j-track" data-action="fly:${sec.station.id}">Fly to Dock</button></span>` : `<span class="j-site-act"><button class="j-track j-jump" data-action="jump-sector:${idx}">Plot Jump &rarr;</button></span>`}
       </div>
       ${siteRows}
     </div>`

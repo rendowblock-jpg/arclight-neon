@@ -273,3 +273,77 @@ test('FlightAudio.update runs cleanly with active Web Audio graph, voice pocket 
   assert.ok(audio.synthwave?.tapeShaper, 'synthwave tapeShaper must be built')
   audio.dispose()
 })
+
+test('Holomap resolveLabelLayout prevents overlapping boxes in crowded Kepler clusters', async () => {
+  const { resolveLabelLayout } = await import('../src/view/holomap.js')
+  const crowded = [
+    { id: 'arclight', anchorX: 320, anchorY: 220, w: 96, h: 18, priority: 10 },
+    { id: 'meridian', anchorX: 324, anchorY: 224, w: 72, h: 16, priority: 8 },
+    { id: 'gate', anchorX: 318, anchorY: 228, w: 88, h: 16, priority: 6 },
+    { id: 'relay', anchorX: 322, anchorY: 216, w: 84, h: 16, priority: 4 },
+    { id: 'beacon', anchorX: 326, anchorY: 222, w: 78, h: 16, priority: 3 }
+  ]
+  const boxes = resolveLabelLayout(crowded, 640, 440, 8)
+  assert.equal(boxes.length, crowded.length)
+  for (let i = 0; i < boxes.length; i++) {
+    const a = boxes[i]
+    assert.ok(a.x >= 8 && a.y >= 8, 'label box must stay within left/top margin')
+    assert.ok(a.x + a.w <= 632 && a.y + a.h <= 432, 'label box must stay within right/bottom margin')
+    for (let j = i + 1; j < boxes.length; j++) {
+      const b = boxes[j]
+      const overlaps = a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+      assert.equal(overlaps, false, `labels ${i} and ${j} must not overlap`)
+    }
+  }
+})
+
+test('FlightAudio.setSector routes arrival voice cues to the new sector immediately', async () => {
+  const { FlightAudio } = await import('../src/audio.js')
+  const audio = new FlightAudio()
+  const announced = []
+  audio.voice.announce = (id) => { announced.push(id); return true }
+  audio.enabled = true
+
+  assert.equal(audio.setSector('vesper'), 'vesper')
+  audio.cue('arrive')
+  assert.equal(announced.at(-1), 'arrive-vesper')
+
+  audio.lastCue.clear()
+  assert.equal(audio.setSector('umbra'), 'umbra')
+  audio.cue('arrive')
+  assert.equal(announced.at(-1), 'arrive-umbra')
+
+  audio.lastCue.clear()
+  assert.equal(audio.setSector('kepler'), 'kepler')
+  audio.cue('arrive')
+  assert.equal(announced.at(-1), 'arrive-kepler')
+
+  audio.dispose()
+})
+
+test('Hot render loops avoid per-frame Vector3 allocations and backdrop-filter stalls', () => {
+  const hudSrc = fs.readFileSync(path.join(ROOT, 'src/hud.js'), 'utf8')
+  const drawBody = hudSrc.slice(hudSrc.indexOf('draw('))
+  assert.equal(/new Vector3\s*\(/.test(drawBody), false, 'hud.js draw() must not allocate new Vector3 per frame')
+  assert.match(hudSrc, /lastApproachHtml/, 'hud.js must cache approachHud HTML to avoid 60Hz DOM thrashing')
+
+  const bridgeSrc = fs.readFileSync(path.join(ROOT, 'src/sim/mission-bridge.js'), 'utf8')
+  const snapBody = bridgeSrc.slice(bridgeSrc.indexOf('toEchoRenderSnapshot'))
+  assert.equal(/new Vector3\s*\(/.test(snapBody), false, 'toEchoRenderSnapshot must reuse scratch Vector3 instances')
+
+  const cssSrc = fs.readFileSync(path.join(ROOT, 'src/ui.css'), 'utf8')
+  assert.equal(/dialog::backdrop[^{]*\{[^}]*backdrop-filter/s.test(cssSrc), false, 'dialog::backdrop must not use backdrop-filter over WebGL')
+  assert.match(cssSrc, /body\.cockpit-view\s+#actions/, 'ui.css must style recessed #actions console in cockpit view')
+})
+
+test('createTrafficPool updates billboarded wake ribbons cleanly with or without camera', async () => {
+  const { createTrafficPool } = await import('../src/view/stations.js')
+  const pool = createTrafficPool(2)
+  const actors = [
+    { active: true, role: 'courier', pos: [400, 12, -800], vel: [0, 0, -90], scale: 1 },
+    { active: true, role: 'tender', pos: [-200, 40, -1400], vel: [60, 0, -30], scale: 1.2 }
+  ]
+  assert.doesNotThrow(() => pool.update(1.0, 0.016, actors, { position: { x: 0, y: 0, z: 0 } }))
+  assert.doesNotThrow(() => pool.update(1.2, 0.016, actors))
+  pool.dispose()
+})

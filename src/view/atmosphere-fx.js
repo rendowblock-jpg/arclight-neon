@@ -28,7 +28,8 @@ export function createAtmosphereFX(scene) {
     uTime: { value: 0 },
     uAlpha: { value: 0.45 },
     uBox: { value: 180.0 },
-    uScale: { value: 1.0 }
+    uScale: { value: 1.0 },
+    uSpeed: { value: 0.0 }
   }
   const dustMat = new T.ShaderMaterial({
     uniforms: dustUniforms,
@@ -38,7 +39,7 @@ export function createAtmosphereFX(scene) {
     toneMapped: false,
     vertexShader: `
       attribute vec2 aSeed;
-      uniform float uTime, uBox, uScale;
+      uniform float uTime, uBox, uScale, uSpeed;
       varying float vFade;
       void main() {
         vec3 drift = vec3(sin(uTime * 0.17 + aSeed.x * 6.28), cos(uTime * 0.13 + aSeed.y * 6.28), sin(uTime * 0.11 + aSeed.x * 11.0)) * 0.008;
@@ -46,8 +47,8 @@ export function createAtmosphereFX(scene) {
         vec3 worldP = cameraPosition + wrapped * uBox;
         vec4 mv = viewMatrix * vec4(worldP, 1.0);
         float dist = length(mv.xyz);
-        vFade = smoothstep(5.0, 26.0, dist) * (1.0 - smoothstep(58.0, 92.0, dist)) * (0.35 + 0.65 * aSeed.x);
-        gl_PointSize = clamp((1.5 + aSeed.y * 2.4) * uScale * (38.0 / max(8.0, dist)), 1.2, 6.5);
+        vFade = smoothstep(5.0, 26.0, dist) * (1.0 - smoothstep(58.0, 92.0, dist)) * (0.35 + 0.65 * aSeed.x) * (1.0 + uSpeed * 0.45);
+        gl_PointSize = clamp((1.5 + aSeed.y * 2.4 + uSpeed * 1.15) * uScale * (38.0 / max(8.0, dist)), 1.2, 7.6);
         gl_Position = projectionMatrix * mv;
       }
     `,
@@ -234,7 +235,9 @@ export function createAtmosphereFX(scene) {
     if (atmo > 0.01) _dustCol.lerp(atmoDustColors[pose.sector] || atmoDustColors[0], atmo)
     dustUniforms.uColor.value.copy(_dustCol)
     const baseAlpha = pose.warp > 0.05 ? 0.12 : (pose.speed > 5 ? 0.52 : 0.30)
-    dustUniforms.uAlpha.value = Math.min(0.88, baseAlpha + atmo * 0.38 + ringDens * 0.25)
+    const speedNorm = Math.min(1, (pose.speed || 0) / 1450)
+    dustUniforms.uSpeed.value = reducedMotion ? 0 : Math.min(1, speedNorm * 0.7 + (pose.boost || 0) * 0.55)
+    dustUniforms.uAlpha.value = Math.min(0.92, baseAlpha + atmo * 0.38 + ringDens * 0.25 + (pose.boost || 0) * 0.16)
     dustUniforms.uScale.value = Math.min(1.6, (globalThis.innerHeight || 768) / 768) * (1 + atmo * 0.35)
 
     // Vesper Drift crystalline ice shards surge dramatically when entering Vesper's real 3D physical rings!

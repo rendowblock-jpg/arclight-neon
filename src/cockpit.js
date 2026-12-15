@@ -540,18 +540,21 @@ function instruments(center,sides) {
         text(Math.round(amount*100)+'%',365,y+24,26,cold,'right')
       }
     } else {
-      text('DRIVE',22,38,25,blue)
-      text(boost>.05?'BOOST':pose.assist===false?'DRIFT':throttle<0?'REV':'MAIN',362,38,22,gold,'right')
-      line(22,52,362,52,faint)
+      const braking = (pose.airbrake || 0) > 0.12
+      const modeLbl = braking ? 'BRAKE' : boost > 0.05 ? 'BOOST' : pose.assist === false ? 'DRIFT' : throttle < 0 ? 'REV' : 'CPL'
+      text('DRIVE',22,36,24,blue)
+      text(Math.round(pose.speed || 0) + ' M/S',196,36,22,cold,'center')
+      text(modeLbl,362,36,21,braking ? '#ff8a5b' : gold,'right')
+      line(22,50,362,50,faint)
       for(let j=0;j<2;j++) {
-        const amount=j?charge:T.MathUtils.lerp(Math.abs(throttle),1,boost)
-        const y=77+j*59
-        text(j?'CAP':'PWR',22,y+24,23)
+        const amount = j ? charge : (braking ? Math.min(1, pose.airbrake || 0) : T.MathUtils.lerp(Math.abs(throttle),1,boost))
+        const y = 74 + j * 58
+        text(j ? 'CAP' : (braking ? 'BRK' : 'PWR'),22,y+24,22, !j && braking ? '#ff8a5b' : cold)
         for(let i=0;i<20;i++){
-          ctx.fillStyle=i<Math.round(amount*20)?j?blue:gold:'#1b3949'
-          ctx.fillRect(83+i*10,y,7,27)
+          ctx.fillStyle = i < Math.round(amount*20) ? (j ? blue : (braking ? '#ff7c52' : gold)) : '#1b3949'
+          ctx.fillRect(83+i*10,y,7,26)
         }
-        text(Math.round(amount*100)+'%',365,y+24,26,cold,'right')
+        text(Math.round(amount*100)+'%',365,y+24,24,cold,'right')
       }
     }
     // Central attitude indicator follows the ship's actual quaternion.
@@ -578,10 +581,14 @@ function instruments(center,sides) {
       line(576+s*22,96,576+s*12,108,gold,5)
       line(576+s*12,108,576,96,gold,5)
     }
-    text('PIT',432,68,21,blue,'center')
-    text(Math.round(pitch*rad)+'°',432,111,26,cold,'center')
-    text('BNK',720,68,21,blue,'center')
-    text(Math.round(roll*rad)+'°',720,111,26,cold,'center')
+    text('PIT',432,62,20,blue,'center')
+    text(Math.round(pitch*rad)+'°',432,98,25,cold,'center')
+    text('HDG',432,138,18,faint,'center')
+    text(String(Math.round(nav ? nav.headingDeg : 0) % 360).padStart(3,'0')+'°',432,166,22,gold,'center')
+    text('BNK',720,62,20,blue,'center')
+    text(Math.round(roll*rad)+'°',720,98,25,cold,'center')
+    text('MOD',720,138,18,faint,'center')
+    text(pose.auto?'AUTO':pose.assist===false?'DRF':'CPL',720,166,21,blue,'center')
     // Right screen: Context-adaptive (Docking alignment -> Nacre descent -> Orbital Nav).
     const dock = mission?.docking
     const nacre = mission?.nacre
@@ -618,8 +625,10 @@ function instruments(center,sides) {
       text(gateLabel.toUpperCase(),789,38,25,blue)
       text(pose.auto?'AUTO':pose.assist===false?'DRF':'NAV',1130,38,22,gold,'right')
       line(790,52,1130,52,faint)
-      text(distanceText(rangeM).toUpperCase(),789,109,41)
-      text('REL '+relDeg+'°',789,157,23,blue)
+      text(distanceText(rangeM).toUpperCase(),789,106,39)
+      const hasEta = nav && nav.etaSec !== null && nav.etaSec < 600
+      text('REL ' + relDeg + '°',789,144,22,blue)
+      text(hasEta ? 'ETA ' + Math.max(1, Math.round(nav.etaSec)) + 'S' : 'ETA --',789,173,18,hasEta ? gold : faint)
       ctx.save()
       ctx.translate(1071,121)
       for(let i=0;i<24;i++){
