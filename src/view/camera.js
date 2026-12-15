@@ -26,7 +26,11 @@ export function createCameraRig(camera) {
     headY: 0,
     headZ: 0,
     headYaw: 0,
-    headPitch: 0
+    headPitch: 0,
+    prevSpeed: 0,
+    accelKick: 0,
+    prevComp: 0,
+    thumpY: 0
   }
 
   rig.reset = () => {
@@ -34,6 +38,7 @@ export function createCameraRig(camera) {
     rig.lagX = rig.lagY = rig.lagZ = 0
     rig.headX = rig.headY = rig.headZ = 0
     rig.headYaw = rig.headPitch = 0
+    rig.prevSpeed = rig.accelKick = rig.prevComp = rig.thumpY = 0
     camera.fov = 52
   }
 
@@ -47,19 +52,40 @@ export function createCameraRig(camera) {
     const portrait = clamp((1.03 - camera.aspect) / 0.57)
     const zoom = clamp(1.56 / camera.aspect, 1, 1.55) - portrait * 0.24
 
-    // Dynamic chase spring: ship shifts subtly into turns and compresses/pulls back on boost & brake.
+    const compNow = env?.gearCompression || 0
+    if (dt > 0) {
+      const accelRaw = clamp((speed - rig.prevSpeed) / (dt * 420), -1.4, 1.4)
+      rig.accelKick = damp(rig.accelKick, motion * accelRaw, 5.2, dt)
+      rig.prevSpeed = speed
+      const compDelta = Math.max(0, compNow - rig.prevComp)
+      if (compDelta > 0.015) {
+        rig.thumpY = clamp(rig.thumpY - motion * compDelta * 0.72, -0.65, 0)
+      }
+      rig.thumpY = damp(rig.thumpY, 0, 7.5, dt)
+      rig.prevComp = compNow
+    } else {
+      rig.prevSpeed = speed
+      rig.accelKick = 0
+      rig.prevComp = compNow
+      rig.thumpY = 0
+    }
+
+    // Dynamic chase spring: ship shifts subtly into turns and compresses/pulls back on boost, accel kick & brake.
     const speedFactor = clamp(speed / 680)
     const brakeKinetic = (airbrake || 0) * (0.28 + 0.72 * clamp(speed / 260))
-    const targetLagX = motion * clamp(-rate.y * 2.15 - (pose.rcs?.strafeX || 0) * 0.85, -2.8, 2.8)
-    const targetLagY = motion * clamp(rate.x * 1.45 - (pose.rcs?.strafeY || 0) * 0.65 - brakeKinetic * 0.48, -2.1, 1.9)
-    const targetLagZ = motion * (boost * 3.4 - brakeKinetic * 3.9 + speedFactor * 0.9)
+    const rcsX = pose.rcs?.strafeX || 0
+    const rcsY = pose.rcs?.strafeY || 0
+    const rcsBrake = pose.rcs?.brake || 0
+    const targetLagX = motion * clamp(-rate.y * 2.15 - rcsX * 0.85, -2.8, 2.8)
+    const targetLagY = motion * clamp(rate.x * 1.45 - rcsY * 0.65 - brakeKinetic * 0.48, -2.1, 1.9)
+    const targetLagZ = motion * (boost * 3.4 + rig.accelKick * 2.2 - brakeKinetic * 3.9 + speedFactor * 0.9)
 
-    // Cockpit head-inertia: gentle seat-back on boost, forward lean on brake, apex look-into-turn.
-    const targetHeadX = motion * clamp(rate.y * 0.055, -0.08, 0.08)
-    const targetHeadY = motion * clamp(-rate.x * 0.035, -0.05, 0.05)
-    const targetHeadZ = motion * (boost * 0.14 - (airbrake || 0) * 0.09)
+    // Cockpit head-inertia: gentle seat-back on boost/accel, forward lean on brake/RCS, apex look-into-turn.
+    const targetHeadX = motion * clamp(rate.y * 0.055 - rcsX * 0.032, -0.09, 0.09)
+    const targetHeadY = motion * clamp(-rate.x * 0.035 - rcsY * 0.024, -0.06, 0.06)
+    const targetHeadZ = motion * clamp(boost * 0.14 + rig.accelKick * 0.08 - (airbrake || 0) * 0.09 - rcsBrake * 0.045, -0.14, 0.20)
     const targetHeadYaw = motion * clamp(rate.y * 0.04, -0.055, 0.055)
-    const targetHeadPitch = motion * clamp(rate.x * 0.03, -0.04, 0.04)
+    const targetHeadPitch = motion * clamp(rate.x * 0.03 - brakeKinetic * 0.018, -0.045, 0.045)
 
     if (dt > 0) {
       rig.lagX = damp(rig.lagX, targetLagX, 4.6, dt)
@@ -87,13 +113,13 @@ export function createCameraRig(camera) {
     if (fp) {
       _offset.set(
         Math.sin(time * 53) * vibration + rig.headX,
-        1.6 + Math.sin(time * 78) * vibration + rig.headY,
+        1.6 + Math.sin(time * 78) * vibration + rig.headY + rig.thumpY * 0.22,
         -4 + rig.headZ
       )
     } else {
       _offset.set(
         Math.sin(time * 53) * vibration + rig.lagX * (far ? 1.25 : 1),
-        (far ? 14.2 : 9.45) * zoom + bob * 0.37 + rig.lagY + Math.sin(time * 78) * vibration + portrait * (height < 751 ? -1.9 : 3.4),
+        (far ? 14.2 : 9.45) * zoom + bob * 0.37 + rig.lagY + rig.thumpY * 1.15 + Math.sin(time * 78) * vibration + portrait * (height < 751 ? -1.9 : 3.4),
         (far ? 49 : 31) * zoom + rig.lagZ * (far ? 1.2 : 1)
       )
     }
@@ -101,8 +127,8 @@ export function createCameraRig(camera) {
     camera.position.copy(pos).add(_offset.applyQuaternion(_orient))
     camera.quaternion.copy(_orient).multiply(
       _local.setFromEuler(_euler.set(
-        fp ? rig.headPitch : (far ? -0.12 : -0.086),
-        fp ? rig.headYaw : 0,
+        fp ? rig.headPitch : (far ? -0.12 : -0.086) + rig.headPitch * 0.45,
+        fp ? rig.headYaw : rig.headYaw * 0.65,
         motion * bank * (fp ? 0.14 : 0.22)
       ))
     )

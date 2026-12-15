@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { worlds, distanceText } from './flight.js'
+import { getStationById, getStationForSector } from './world/expedition.js'
 import { getPBRTexturesSync } from './view/pbr-textures.js'
 
 // Construction coordinates are surveyed at a 1600 x 900 film gate. Every
@@ -16,6 +17,7 @@ const rect = (x,y,w,h,c=0) => c ? [
 const COCKPIT_METAL_PARS_FRAG = /* glsl */ `
 uniform sampler2D uCkSkinAlb;
 uniform sampler2D uCkSkinNrm;
+uniform vec3 uCkSectorTint;
 varying vec3 vPanelPos;
 varying vec3 vPanelNorm;
 
@@ -56,12 +58,14 @@ vec3 ckPerturbNormal(vec3 viewPos, vec3 surfNorm, float h) {
 }
 `
 
-function enhanceCockpitMetal(material) {
-  material.customProgramCacheKey = () => 'arclight-cockpit-metal-v3'
+function enhanceCockpitMetal(material, sectorTintUniform = null) {
+  const sharedTint = sectorTintUniform || { value: new T.Vector3(0.32, 0.68, 0.98) }
+  material.customProgramCacheKey = () => 'arclight-cockpit-metal-v4'
   material.onBeforeCompile = shader => {
     const pbr = getPBRTexturesSync()
     shader.uniforms.uCkSkinAlb = { value: pbr.shipSkinAlbedo }
     shader.uniforms.uCkSkinNrm = { value: pbr.shipSkinNrm }
+    shader.uniforms.uCkSectorTint = sharedTint
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', /* glsl */ `
         #include <common>
@@ -126,11 +130,12 @@ function enhanceCockpitMetal(material) {
         normal = ckPerturbNormal(-vViewPosition, normal, ckGrainHeight);
       `)
       .replace('#include <opaque_fragment>', /* glsl */ `
-        // Subtle machined bevel rim Fresnel & soft MFD instrument bezel bounce.
+        // Subtle machined bevel rim Fresnel (sector-tinted) & soft MFD instrument bezel bounce.
         vec3 ckViewDir = normalize(vViewPosition);
         float ckGrazing = 1.0 - clamp(dot(normal, ckViewDir), 0.0, 1.0);
         float ckRim = pow(max(ckGrazing, 1e-4), 2.6);
-        outgoingLight += vec3(0.055, 0.088, 0.125) * ckRim * (0.35 + 0.65 * ckIsMetal);
+        vec3 ckRimTint = mix(vec3(0.055, 0.088, 0.125), uCkSectorTint * 0.145, 0.55);
+        outgoingLight += ckRimTint * ckRim * (0.35 + 0.65 * ckIsMetal);
         outgoingLight += vec3(0.006, 0.044, 0.068) * exp(-9.0 * abs(vPanelPos.y + 0.55) - 4.5 * abs(vPanelPos.x));
         outgoingLight += vec3(0.012, 0.038, 0.056) * exp(-10.0 * abs(vPanelPos.y + 0.64) - 5.5 * abs(abs(vPanelPos.x) - 0.58));
         #include <opaque_fragment>
@@ -143,8 +148,16 @@ const _sectorSunDirs = [
   new T.Vector3(0.61, 0.21, -1).normalize(),
   new T.Vector3(-0.59, -0.044, -1).normalize()
 ]
+const _sectorTintFallbacks = [
+  new T.Vector3(0.32, 0.68, 0.98),
+  new T.Vector3(0.88, 0.64, 0.40),
+  new T.Vector3(0.78, 0.42, 0.39)
+]
 const _glassSunView = new T.Vector3()
 const _glassInvQ = new T.Quaternion()
+const _targetSectorTint = new T.Vector3(0.32, 0.68, 0.98)
+const _targetStateFx = new T.Vector4(0, 0, 0, 0)
+const LOG_1500 = Math.log1p(1500)
 
 // Single-draw-call curved polycarbonate canopy glass tucked behind the arch rails & coaming.
 // 99% transparent in the center sightline; subtle Fresnel arch reflections, corner micro-scratches,
@@ -198,7 +211,10 @@ function createCanopyGlass() {
     toneMapped: false,
     uniforms: {
       uSunDirView: { value: new T.Vector3(-0.35, 0.18, -0.92).normalize() },
-      uCompact: { value: 0 }
+      uCompact: { value: 0 },
+      uSectorTint: { value: new T.Vector3(0.32, 0.68, 0.98) },
+      uEclipse: { value: 0 },
+      uStateFx: { value: new T.Vector4(0, 0, 0, 0) }
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -215,6 +231,9 @@ function createCanopyGlass() {
     fragmentShader: /* glsl */ `
       uniform vec3 uSunDirView;
       uniform float uCompact;
+      uniform vec3 uSectorTint;
+      uniform float uEclipse;
+      uniform vec4 uStateFx;
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewPos;
@@ -263,19 +282,21 @@ function createCanopyGlass() {
         float curvedNdv = min(ndv, sqrt(max(1.0 - archWrap * archWrap, 0.04)));
         float fresnel = pow(max(1.0 - curvedNdv, 1e-4), 2.2);
 
-        // Forward-scattered grazing sun glint through curved polycarbonate & corner micro-scratches.
+        // Forward-scattered grazing sun glint attenuated smoothly by planetary eclipse umbra.
         vec3 lookDir = -viewDir;
         float sunFwd = clamp(dot(lookDir, normalize(uSunDirView)) * 0.5 + 0.5, 0.0, 1.0);
-        float sunGlint = pow(max(sunFwd, 1e-4), 2.6);
+        float sunAtten = clamp(1.0 - uEclipse * 0.92, 0.0, 1.0);
+        float sunGlint = pow(max(sunFwd, 1e-4), 2.6) * sunAtten;
 
-        // 1. Delicate Fresnel sapphire-white glass curvature reflections hugging the outer ~12% arch.
-        vec3 glassTint = mix(vec3(0.32, 0.68, 0.98), vec3(0.86, 0.95, 1.0), clamp(fresnel * 1.15 + sunGlint * 0.35, 0.0, 1.0));
-        float archSheen = (0.045 + 0.165 * fresnel + 0.085 * sunGlint) * max(sideRim, topRim * 0.68);
+        // 1. Delicate sector-tinted Fresnel glass curvature reflections hugging the outer ~12% arch.
+        vec3 glassTint = mix(uSectorTint, vec3(0.86, 0.95, 1.0), clamp(fresnel * 1.15 + sunGlint * 0.35, 0.0, 1.0));
+        float archDarken = clamp(1.0 - uEclipse * 0.58, 0.25, 1.0);
+        float archSheen = (0.045 + 0.165 * fresnel + 0.085 * sunGlint) * max(sideRim, topRim * 0.68) * archDarken;
         // Subtle twin specular curvature highlight ribbon hugging the inner canopy arch gasket.
         float lipD = (sideProx - 0.935) * 26.0;
-        float lipLine = exp(-(lipD * lipD)) * sideRim * (0.11 + 0.11 * sunGlint);
+        float lipLine = exp(-(lipD * lipD)) * sideRim * (0.11 * archDarken + 0.11 * sunGlint);
         float topD = (yNorm - 0.036) * 24.0;
-        float topBow = exp(-(topD * topD)) * topRim * (0.065 + 0.075 * sunGlint);
+        float topBow = exp(-(topD * topD)) * topRim * (0.065 * archDarken + 0.075 * sunGlint);
         vec3 col = glassTint * (archSheen + lipLine + topBow);
 
         // 2. Tiny subtle grazing micro-scratches strictly near the outer canopy corners.
@@ -286,18 +307,32 @@ function createCanopyGlass() {
           vec2 scUvB = mat2(0.62, 0.78, -0.78, 0.62) * (scBase * vec2(16.0, 128.0));
           float sA = smoothstep(0.76, 0.93, cgNoise(scUvA));
           float sB = smoothstep(0.78, 0.94, cgNoise(scUvB));
-          float scratch = (sA * 0.68 + sB * 0.48) * cornerMask * (0.065 + 0.145 * sunGlint);
-          col += vec3(0.82, 0.93, 1.0) * scratch;
+          float scratch = (sA * 0.68 + sB * 0.48) * cornerMask * (0.065 * archDarken + 0.145 * sunGlint);
+          col += mix(uSectorTint, vec3(0.86, 0.94, 1.0), 0.65) * scratch;
         }
 
-        // 3. Soft peripheral MFD cyan/amber reflection bounce strictly on the lower glass rim.
+        // 3. Soft peripheral MFD cyan/amber/state reflection bounce strictly on the lower glass rim.
         float lowerMask = smoothstep(sillY - 0.13, sillY, yNorm);
         if (lowerMask > 0.002) {
-          float centerBounce = exp(-px * px * 16.0) * lowerMask * 0.145;
+          float fxBrake = clamp(uStateFx.x, 0.0, 1.0);
+          float fxEcho = clamp(uStateFx.y, 0.0, 1.0);
+          float fxAlert = clamp(uStateFx.z, 0.0, 1.0);
+          float fxWarp = clamp(uStateFx.w, 0.0, 1.0);
+
+          float centerBounce = exp(-px * px * 16.0) * lowerMask * (0.145 + 0.055 * fxWarp + 0.035 * fxEcho);
           float flankD = (absX - 0.42) * 5.6;
-          float flankZone = exp(-(flankD * flankD)) * lowerMask * (1.0 - uCompact) * 0.135;
-          vec3 flankCol = mix(vec3(0.20, 0.80, 1.0), vec3(1.0, 0.66, 0.24), smoothstep(0.32, 0.52, absX));
-          col += vec3(0.24, 0.82, 1.0) * centerBounce + flankCol * flankZone;
+          float flankZone = exp(-(flankD * flankD)) * lowerMask * (1.0 - uCompact) * (0.135 + 0.045 * max(fxBrake, fxAlert));
+
+          vec3 centerCol = mix(vec3(0.24, 0.82, 1.0), vec3(0.48, 0.96, 1.0), clamp(fxWarp * 0.65 + fxEcho * 0.45, 0.0, 1.0));
+          centerCol = mix(centerCol, vec3(1.0, 0.42, 0.30), fxAlert * 0.42);
+
+          vec3 baseFlank = mix(vec3(0.20, 0.80, 1.0), vec3(1.0, 0.66, 0.24), smoothstep(0.32, 0.52, absX));
+          vec3 leftFlank = mix(baseFlank, vec3(1.0, 0.48, 0.28), fxBrake * 0.82);
+          leftFlank = mix(leftFlank, vec3(0.24, 0.95, 1.0), fxEcho * 0.62);
+          vec3 rightFlank = mix(baseFlank, vec3(1.0, 0.36, 0.28), fxAlert * 0.72);
+          vec3 flankCol = px < 0.0 ? leftFlank : rightFlank;
+
+          col += centerCol * centerBounce + flankCol * flankZone;
         }
 
         // Clamp strictly well below 1.15 bloom threshold so MFDs and stars stay razor-sharp.
@@ -314,7 +349,7 @@ function createCanopyGlass() {
   return mesh
 }
 
-function buildPart(name,build) {
+function buildPart(name,build,sectorTintUniform=null) {
   const group = new T.Group()
   group.name = name
   const buckets = [{p:[],c:[]},{p:[],c:[]}]
@@ -360,7 +395,7 @@ function buildPart(name,build) {
     })
     if (!index) {
       geometry.computeVertexNormals()
-      enhanceCockpitMetal(material)
+      enhanceCockpitMetal(material,sectorTintUniform)
     }
     group.add(new T.Mesh(geometry,material))
   })
@@ -492,6 +527,7 @@ function instruments(center,sides) {
   display(center,[[1,690,692,220,99,1.932]])
   display(sides,[[0,389,728,179,94,1.808],[2,1032,728,179,94,1.808]])
   const blue='#77eaff',gold='#ffb353',cold='#ddefff',faint='#49768d'
+  const emerald='#58e09e',red='#ff6d57',orange='#ff7c52',dimSeg='#1b3949',dimAmber='#3d2814'
   const line=(x,y,u,v,color,width=2)=>{
     ctx.strokeStyle=color
     ctx.lineWidth=width
@@ -506,6 +542,18 @@ function instruments(center,sides) {
     ctx.fillStyle=color
     ctx.fillText(label,x,y)
   }
+  const drawPill=(label,x,y,w,h,size,fg,bg,border)=>{
+    ctx.fillStyle=bg
+    ctx.fillRect(x,y,w,h)
+    ctx.strokeStyle=border
+    ctx.lineWidth=1.5
+    ctx.strokeRect(x,y,w,h)
+    text(label,x+w*0.5,y+h*0.5+size*0.35,size,fg,'center')
+  }
+  const altToTapeY=(m,yTop,yBot)=>{
+    const f=T.MathUtils.clamp(Math.log1p(Math.max(0,m))/LOG_1500,0,1)
+    return yBot-f*(yBot-yTop)
+  }
   const euler=new T.Euler(0,0,0,'YXZ'),direction=new T.Vector3(),inverse=new T.Quaternion()
   const rad=180/Math.PI
   let previous=-1
@@ -516,146 +564,584 @@ function instruments(center,sides) {
     const gatePos = nav ? nav.targetPos : pose.gate.pos
     euler.setFromQuaternion(q,'YXZ')
     const roll=euler.z+bank,pitch=euler.x
+    inverse.copy(q).invert()
     direction.set(
       Array.isArray(gatePos) ? gatePos[0] : gatePos.x,
       Array.isArray(gatePos) ? gatePos[1] : gatePos.y,
       Array.isArray(gatePos) ? gatePos[2] : gatePos.z
-    ).sub(pos).normalize().applyQuaternion(inverse.copy(q).invert())
+    ).sub(pos).normalize().applyQuaternion(inverse)
     ctx.fillStyle='#04121b'
     ctx.fillRect(0,0,1152,192)
-    // Left screen: Echo Receiver when Echo active, otherwise Drive & Capacitor reserve.
+
     const echo = mission?.echo
-    if (echo && echo.active) {
-      text('ECHO RX',22,38,25,blue)
-      text(echo.occluded?'OCCL':echo.inCone?'LOCK':'SCAN',362,38,22,echo.occluded?'#ff6d57':gold,'right')
-      line(22,52,362,52,faint)
-      for(let j=0;j<2;j++) {
-        const amount=j?echo.holdProgress:echo.homingStrength
-        const y=77+j*59
-        text(j?'FIX':'SIG',22,y+24,23)
-        for(let i=0;i<20;i++){
-          ctx.fillStyle=i<Math.round(amount*20)?j?gold:blue:'#1b3949'
-          ctx.fillRect(83+i*10,y,7,27)
+    const dock = mission?.docking
+    const nacre = mission?.nacre
+
+    // --- LEFT MFD [0..384]: Echo Receiver or Drive / Airbrake / Capacitor + bottom micro-annunciators ---
+    const atRimPad = Boolean(
+      nacre?.landed &&
+      nacre.padId === 'rim-pad' &&
+      echo?.selectedSiteId === 'umbra.rim' &&
+      echo.selectedState !== 'recorded' &&
+      echo.selectedState !== 'filed'
+    )
+    const surfaceReady = Boolean(echo && (echo.surfaceReceiverReady !== undefined ? echo.surfaceReceiverReady : atRimPad))
+    const surfaceActive = Boolean(echo && (echo.surfaceReceiverActive !== undefined ? echo.surfaceReceiverActive : (echo.active && atRimPad)))
+
+    if (echo && (echo.active || surfaceReady)) {
+      const rawSite = (echo.selectedSiteName || 'ECHO RX').toUpperCase()
+      const siteLabel = rawSite.length > 16 ? rawSite.slice(0, 15) + '…' : rawSite
+      const siteFont = siteLabel.length > 13 ? 18 : 21
+      text(siteLabel, 20, 33, siteFont, blue)
+
+      let pillTxt = '0/2'
+      let pillCol = cold
+      let pillBg = '#0c2330'
+      if (echo.selectedState === 'filed') {
+        pillTxt = 'FILED'; pillCol = emerald; pillBg = '#0b2b22'
+      } else if (echo.selectedState === 'recorded') {
+        pillTxt = 'REC'; pillCol = gold; pillBg = '#2c210e'
+      } else if (surfaceActive) {
+        pillTxt = 'RX 2S'; pillCol = gold; pillBg = '#2c210e'
+      } else if (surfaceReady) {
+        pillTxt = 'RX 2S'; pillCol = blue; pillBg = '#0a2534'
+      } else if (echo.occluded) {
+        pillTxt = 'OCCL'; pillCol = red; pillBg = '#311312'
+      } else if (echo.selectedState === 'located') {
+        pillTxt = 'ORB'; pillCol = blue; pillBg = '#0a2534'
+      } else if (echo.inCone) {
+        pillTxt = 'LOCK'; pillCol = gold; pillBg = '#2c210e'
+      } else if (echo.selectedState === 'one_bearing') {
+        pillTxt = '1/2'; pillCol = blue; pillBg = '#0a2534'
+      }
+      drawPill(pillTxt, 286, 12, 78, 25, 16, pillCol, pillBg, pillCol)
+      line(20, 46, 364, 46, faint, 1.5)
+
+      // Steering / Alignment Gate Bar (y = 58..76): stereoPan (-1..+1) caret vs centered ±6° capture bracket
+      const angDeg = Math.round(echo.pointingAngleDeg || 0)
+      const rngTxt = distanceText(echo.rangeM || 0).toUpperCase()
+      text('ANG ' + angDeg + '°', 20, 72, 13, echo.occluded ? red : echo.inCone ? gold : cold)
+      text('RNG ' + rngTxt, 364, 72, 13, blue, 'right')
+
+      const trackX = 96, trackW = 160, trackCx = 176, trackY = 58, trackH = 18, trackCy = 67
+      ctx.fillStyle = '#081e2b'
+      ctx.fillRect(trackX, trackY, trackW, trackH)
+      line(trackX, trackCy, trackX + trackW, trackCy, '#204558', 1.5)
+      line(trackX, trackY + 2, trackX, trackY + trackH - 2, faint, 1.5)
+      line(trackX + trackW, trackY + 2, trackX + trackW, trackY + trackH - 2, faint, 1.5)
+      line(trackCx - 40, trackCy - 3, trackCx - 40, trackCy + 3, '#264f63', 1)
+      line(trackCx + 40, trackCy - 3, trackCx + 40, trackCy + 3, '#264f63', 1)
+
+      // Centered ±6° capture bracket (sin(6°) * 80 ≈ 8.4 px -> ±9 px)
+      const brHalf = 9
+      const brCol = echo.occluded ? red : echo.inCone ? gold : blue
+      if (echo.inCone && !echo.occluded) {
+        ctx.fillStyle = 'rgba(255,179,83,0.20)'
+        ctx.fillRect(trackCx - brHalf, trackY + 1, brHalf * 2, trackH - 2)
+      }
+      ctx.strokeStyle = brCol
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.moveTo(trackCx - brHalf + 3, trackY)
+      ctx.lineTo(trackCx - brHalf, trackY)
+      ctx.lineTo(trackCx - brHalf, trackY + trackH)
+      ctx.lineTo(trackCx - brHalf + 3, trackY + trackH)
+      ctx.moveTo(trackCx + brHalf - 3, trackY)
+      ctx.lineTo(trackCx + brHalf, trackY)
+      ctx.lineTo(trackCx + brHalf, trackY + trackH)
+      ctx.lineTo(trackCx + brHalf - 3, trackY + trackH)
+      ctx.stroke()
+
+      // Live stereoPan caret
+      const pan = T.MathUtils.clamp(echo.stereoPan || 0, -1, 1)
+      const caretX = trackCx + pan * (trackW * 0.5 - 5)
+      ctx.fillStyle = brCol
+      ctx.beginPath()
+      ctx.moveTo(caretX, trackY + 1)
+      ctx.lineTo(caretX + 5, trackCy)
+      ctx.lineTo(caretX, trackY + trackH - 1)
+      ctx.lineTo(caretX - 5, trackCy)
+      ctx.closePath()
+      ctx.fill()
+
+      // Row 1: SIG (homingStrength)
+      const sig = T.MathUtils.clamp(echo.homingStrength || 0, 0, 1)
+      const sigFill = Math.round(sig * 20)
+      text('SIG', 20, 107, 20, cold)
+      for (let i = 0; i < 20; i++) {
+        ctx.fillStyle = i < sigFill ? (echo.occluded ? red : blue) : dimSeg
+        ctx.fillRect(76 + i * 10, 88, 7, 23)
+      }
+      text(Math.round(sig * 100) + '%', 364, 107, 21, echo.occluded ? red : cold, 'right')
+
+      // Row 2: Context-smart progress bar or status banner
+      if (echo.selectedState === 'filed') {
+        drawPill('FILED', 20, 123, 344, 27, 19, emerald, '#0b2b22', emerald)
+      } else if (echo.selectedState === 'recorded') {
+        drawPill('FILE AT DOCK', 20, 123, 344, 27, 19, gold, '#2c210e', gold)
+      } else if (surfaceActive) {
+        const rx = T.MathUtils.clamp(echo.holdProgress || 0, 0, 1)
+        const rxFill = Math.round(rx * 20)
+        text('RX', 20, 143, 20, gold)
+        for (let i = 0; i < 20; i++) {
+          ctx.fillStyle = i < rxFill ? gold : dimSeg
+          ctx.fillRect(76 + i * 10, 124, 7, 23)
         }
-        text(Math.round(amount*100)+'%',365,y+24,26,cold,'right')
+        text(Math.round(rx * 100) + '%', 364, 143, 21, gold, 'right')
+      } else if (echo.selectedState === 'located') {
+        const orb = T.MathUtils.clamp(echo.inspectProgress || 0, 0, 1)
+        const orbFill = Math.round(orb * 20)
+        const arcDeg = Math.round(echo.inspectArcDeg || 0)
+        text('ORB', 20, 143, 20, blue)
+        for (let i = 0; i < 20; i++) {
+          ctx.fillStyle = i < orbFill ? (orb >= 0.99 ? emerald : gold) : dimSeg
+          ctx.fillRect(76 + i * 10, 124, 7, 23)
+        }
+        text(arcDeg + '°/45°', 364, 143, 18, cold, 'right')
+      } else {
+        const fix = T.MathUtils.clamp(echo.holdProgress || 0, 0, 1)
+        const fixFill = Math.round(fix * 20)
+        text('FIX', 20, 143, 20, cold)
+        for (let i = 0; i < 20; i++) {
+          ctx.fillStyle = i < fixFill ? gold : dimSeg
+          ctx.fillRect(76 + i * 10, 124, 7, 23)
+        }
+        text(Math.round(fix * 100) + '%', 364, 143, 21, cold, 'right')
       }
     } else {
       const braking = (pose.airbrake || 0) > 0.12
-      const modeLbl = braking ? 'BRAKE' : boost > 0.05 ? 'BOOST' : pose.assist === false ? 'DRIFT' : throttle < 0 ? 'REV' : 'CPL'
-      text('DRIVE',22,36,24,blue)
-      text(Math.round(pose.speed || 0) + ' M/S',196,36,22,cold,'center')
-      text(modeLbl,362,36,21,braking ? '#ff8a5b' : gold,'right')
-      line(22,50,362,50,faint)
-      for(let j=0;j<2;j++) {
-        const amount = j ? charge : (braking ? Math.min(1, pose.airbrake || 0) : T.MathUtils.lerp(Math.abs(throttle),1,boost))
-        const y = 74 + j * 58
-        text(j ? 'CAP' : (braking ? 'BRK' : 'PWR'),22,y+24,22, !j && braking ? '#ff8a5b' : cold)
-        for(let i=0;i<20;i++){
-          ctx.fillStyle = i < Math.round(amount*20) ? (j ? blue : (braking ? '#ff7c52' : gold)) : '#1b3949'
-          ctx.fillRect(83+i*10,y,7,26)
-        }
-        text(Math.round(amount*100)+'%',365,y+24,24,cold,'right')
+      const thermalLoad = braking
+        ? T.MathUtils.clamp((pose.airbrake || 0) * T.MathUtils.clamp((pose.speed || 0) / 240, 0, 1), 0, 1)
+        : 0
+      const modeLbl = braking ? 'REV CLAM' : boost > 0.05 ? 'BOOST' : pose.assist === false ? 'DRIFT' : throttle < 0 ? 'REV' : 'CPL'
+      text('DRIVE', 20, 34, 23, blue)
+      text(Math.round(pose.speed || 0) + ' M/S', 188, 34, 21, cold, 'center')
+      text(modeLbl, 364, 34, braking ? 19 : 20, braking ? orange : gold, 'right')
+      line(20, 46, 364, 46, faint, 1.5)
+
+      // Row 1: PWR or REV CLAM thermal brake load
+      const pwrAmt = braking ? thermalLoad : T.MathUtils.lerp(Math.abs(throttle || 0), 1, boost || 0)
+      const pwrFill = Math.round(pwrAmt * 20)
+      text(braking ? 'BRK' : 'PWR', 20, 86, 21, braking ? orange : cold)
+      for (let i = 0; i < 20; i++) {
+        ctx.fillStyle = i < pwrFill ? (braking ? orange : gold) : dimSeg
+        ctx.fillRect(80 + i * 10, 66, 7, 25)
+      }
+      text(Math.round(pwrAmt * 100) + '%', 364, 86, 22, braking ? orange : cold, 'right')
+
+      // Row 2: CAP (amber highlight + DEP badge when pose.depleted)
+      const capAmt = T.MathUtils.clamp(charge ?? 1, 0, 1)
+      const capFill = Math.round(capAmt * 20)
+      const dep = Boolean(pose.depleted)
+      text('CAP', 20, 134, 21, dep ? gold : cold)
+      for (let i = 0; i < 20; i++) {
+        ctx.fillStyle = i < capFill ? (dep ? gold : blue) : (dep ? dimAmber : dimSeg)
+        ctx.fillRect(80 + i * 10, 114, 7, 25)
+      }
+      if (dep) {
+        drawPill('DEP', 292, 114, 72, 25, 18, gold, '#33220d', gold)
+      } else {
+        text(Math.round(capAmt * 100) + '%', 364, 134, 22, cold, 'right')
       }
     }
-    // Central attitude indicator follows the ship's actual quaternion.
+
+    // Compact bottom micro-annunciator strip (y = 178) across Left MFD
+    line(20, 158, 364, 158, '#173545', 1)
+    const gearDown = (nacre?.gearDeploy || 0) > 0.5
+    const lampOn = Boolean(mission?.headlight)
+    const rcsObj = pose.rcs
+    const rcsActive = Boolean(rcsObj && (
+      Math.abs(rcsObj.pitch || 0) > 0.04 ||
+      Math.abs(rcsObj.yaw || 0) > 0.04 ||
+      Math.abs(rcsObj.roll || 0) > 0.04 ||
+      Math.abs(rcsObj.strafeX || 0) > 0.04 ||
+      Math.abs(rcsObj.strafeY || 0) > 0.04 ||
+      (rcsObj.brake || 0) > 0.04
+    ))
+    const echoOn = Boolean(echo?.active)
+    const offFg = '#3b6175', offBg = '#071a26', offBrd = '#1c3949'
+    drawPill(gearDown ? 'GR DN' : 'GR UP', 20, 163, 88, 21, 13, gearDown ? emerald : offFg, gearDown ? '#0b2b22' : offBg, gearDown ? emerald : offBrd)
+    drawPill('LAMP', 114, 163, 80, 21, 13, lampOn ? '#eefaff' : offFg, lampOn ? '#1e3a4a' : offBg, lampOn ? '#cceeff' : offBrd)
+    drawPill('RCS', 200, 163, 74, 21, 13, rcsActive ? blue : offFg, rcsActive ? '#0a2a3b' : offBg, rcsActive ? blue : offBrd)
+    drawPill('ECHO', 280, 163, 84, 21, 13, echoOn ? blue : offFg, echoOn ? '#0a2a3b' : offBg, echoOn ? blue : offBrd)
+
+    // --- CENTER MFD [384..768]: Attitude Indicator + Prograde FPV + Bank Arc ---
     ctx.save()
-    ctx.translate(576,96)
+    ctx.translate(576, 96)
     ctx.beginPath()
-    ctx.rect(-94,-92,188,184)
+    ctx.rect(-94, -92, 188, 184)
     ctx.clip()
+
+    // Artificial horizon & pitch ladder rotated by ship roll
+    ctx.save()
     ctx.rotate(roll)
-    const offset=T.MathUtils.clamp(pitch*rad*2.1,-84,84)
-    ctx.fillStyle='#0c3147'
-    ctx.fillRect(-170,offset-260,340,260)
-    ctx.fillStyle='#14212d'
-    ctx.fillRect(-170,offset,340,260)
-    line(-165,offset,165,offset,blue,3)
-    for(let i=-6;i<=6;i++) {
-      if(!i) continue
-      const y=offset+i*21,w=i%2===0?47:22
-      line(-w,y,w,y,faint)
+    const offset = T.MathUtils.clamp(pitch * rad * 2.1, -84, 84)
+    ctx.fillStyle = '#0c3147'
+    ctx.fillRect(-170, offset - 260, 340, 260)
+    ctx.fillStyle = '#14212d'
+    ctx.fillRect(-170, offset, 340, 260)
+    line(-165, offset, 165, offset, blue, 3)
+    for (let i = -6; i <= 6; i++) {
+      if (!i) continue
+      const y = offset + i * 21, w = i % 2 === 0 ? 47 : 22
+      line(-w, y, w, y, faint)
     }
     ctx.restore()
-    for(const s of [-1,1]){
-      line(576+s*66,96,576+s*22,96,gold,5)
-      line(576+s*22,96,576+s*12,108,gold,5)
-      line(576+s*12,108,576,96,gold,5)
+
+    // Subtle top bank-angle tick arc (-45°..+45°)
+    ctx.strokeStyle = 'rgba(119,234,255,0.34)'
+    ctx.lineWidth = 1.2
+    ctx.beginPath()
+    ctx.arc(0, 0, 82, -Math.PI * 0.75, -Math.PI * 0.25)
+    ctx.stroke()
+    for (let deg = -45; deg <= 45; deg += 15) {
+      const a = -Math.PI * 0.5 + deg / rad
+      const ca = Math.cos(a), sa = Math.sin(a)
+      const inner = deg === 0 ? 73 : (deg === -45 || deg === 45 || deg === -30 || deg === 30) ? 75 : 77
+      line(ca * inner, sa * inner, ca * 82, sa * 82, deg === 0 ? gold : faint, deg === 0 ? 2 : 1.5)
     }
-    text('PIT',432,62,20,blue,'center')
-    text(Math.round(pitch*rad)+'°',432,98,25,cold,'center')
-    text('HDG',432,138,18,faint,'center')
-    text(String(Math.round(nav ? nav.headingDeg : 0) % 360).padStart(3,'0')+'°',432,166,22,gold,'center')
-    text('BNK',720,62,20,blue,'center')
-    text(Math.round(roll*rad)+'°',720,98,25,cold,'center')
-    text('MOD',720,138,18,faint,'center')
-    text(pose.auto?'AUTO':pose.assist===false?'DRF':'CPL',720,166,21,blue,'center')
-    // Right screen: Context-adaptive (Docking alignment -> Nacre descent -> Orbital Nav).
-    const dock = mission?.docking
-    const nacre = mission?.nacre
+    const bankClamped = T.MathUtils.clamp(roll, -Math.PI * 0.25, Math.PI * 0.25)
+    const ba = -Math.PI * 0.5 + bankClamped
+    const bca = Math.cos(ba), bsa = Math.sin(ba)
+    const btx = -bsa, bty = bca
+    ctx.fillStyle = gold
+    ctx.beginPath()
+    ctx.moveTo(bca * 81, bsa * 81)
+    ctx.lineTo(bca * 73 + btx * 4.5, bsa * 73 + bty * 4.5)
+    ctx.lineTo(bca * 73 - btx * 4.5, bsa * 73 - bty * 4.5)
+    ctx.closePath()
+    ctx.fill()
+
+    // Crisp cyan Prograde Flight Path Vector (FPV) circle (r = 7 + 3 wing/tail ticks) when speed > 6
+    const pl = nav?.progradeLocal
+    if (pl && (pose.speed || 0) > 6) {
+      const px = pl[0] || 0, py = pl[1] || 0, pz = pl[2] ?? -1
+      const fpvYawDeg = Math.atan2(px, -pz) * rad
+      const fpvPitchDeg = Math.asin(T.MathUtils.clamp(py, -1, 1)) * rad
+      const fx = T.MathUtils.clamp(fpvYawDeg * 2.1, -80, 80)
+      const fy = T.MathUtils.clamp(-fpvPitchDeg * 2.1, -76, 76)
+      const fpvCol = pz > 0.25 ? '#59b5cc' : blue
+      ctx.strokeStyle = fpvCol
+      ctx.lineWidth = 2.2
+      ctx.beginPath()
+      ctx.arc(fx, fy, 7, 0, Math.PI * 2)
+      ctx.stroke()
+      line(fx - 7, fy, fx - 15, fy, fpvCol, 2.2)
+      line(fx + 7, fy, fx + 15, fy, fpvCol, 2.2)
+      line(fx, fy - 7, fx, fy - 14, fpvCol, 2.2)
+    }
+    ctx.restore()
+
+    // Fixed ship boresight gull-wing symbol (zero allocations)
+    for (let si = 0; si < 2; si++) {
+      const s = si ? 1 : -1
+      line(576 + s * 66, 96, 576 + s * 22, 96, gold, 5)
+      line(576 + s * 22, 96, 576 + s * 12, 108, gold, 5)
+      line(576 + s * 12, 108, 576, 96, gold, 5)
+    }
+    text('PIT', 432, 62, 20, blue, 'center')
+    text(Math.round(pitch * rad) + '°', 432, 98, 25, cold, 'center')
+    text('HDG', 432, 138, 18, faint, 'center')
+    const hdg = ((Math.round(nav ? nav.headingDeg : 0) % 360) + 360) % 360
+    text(String(hdg).padStart(3, '0') + '°', 432, 166, 22, gold, 'center')
+    text('BNK', 720, 62, 20, blue, 'center')
+    text(Math.round(roll * rad) + '°', 720, 98, 25, cold, 'center')
+    text('MOD', 720, 138, 18, faint, 'center')
+
+    let modTxt = 'CPL'
+    let modCol = blue
+    if ((pose.jump || 0) > 0) {
+      modTxt = 'JUMP'; modCol = '#a8f4ff'
+    } else if (dock && (dock.state === 'docked' || dock.state === 'approaching' || dock.state === 'cleared')) {
+      modTxt = 'DOCK'; modCol = dock.state === 'docked' || dock.inEnvelope ? emerald : gold
+    } else if (nacre && (nacre.landed || nacre.landingAssist || nacre.inGravityWell)) {
+      modTxt = 'LAND'; modCol = nacre.landed ? emerald : gold
+    } else if ((pose.airbrake || 0) > 0.12) {
+      modTxt = 'BRK'; modCol = orange
+    } else if (pose.auto) {
+      modTxt = 'AUTO'; modCol = gold
+    } else if (pose.assist === false) {
+      modTxt = 'DRF'; modCol = gold
+    }
+    text(modTxt, 720, 166, 21, modCol, 'center')
+
+    // --- RIGHT MFD [768..1152]: Context-adaptive (Docking -> Docked -> Nacre Descent -> Orbital Nav) ---
     if (dock && (dock.state === 'cleared' || dock.state === 'approaching')) {
-      text('DOCKING',789,38,25,blue)
-      text(dock.inEnvelope?'LOCK':dock.assisted?'AUTO':'ALIGN',1130,38,22,dock.inEnvelope?'#58e09e':gold,'right')
-      line(790,52,1130,52,faint)
-      text(Math.round(dock.axialDist)+' M',789,102,36)
-      text('CLS '+dock.closureMps.toFixed(1)+' M/S',789,138,20,blue)
-      text('ROL '+Math.round(dock.rollErrDeg)+'°',789,168,20,cold)
-      // Precision 2-axis docking crosshair
+      text('DOCKING', 789, 36, 24, blue)
+      text(dock.inEnvelope ? 'LOCK' : dock.assisted ? 'AUTO' : 'ALIGN', 1130, 36, 21, dock.inEnvelope ? emerald : gold, 'right')
+      line(790, 48, 1130, 48, faint, 1.5)
+      text(Math.round(dock.axialDist || 0) + ' M', 789, 92, 34, cold)
+      const clsMps = dock.closureMps || 0
+      const clsHot = clsMps > 10
+      text('CLS ' + clsMps.toFixed(1) + ' M/S', 789, 124, 19, clsHot ? red : blue)
+      const rolAbs = Math.abs(dock.rollErrDeg || 0)
+      const rolCol = rolAbs >= 20 ? red : rolAbs >= 12 ? gold : cold
+      text('ROL ' + Math.round(rolAbs) + '°', 789, 152, 19, rolCol)
+      if (dock.abortReason) {
+        const abortLbl = String(dock.abortReason).toUpperCase().replace(/-/g, ' ')
+        text(abortLbl.length > 18 ? abortLbl.slice(0, 18) : abortLbl, 789, 178, 14, red)
+      }
+
+      // Precision 2-axis docking crosshair + exact 8 m capture envelope circle (r = 17.6 px)
       ctx.save()
-      ctx.translate(1071,121)
-      line(-44,0,44,0,faint,2)
-      line(0,-44,0,44,faint,2)
-      const lx=T.MathUtils.clamp(dock.lateralX*2.2,-40,40)
-      const ly=T.MathUtils.clamp(-dock.lateralY*2.2,-40,40)
-      ctx.strokeStyle=dock.inEnvelope?'#58e09e':gold
-      ctx.lineWidth=3
-      ctx.strokeRect(lx-9,ly-9,18,18)
+      ctx.translate(1071, 121)
+      ctx.strokeStyle = '#1b3e50'
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.arc(0, 0, 44, 0, Math.PI * 2)
+      ctx.stroke()
+      line(-44, 0, 44, 0, faint, 1.5)
+      line(0, -44, 0, 44, faint, 1.5)
+
+      const latErr = Math.hypot(dock.lateralX || 0, dock.lateralY || 0)
+      const latInside = latErr < 8
+      if (dock.inEnvelope) {
+        ctx.fillStyle = 'rgba(88,224,158,0.16)'
+        ctx.beginPath()
+        ctx.arc(0, 0, 17.6, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      ctx.strokeStyle = latInside ? emerald : blue
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.arc(0, 0, 17.6, 0, Math.PI * 2)
+      ctx.stroke()
+
+      const lx = T.MathUtils.clamp((dock.lateralX || 0) * 2.2, -40, 40)
+      const ly = T.MathUtils.clamp(-(dock.lateralY || 0) * 2.2, -40, 40)
+      ctx.strokeStyle = dock.inEnvelope ? emerald : gold
+      ctx.lineWidth = 2.6
+      ctx.strokeRect(lx - 8, ly - 8, 16, 16)
+      ctx.fillStyle = dock.inEnvelope ? emerald : gold
+      ctx.fillRect(lx - 1.5, ly - 1.5, 3, 3)
       ctx.restore()
+    } else if (dock && dock.state === 'docked') {
+      const stName = (
+        dock.stationName ||
+        (dock.stationId ? getStationById(dock.stationId)?.name : null) ||
+        getStationForSector(pose.sector)?.name ||
+        'STATION'
+      ).toUpperCase()
+      text(stName, 789, 34, stName.length > 11 ? 20 : 24, blue)
+      drawPill('CLAMPED', 1034, 12, 96, 25, 16, emerald, '#0b2b22', emerald)
+      line(790, 46, 1130, 46, faint, 1.5)
+
+      let filedCount = 0
+      let recCount = 0
+      const allSites = echo?.allSites
+      const totalSites = Array.isArray(allSites) && allSites.length > 0 ? allSites.length : 9
+      if (Array.isArray(allSites)) {
+        for (let i = 0; i < allSites.length; i++) {
+          const st = allSites[i]?.state
+          if (st === 'filed') filedCount++
+          else if (st === 'recorded') recCount++
+        }
+      } else {
+        filedCount = echo?.finale?.totalFiledCount ?? (echo?.receipts?.length || 0)
+      }
+
+      text('FILED ' + filedCount + '/' + totalSites, 789, 82, 23, filedCount >= totalSites ? emerald : cold)
+      // 9-pip constellation ledger
+      for (let i = 0; i < 9; i++) {
+        const px = 980 + i * 17
+        const pipState = Array.isArray(allSites) && allSites[i] ? allSites[i].state : (i < filedCount ? 'filed' : 'available')
+        ctx.fillStyle = pipState === 'filed' ? emerald : pipState === 'recorded' ? gold : dimSeg
+        ctx.fillRect(px, 68, 12, 14)
+      }
+
+      text('PENDING REC', 789, 118, 17, faint)
+      text(String(recCount), 1130, 118, 22, recCount > 0 ? gold : faint, 'right')
+
+      const ctxId = mission?.contextAction?.id
+      let enterLabel = '[ENTER] UNDOCK'
+      let enterCol = blue
+      let enterBg = '#0a2534'
+      if (ctxId === 'transmit' || recCount > 0) {
+        enterLabel = '[ENTER] TRANSMIT'; enterCol = gold; enterBg = '#2c210e'
+      } else if (ctxId === 'finale' || (dock.stationId === 'kepler.meridian' && echo?.finale?.mainAvailable)) {
+        enterLabel = '[ENTER] FINALE'; enterCol = emerald; enterBg = '#0b2b22'
+      }
+      drawPill(enterLabel, 789, 142, 341, 34, 18, enterCol, enterBg, enterCol)
     } else if (nacre && nacre.inGravityWell) {
-      text('NACRE AGL',789,38,25,blue)
-      text(nacre.landed?'LANDED':nacre.safeSlope?'SAFE':'STEEP',1130,38,22,nacre.safeSlope?'#58e09e':'#ff6d57','right')
-      line(790,52,1130,52,faint)
-      text(Math.max(0,Math.round(nacre.aglM))+' M',789,104,38)
-      text('SNK '+nacre.sinkRateMps.toFixed(1)+' M/S',789,140,20,blue)
-      text('SLP '+nacre.slopeDeg.toFixed(1)+'°  GR '+Math.round(nacre.gearDeploy*100)+'%',789,170,19,nacre.safeSlope?cold:'#ff9c66')
+      text('NACRE AGL', 789, 34, 21, blue)
+      let padTxt = 'RIM', padCol = faint, padBg = '#091f2c'
+      if (nacre.landingAssist) {
+        padTxt = 'ASSIST'; padCol = blue; padBg = '#0a2a3b'
+      } else if (nacre.padId === 'rim-pad' || nacre.biome === 'rim-pad') {
+        padTxt = 'RIM'; padCol = emerald; padBg = '#0b2b22'
+      } else if (nacre.padId === 'shadow-basin' || nacre.biome === 'shadow-basin') {
+        padTxt = 'BASIN'; padCol = gold; padBg = '#2c210e'
+      } else if (nacre.targetPadId === 'shadow-basin') {
+        padTxt = 'BASIN'; padCol = faint; padBg = '#091f2c'
+      }
+      drawPill(padTxt, 940, 12, 74, 23, 14, padCol, padBg, padCol)
+      text(nacre.landed ? 'LANDED' : nacre.safeSlope ? 'SAFE' : 'STEEP', 1132, 34, 18, nacre.landed || nacre.safeSlope ? emerald : red, 'right')
+      line(790, 46, 1132, 46, faint, 1.5)
+
+      const agl = Math.max(0, nacre.aglM || 0)
+      const snk = nacre.sinkRateMps || 0
+      const lat = nacre.lateralSpeedMps || 0
+      const gDep = T.MathUtils.clamp(nacre.gearDeploy || 0, 0, 1)
+      const gCmp = T.MathUtils.clamp(nacre.gearCompression || 0, 0, 1)
+      const gearWarn = !nacre.landed && agl < 120 && gDep < 0.7
+      const blinkOn = (Math.floor(time * 4) & 1) === 0
+
+      text(Math.round(agl) + ' M', 789, 86, 33, cold)
+      text('SNK ' + snk.toFixed(1) + ' M/S', 789, 116, 18, snk > 8 ? red : blue)
+      text('LAT ' + lat.toFixed(1) + ' M/S', 789, 142, 18, lat > 6 ? red : cold)
+      text('SLP ' + (nacre.slopeDeg || 0).toFixed(1) + '°', 789, 168, 17, nacre.safeSlope ? cold : '#ff9c66')
+      if (gearWarn && blinkOn) {
+        drawPill('GEAR!', 916, 151, 82, 24, 15, red, '#361312', red)
+      }
+
+      // Logarithmic AGL & Flare Tape (x = 1015..1074, y = 56..178)
+      const yTop = 58, yBot = 176
+      const yGear = altToTapeY(140, yTop, yBot)
+      const yFlare = altToTapeY(25, yTop, yBot)
+      ctx.fillStyle = 'rgba(119,234,255,0.16)'
+      ctx.fillRect(1025, yTop, 4, yGear - yTop)
+      ctx.fillStyle = 'rgba(255,179,83,0.28)'
+      ctx.fillRect(1025, yGear, 4, yFlare - yGear)
+      ctx.fillStyle = 'rgba(88,224,158,0.34)'
+      ctx.fillRect(1025, yFlare, 4, yBot - yFlare)
+
+      line(1030, yTop, 1030, yBot, faint, 2)
+      line(1025, yTop, 1037, yTop, faint, 1.5)
+      line(1025, yGear, 1037, yGear, gold, 1.5)
+      line(1025, yFlare, 1037, yFlare, emerald, 1.5)
+      line(1025, yBot, 1037, yBot, cold, 2)
+      text('1500', 1040, yTop + 4, 11, faint)
+      text('140', 1040, yGear + 4, 11, gold)
+      text('25', 1040, yFlare + 4, 11, emerald)
+      text('0', 1040, yBot + 4, 11, cold)
+
+      const liveY = altToTapeY(agl, yTop, yBot)
+      const liveCol = nacre.landed || agl <= 25 ? emerald : agl <= 140 ? gold : blue
+      ctx.fillStyle = liveCol
+      ctx.beginPath()
+      ctx.moveTo(1029, liveY)
+      ctx.lineTo(1017, liveY - 5)
+      ctx.lineTo(1017, liveY + 5)
+      ctx.closePath()
+      ctx.fill()
+      line(1026, liveY, 1036, liveY, liveCol, 2)
+
+      // 3-Strut Gear Graphic (x = 1076..1135)
+      const gx = 1106, gy = 104
+      const gearCol = gearWarn
+        ? (blinkOn ? red : '#6e2320')
+        : gCmp > 0.05
+          ? emerald
+          : gDep >= 0.98
+            ? blue
+            : gDep > 0.02
+              ? gold
+              : faint
+      // Hull belly silhouette
+      line(gx - 22, gy - 14, gx, gy - 25, cold, 2)
+      line(gx, gy - 25, gx + 22, gy - 14, cold, 2)
+      line(gx - 22, gy - 14, gx + 22, gy - 14, faint, 1.5)
+      // 3 telescoping struts (left, center, right) with compression kinematics
+      const ext = gDep * (26 - gCmp * 9)
+      const footY = gy - 13 + ext
+      const splay = gDep * 6
+      line(gx - 14, gy - 13, gx - 14 - splay, footY, gearCol, 2.5)
+      line(gx - 18 - splay, footY, gx - 10 - splay, footY, gearCol, 2.5)
+      line(gx, gy - 13, gx, footY + gDep * 2, gearCol, 2.5)
+      line(gx - 4, footY + gDep * 2, gx + 4, footY + gDep * 2, gearCol, 2.5)
+      line(gx + 14, gy - 13, gx + 14 + splay, footY, gearCol, 2.5)
+      line(gx + 10 + splay, footY, gx + 18 + splay, footY, gearCol, 2.5)
+      // Pad surface reference line
+      line(gx - 26, gy + 18, gx + 26, gy + 18, gCmp > 0.05 ? emerald : '#254a5c', 1.5)
+      const gLbl = gearWarn
+        ? 'GEAR!'
+        : gCmp > 0.05
+          ? 'CMP'
+          : gDep >= 0.98
+            ? 'DOWN'
+            : gDep > 0.02
+              ? Math.round(gDep * 100) + '%'
+              : 'UP'
+      text(gLbl, gx, 162, gearWarn ? 15 : 13, gearCol, 'center')
     } else {
-      const gateLabel = nav ? nav.targetGateLabel : worlds[pose.dest()].gate
-      const rangeM = nav ? nav.rangeM : pose.distance
-      const relDeg = nav ? Math.round(nav.relativeBearingDeg) : Math.round(Math.atan2(direction.x,-direction.z)*rad)
-      const angle = nav ? nav.relativeBearingDeg / rad : Math.atan2(direction.x,-direction.z)
-      text(gateLabel.toUpperCase(),789,38,25,blue)
-      text(pose.auto?'AUTO':pose.assist===false?'DRF':'NAV',1130,38,22,gold,'right')
-      line(790,52,1130,52,faint)
-      text(distanceText(rangeM).toUpperCase(),789,106,39)
-      const hasEta = nav && nav.etaSec !== null && nav.etaSec < 600
-      text('REL ' + relDeg + '°',789,144,22,blue)
-      text(hasEta ? 'ETA ' + Math.max(1, Math.round(nav.etaSec)) + 'S' : 'ETA --',789,173,18,hasEta ? gold : faint)
+      const wp = mission?.waypoint && mission.waypoint.sectorIndex === pose.sector ? mission.waypoint : null
+      const pending = mission?.pendingAutopilot || mission?.pendingRoute || null
+
+      let gateLabel = nav ? nav.targetGateLabel : worlds[pose.dest()].gate
+      let rangeM = nav ? nav.rangeM : pose.distance
+      let relDeg = nav ? Math.round(nav.relativeBearingDeg) : Math.round(Math.atan2(direction.x, -direction.z) * rad)
+      let angle = nav ? nav.relativeBearingDeg / rad : Math.atan2(direction.x, -direction.z)
+      let etaSec = nav ? nav.etaSec : null
+
+      if (wp && wp.pos) {
+        gateLabel = wp.name || gateLabel
+        const tx = Array.isArray(wp.pos) ? wp.pos[0] : wp.pos.x
+        const ty = Array.isArray(wp.pos) ? wp.pos[1] : wp.pos.y
+        const tz = Array.isArray(wp.pos) ? wp.pos[2] : wp.pos.z
+        direction.set(tx - pos.x, ty - pos.y, tz - pos.z)
+        rangeM = direction.length()
+        let closure = 0
+        if (rangeM > 1e-4) {
+          direction.divideScalar(rangeM)
+          if (pose.vel) closure = pose.vel.x * direction.x + pose.vel.y * direction.y + pose.vel.z * direction.z
+          direction.applyQuaternion(inverse)
+        }
+        angle = Math.atan2(direction.x, -direction.z)
+        relDeg = Math.round(angle * rad)
+        etaSec = closure > 1 ? rangeM / closure : null
+      }
+
+      const rawLabel = String(gateLabel || 'NAV').toUpperCase()
+      const dispLabel = rawLabel.length > 20 ? rawLabel.slice(0, 19) + '…' : rawLabel
+      const titleSize = dispLabel.length > 15 ? 17 : dispLabel.length > 11 ? 20 : 25
+      text(dispLabel, 789, 36, titleSize, blue)
+      text(pose.auto ? 'AUTO' : pose.assist === false ? 'DRF' : wp ? 'WPT' : 'NAV', 1130, 36, 21, gold, 'right')
+      line(790, 48, 1130, 48, faint, 1.5)
+
+      if (pending) {
+        const pSec = pending.sectorName || worlds[pending.sectorIndex]?.gate || ''
+        const rawSub = '→ ' + (pSec ? pSec + ': ' : '') + (pending.name || '')
+        const subText = rawSub.length > 34 ? rawSub.slice(0, 33) + '…' : rawSub
+        text(subText.toUpperCase(), 789, 67, 13, gold)
+      }
+
+      const yDist = pending ? 112 : 106
+      const yRel = pending ? 148 : 144
+      const yEta = pending ? 176 : 173
+      text(distanceText(rangeM).toUpperCase(), 789, yDist, pending ? 34 : 39, cold)
+      const hasEta = etaSec !== null && etaSec < 600
+      text('REL ' + relDeg + '°', 789, yRel, 21, blue)
+      text(hasEta ? 'ETA ' + Math.max(1, Math.round(etaSec)) + 'S' : 'ETA --', 789, yEta, 18, hasEta ? gold : faint)
+
       ctx.save()
-      ctx.translate(1071,121)
-      for(let i=0;i<24;i++){
-        line(0,-54,0,i%6?-47:-40,i%6?faint:cold)
-        ctx.rotate(Math.PI/12)
+      ctx.translate(1071, pending ? 128 : 121)
+      const roseScale = pending ? 0.86 : 1.0
+      for (let i = 0; i < 24; i++) {
+        line(0, -54 * roseScale, 0, (i % 6 ? -47 : -40) * roseScale, i % 6 ? faint : cold)
+        ctx.rotate(Math.PI / 12)
       }
       ctx.rotate(angle)
-      line(0,30,0,-36,gold,5)
-      line(-13,-17,0,-36,gold,5)
-      line(13,-17,0,-36,gold,5)
+      line(0, 30 * roseScale, 0, -36 * roseScale, gold, 5)
+      line(-13 * roseScale, -17 * roseScale, 0, -36 * roseScale, gold, 5)
+      line(13 * roseScale, -17 * roseScale, 0, -36 * roseScale, gold, 5)
       ctx.restore()
     }
-    map.needsUpdate=true
+    map.needsUpdate = true
   }
 }
 
 export function createCockpit() {
   const group=new T.Group()
   group.name='Arclight pilot station'
-  const frame=buildPart('Canopy rails',canopy)
+  const ckSectorTintUniform={value:new T.Vector3(0.32,0.68,0.98)}
+  const frame=buildPart('Canopy rails',canopy,ckSectorTintUniform)
   const canopyGlass=createCanopyGlass()
   frame.add(canopyGlass)
-  const center=buildPart('Attitude indicator',centerPanel)
-  const sides=buildPart('Drive and navigation',flanks)
+  const center=buildPart('Attitude indicator',centerPanel,ckSectorTintUniform)
+  const sides=buildPart('Drive and navigation',flanks,ckSectorTintUniform)
   const refresh=instruments(center,sides)
   group.add(frame,center,sides)
-  function update(time,dt,flight,aspect,mission=null) {
+  function update(time,dt,flight,aspect,mission=null,lightState=null) {
     const ratio=aspect*9/16
     const width=globalThis.innerWidth||1600, height=globalThis.innerHeight||900
     const compact=width<=600 || aspect<.92
@@ -663,12 +1149,59 @@ export function createCockpit() {
     sides.visible=!compact && width>=1220 && height>610
     center.scale.x=compact?ratio*1.94:ratio
     center.scale.y=compact ? .655 : height<575 ? .77 : .97
-    canopyGlass.material.uniforms.uCompact.value = sides.visible ? 0 : 1
+    const gU = canopyGlass.material.uniforms
+    gU.uCompact.value = sides.visible ? 0 : 1
     if (flight && flight.q) {
-      const sunWorld = _sectorSunDirs[flight.sector | 0] || _sectorSunDirs[0]
+      const sunWorld = lightState?.sunDir || _sectorSunDirs[flight.sector | 0] || _sectorSunDirs[0]
       _glassSunView.copy(sunWorld).applyQuaternion(_glassInvQ.copy(flight.q).invert()).normalize()
-      canopyGlass.material.uniforms.uSunDirView.value.copy(_glassSunView)
+      gU.uSunDirView.value.copy(_glassSunView)
     }
+
+    // Sector-aware canopy & metal tint + eclipse attenuation (zero allocations)
+    if (lightState && lightState.planetBounceColor) {
+      const pc = lightState.planetBounceColor
+      const sr = Math.pow(Math.max(0, pc.r || 0), 0.4545)
+      const sg = Math.pow(Math.max(0, pc.g || 0), 0.4545)
+      const sb = Math.pow(Math.max(0, pc.b || 0), 0.4545)
+      _targetSectorTint.set(0.22 + sr * 0.78, 0.22 + sg * 0.78, 0.22 + sb * 0.78)
+    } else {
+      const fb = _sectorTintFallbacks[flight?.sector | 0] || _sectorTintFallbacks[0]
+      _targetSectorTint.copy(fb)
+    }
+    const targetEclipse = T.MathUtils.clamp(lightState?.eclipse ?? 0, 0, 1)
+
+    // Lower-rim MFD bounce state vector: (airbrake, echoActive, alertPulse, boostWarp)
+    const echo = mission?.echo
+    const dock = mission?.docking
+    const nacre = mission?.nacre
+    const hasAlert = Boolean(
+      flight?.depleted ||
+      (flight?.shake || 0) > 0.25 ||
+      (echo?.active && echo.occluded) ||
+      (dock && (dock.abortReason || (dock.state !== 'idle' && dock.state !== 'docked' && ((dock.closureMps || 0) > 10 || Math.abs(dock.rollErrDeg || 0) >= 12)))) ||
+      (nacre && nacre.inGravityWell && !nacre.landed && (!nacre.safeSlope || (nacre.sinkRateMps || 0) > 8 || (nacre.lateralSpeedMps || 0) > 6 || ((nacre.aglM || 0) < 120 && (nacre.gearDeploy || 0) < 0.7)))
+    )
+    const alertPulse = hasAlert ? (0.55 + 0.45 * Math.sin(time * 7.5)) : 0
+    _targetStateFx.set(
+      T.MathUtils.clamp(flight?.airbrake || 0, 0, 1),
+      echo?.active ? 1 : 0,
+      alertPulse,
+      T.MathUtils.clamp(Math.max(flight?.boost || 0, flight?.warp || 0), 0, 1)
+    )
+
+    if (dt > 0) {
+      const kTint = 1 - Math.exp(-4.5 * dt)
+      const kFx = 1 - Math.exp(-8.0 * dt)
+      gU.uSectorTint.value.lerp(_targetSectorTint, kTint)
+      gU.uEclipse.value += (targetEclipse - gU.uEclipse.value) * kTint
+      gU.uStateFx.value.lerp(_targetStateFx, kFx)
+    } else {
+      gU.uSectorTint.value.copy(_targetSectorTint)
+      gU.uEclipse.value = targetEclipse
+      gU.uStateFx.value.copy(_targetStateFx)
+    }
+    ckSectorTintUniform.value.copy(gU.uSectorTint.value).multiplyScalar(1 - gU.uEclipse.value * 0.55)
+
     refresh(time,flight,mission)
   }
   function dispose() {

@@ -383,6 +383,7 @@ function buildMeshes() {
   // Beacon bloom is additive geometry, so an approaching ship sees the
   // light disappear behind the tower without any screen-space filtering.
   function beacon(a, r, z, size) {
+    const ca = Math.cos(a * rad), sa = Math.sin(a * rad);
     for (const side of [-1, 1]) {
       const center = polar(a, r, side * z);
       for (const stretch of [1, 2.5]) {
@@ -393,6 +394,13 @@ function buildMeshes() {
         ];
         for (let i = 0; i < 12; i++) flares.face([center, outer(i), outer(i + 1)], 0xff6709, 1, 0);
       }
+      // Orthogonal radial-axial flare plane so tower strobes stay legible edge-on (+0 draw calls).
+      const ortho = i => {
+        const u = size * Math.cos(i * Math.PI / 6);
+        const v = size * 0.82 * Math.sin(i * Math.PI / 6);
+        return [center[0] + ca * u, center[1] + sa * u, center[2] + v];
+      };
+      for (let i = 0; i < 12; i++) flares.face([center, ortho(i), ortho(i + 1)], 0xff6709, 0.85, 0);
     }
   }
 
@@ -534,7 +542,8 @@ export function createGate() {
     runner.rotation.z -= dt * (.11 + charge * .55);
     corona.material.opacity = .85 + .07 * Math.sin(time * 1.7) + charge * 1.62;
     beacons.material.opacity = .55 + .42 * Math.pow(.5 + .5 * Math.cos(time * 3), 7);
-    lamps.material.color.setRGB(1 + charge * 1.8, 1 + charge * .24, 1);
+    lamps.material.color.setRGB(1.0 + charge * 0.45, 1.16 + charge * 0.52, 1.24 + charge * 0.64);
+    runner.material.color.setRGB(1.08 + charge * 0.48, 1.14 + charge * 0.56, 1.22 + charge * 0.68);
     veil.material.uniforms.uTime.value = time;
     veil.material.uniforms.uIntensity.value = charge;
   }

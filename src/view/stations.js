@@ -163,28 +163,70 @@ function createBatch() {
     }
   }
 
-  // Segmented parabolic dish oriented toward -Y (nadir) or +Z.
-  function dish(cx, cy, cz, radius, depth, radialSegs, ringSteps, hex, rimHex) {
-    const rings = []
-    for (let s = 0; s <= ringSteps; s++) {
+  // Solid segmented parabolic dish oriented toward dirY (-1 nadir or +1 zenith),
+  // with closed triangle-fan apex, offset backing shell, and outer rim skirt (zero center hole or Z-fighting).
+  function dish(cx, cy, cz, radius, depth, radialSegs, ringSteps, hex, rimHex, dirY = -1, thick = 0.45) {
+    const signY = dirY >= 0 ? 1 : -1
+    const apexF = [cx, cy, cz]
+    const apexB = [cx, cy - signY * thick, cz]
+    const ringsF = []
+    const ringsB = []
+    for (let s = 1; s <= ringSteps; s++) {
       const frac = s / ringSteps
-      const r = Math.max(0.8, frac * radius)
-      const y = cy - frac * frac * depth
-      const pts = []
+      const r = frac * radius
+      const yF = cy + signY * frac * frac * depth
+      const yB = yF - signY * thick
+      const ptsF = []
+      const ptsB = []
       for (let i = 0; i < radialSegs; i++) {
         const a = (i / radialSegs) * Math.PI * 2
-        pts.push([cx + Math.cos(a) * r, y, cz + Math.sin(a) * r])
+        const px = cx + Math.cos(a) * r
+        const pz = cz + Math.sin(a) * r
+        ptsF.push([px, yF, pz])
+        ptsB.push([px, yB, pz])
       }
-      rings.push(pts)
+      ringsF.push(ptsF)
+      ringsB.push(ptsB)
     }
-    for (let s = 0; s < ringSteps; s++) {
-      const col = s === ringSteps - 1 ? rimHex : hex
+
+    // Center triangle fan (s = 0 -> 1)
+    const fanCol = ringSteps <= 1 ? rimHex : hex
+    for (let i = 0; i < radialSegs; i++) {
+      const j = (i + 1) % radialSegs
+      if (signY < 0) {
+        face([apexF, ringsF[0][i], ringsF[0][j]], fanCol, 0.72)
+        face([apexB, ringsB[0][j], ringsB[0][i]], C_IRON, 0.52)
+      } else {
+        face([apexF, ringsF[0][j], ringsF[0][i]], fanCol, 0.72)
+        face([apexB, ringsB[0][i], ringsB[0][j]], C_IRON, 0.52)
+      }
+    }
+
+    // Concentric parabolic ring bands (s = 1 -> ringSteps)
+    for (let s = 0; s < ringSteps - 1; s++) {
+      const col = s === ringSteps - 2 ? rimHex : hex
+      const sh = 0.72 + 0.25 * ((s + 1) / ringSteps)
       for (let i = 0; i < radialSegs; i++) {
         const j = (i + 1) % radialSegs
-        const sh = 0.72 + 0.25 * (s / ringSteps)
-        // Concave downward face + structural backing
-        face([rings[s][i], rings[s + 1][i], rings[s + 1][j], rings[s][j]], col, sh)
-        face([rings[s][j], rings[s + 1][j], rings[s + 1][i], rings[s][i]], C_IRON, sh * 0.72)
+        if (signY < 0) {
+          face([ringsF[s][i], ringsF[s + 1][i], ringsF[s + 1][j], ringsF[s][j]], col, sh)
+          face([ringsB[s][j], ringsB[s + 1][j], ringsB[s + 1][i], ringsB[s][i]], C_IRON, sh * 0.72)
+        } else {
+          face([ringsF[s][j], ringsF[s + 1][j], ringsF[s + 1][i], ringsF[s][i]], col, sh)
+          face([ringsB[s][i], ringsB[s + 1][i], ringsB[s + 1][j], ringsB[s][j]], C_IRON, sh * 0.72)
+        }
+      }
+    }
+
+    // Closed outer rim skirt joining front parabolic rim to offset structural backing
+    const outerF = ringsF[ringSteps - 1]
+    const outerB = ringsB[ringSteps - 1]
+    for (let i = 0; i < radialSegs; i++) {
+      const j = (i + 1) % radialSegs
+      if (signY < 0) {
+        face([outerF[i], outerB[i], outerB[j], outerF[j]], rimHex, 0.86)
+      } else {
+        face([outerF[i], outerF[j], outerB[j], outerB[i]], rimHex, 0.86)
       }
     }
   }
@@ -328,16 +370,16 @@ function createApproachFxBatch() {
             // Refined volumetric holographic approach chevrons (sharp laser core + delicate translucent halo + tapered tips).
             float edge = clamp(1.0 - abs(vUv.y * 2.0 - 1.0), 0.0, 1.0);
             float endFade = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.84, vUv.x);
-            float coreLine = pow(edge, 3.4);
-            float haloLine = pow(edge, 1.25) * 0.22;
+            float coreLine = pow(max(edge, 1e-4), 3.4);
+            float haloLine = pow(max(edge, 1e-4), 1.25) * 0.22;
             float wave = fract(phase + uTime * 0.44);
             float sDist = (wave - 0.5) * 4.2;
             float sweep = 0.36 + 0.96 * exp(-(sDist * sDist));
             float scanline = 0.86 + 0.14 * sin(vUv.x * 46.0 - uTime * 6.5);
             alpha = (coreLine * 0.82 + haloLine) * endFade * sweep * scanline * 0.76 * uIntensity;
             col = mix(col, vec3(0.88, 0.98, 1.0), coreLine * 0.42) * (1.05 + 0.42 * sweep);
-          } else {
-            // Beacon flare or telemetry link cone.
+          } else if (kind < 2.5) {
+            // Steady pulsing warning beacon flare.
             vec2 p = vUv * 2.0 - 1.0;
             float r2 = dot(p, p);
             float flare = exp(-r2 * 4.8);
@@ -345,6 +387,20 @@ function createApproachFxBatch() {
             float blink = 0.38 + 0.62 * pow(sBlink, 5.0);
             alpha = flare * blink * uIntensity;
             col *= (1.15 + 0.55 * blink);
+          } else {
+            // Smooth conical downward telemetry beam with travelling scanline data pulses.
+            float across = abs(vUv.x * 2.0 - 1.0);
+            float along = clamp(vUv.y, 0.0, 1.0);
+            float radialCore = exp(-across * across * 6.5);
+            float radialEdge = smoothstep(1.0, 0.12, across);
+            float axialFade = smoothstep(0.0, 0.04, along) * pow(max(1.0 - along, 1e-4), 1.45);
+            float pulseWave = fract(along * 3.5 - uTime * 0.55 + phase);
+            float pDist = (pulseWave - 0.5) * 7.5;
+            float dataPulse = exp(-(pDist * pDist));
+            float scanline = 0.82 + 0.18 * sin(along * 78.0 - uTime * 9.5);
+            float beam = (radialCore * 0.65 + radialEdge * 0.24) * axialFade;
+            alpha = beam * (0.42 + 0.68 * dataPulse) * scanline * 0.62 * uIntensity;
+            col = mix(col, vec3(0.84, 0.99, 1.0), radialCore * (0.35 + 0.45 * dataPulse));
           }
 
           if (alpha < 0.004) discard;
@@ -633,8 +689,8 @@ function makeHullMaterial(roughness = 0.48, metalness = 0.54, opts = {}) {
           float stWinAllow = stVertWall * stHullGate * smoothstep(0.4, 0.8, vHullHabitable);
 
           if (stWinAllow > 0.01) {
-            float domX = smoothstep(0.56, 0.78, stTriW.x);
-            float domZ = smoothstep(0.56, 0.78, stTriW.z);
+            float domX = smoothstep(0.44, 0.68, stTriW.x);
+            float domZ = smoothstep(0.44, 0.68, stTriW.z);
             float inX = smoothstep(0.44, 0.64, stNrmX.b);
             float inZ = smoothstep(0.44, 0.64, stNrmZ.b);
             float gX = 0.0, fX = 0.0, gZ = 0.0, fZ = 0.0;
@@ -847,8 +903,10 @@ function buildMeridian() {
     // Chamfered mouth armor cowls & dorsal telemetry arrays flanking bay entrance
     hull.cylinder(sx * 18.6, 8.6, bayZ1 - 6.0, 2.6, 1.4, 14.0, 8, C_TITAN, 'z', true, 0.94)
     hull.cylinder(sx * 18.6, -8.2, bayZ1 - 6.0, 2.6, 1.4, 14.0, 8, C_IRON, 'z', true, 0.88)
-    hull.beam([sx * 17.8, 10.2, bayZ1 - 16], [sx * 24.5, 14.5, bayZ1 - 12], 0.55, C_ALLOY, 6)
-    hull.dish(sx * 25.0, 15.0, bayZ1 - 11.5, 3.6, 1.1, 10, 3, C_PEARL, C_ORANGE)
+    hull.beam([sx * 17.8, 10.2, bayZ1 - 16], [sx * 25.0, 14.65, bayZ1 - 11.5], 0.55, C_ALLOY, 6)
+    hull.dish(sx * 25.0, 15.0, bayZ1 - 11.5, 3.6, 1.1, 10, 3, C_PEARL, C_ORANGE, 1, 0.35)
+    hull.beam([sx * 25.0, 15.0, bayZ1 - 11.5], [sx * 25.0, 17.5, bayZ1 - 11.5], 0.16, C_ALLOY, 6)
+    hull.cylinder(sx * 25.0, 17.6, bayZ1 - 11.5, 0.36, 0.24, 0.45, 6, C_CARBON, 'y')
     for (let z = 64; z <= 154; z += 18) {
       hull.beam([sx * 18.8, -7.3, z], [sx * 18.8, 7.5, z], 0.50, C_IRON, 6)
       hull.beam([sx * 16.8, -7.1, z - 8], [sx * 18.8, 0.0, z], 0.32, C_CARBON, 4)
@@ -1045,26 +1103,38 @@ function buildSpindle() {
   hull.box(0, -8.0, 34, 34, 4.0, 42, C_CARBON)
   addBerthMarkers(hull, emissives, -6, 34, 54)
   hull.box(0, 8.0, 34, 34, 4.0, 42, C_PEARL)
-  // Chamfered cryo-lock blast doors at rear bulkhead & interior bay ceiling/deck ribbing
-  hull.box(0, 0, 13.4, 27, 12.6, 1.4, C_IRON)
-  hull.box(-4.4, 0, 14.15, 7.8, 7.6, 0.65, C_TITAN)
-  hull.box(4.4, 0, 14.15, 7.8, 7.6, 0.65, C_TITAN)
-  hull.box(0, 0, 14.25, 0.5, 8.0, 0.5, C_SHADOW)
-  for (let z = 19; z <= 51; z += 8) {
+  // Chamfered cryo-lock blast doors shifted cleanly ahead of r=18 central core + interior bay ceiling/deck ribbing
+  hull.box(0, 0, 18.2, 27, 12.6, 1.4, C_IRON)
+  hull.box(-4.4, 0, 18.95, 7.8, 7.6, 0.65, C_TITAN)
+  hull.box(4.4, 0, 18.95, 7.8, 7.6, 0.65, C_TITAN)
+  hull.box(0, 0, 19.05, 0.5, 8.0, 0.5, C_SHADOW)
+  for (let z = 23; z <= 51; z += 7) {
     hull.box(0, 5.85, z, 26.2, 0.65, 1.0, C_IRON)
     hull.box(0, -5.92, z, 15.0, 0.16, 0.7, C_TITAN)
   }
   for (const sx of [-1, 1]) {
     hull.box(sx * 15.5, 0, 34, 4.5, 16, 42, C_CHALK)
     hull.box(sx * 13.0, 0, 53.5, 1.4, 12.2, 3.6, C_ORANGE)
-    for (let z = 19; z <= 51; z += 8) {
+    for (let z = 23; z <= 51; z += 7) {
       hull.box(sx * 13.15, 0, z, 0.75, 11.8, 0.95, C_CARBON)
     }
     emissives.box(sx * 12.6, 5.0, 36, 0.5, 0.7, 32, C_AMBER)
     emissives.box(sx * 12.6, -5.0, 36, 0.5, 0.6, 32, C_ICE)
     hull.beam([sx * 15, 0, 55], [sx * 18, 0, 138], 0.9, C_TITAN, 4)
+    hull.beam([sx * 15.2, -5.4, 55], [sx * 18.0, -5.4, 138], 0.55, C_TITAN, 4)
+    hull.beam([sx * 15.2, 5.4, 55], [sx * 18.0, 5.4, 138], 0.55, C_TITAN, 4)
+    // Paired vertical bay-mouth stanchions & amber collar accents along approach frame (z = 72..136, step 16 m)
+    for (let z = 72; z <= 136; z += 16) {
+      const t = (z - 55) / (138 - 55)
+      const rx = sx * (15 + 3 * t)
+      hull.beam([rx, -5.8, z], [rx, 5.8, z], 0.55, C_IRON, 6)
+      hull.beam([rx, -5.4, z - 6], [rx, 0, z], 0.30, C_CARBON, 4)
+      hull.beam([rx, 5.4, z - 6], [rx, 0, z], 0.30, C_CARBON, 4)
+      hull.cylinder(rx, 0, z, 1.15, 0.9, 2.4, 8, C_CARBON, 'y', true, 0.92)
+      hull.cylinder(rx, 0, z, 1.28, 1.28, 0.65, 8, C_AMBER, 'y', true, 1.0)
+    }
   }
-  emissives.box(0, 0, 14.65, 16, 1.4, 0.5, C_AMBER)
+  emissives.box(0, 0, 19.45, 16, 1.4, 0.5, C_AMBER)
 
   // Amber sequential guide beacons & chevrons along +Z approach lane
   for (let i = 0; i < 10; i++) {
@@ -1079,12 +1149,18 @@ function buildSpindle() {
     fx.chevron(0, 0, 132 - i * 18, 12.5 - i * 0.4, 5.8, 0.82, C_AMBER, i / 5)
   }
 
-  // Central rotating cryo-separator drum around X axis
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2
-    const cy = Math.cos(a) * 28, cz = Math.sin(a) * 28
-    drum.box(0, cy, cz, 72, 7.5, 7.5, i % 2 ? C_PEARL : C_ALLOY)
-    drum.box(0, cy * 1.15, cz * 1.15, 18, 3.2, 3.2, C_ORANGE)
+  // Twin counter-phased cryo-separator rings flanking docking bay cleanly at x = -36 and x = +36
+  // (x span [28..44]: clear of bay walls +/-17.75, outer core step +/-45, bulkheads +/-49, and baffles |y|=34)
+  for (const [rx, phaseOff] of [[-36, 0], [36, Math.PI / 6]]) {
+    drum.cylinder(rx, 0, 0, 19.4, 19.4, 13, 12, C_IRON, 'x', false)
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + phaseOff
+      const ca = Math.cos(a), sa = Math.sin(a)
+      const cy = ca * 27.2, cz = sa * 27.2
+      drum.beam([rx, ca * 18.8, sa * 18.8], [rx, cy, cz], 0.85, C_IRON, 4)
+      drum.box(rx, cy, cz, 16, 6.2, 6.2, i % 2 ? C_PEARL : C_ALLOY)
+      drum.box(rx, ca * 30.4, sa * 30.4, 10, 2.4, 2.4, C_ORANGE)
+    }
   }
 
   const hullMat = makeHullMaterial(0.45, 0.58)
@@ -1194,8 +1270,9 @@ function buildCairn() {
     hull.beam([x * 0.55, 2, z * 0.55], [x, 2, z], 1.4, C_TITAN, 4)
   }
 
-  // Command Tower & Thermal Shield Collar at top (+Y)
+  // Command Tower, Habitable Observation Collar & Thermal Shield Collar at top (+Y)
   hull.cylinder(0, 88, 0, 24, 18, 22, 10, C_CARBON, 'y')
+  hull.cylinder(0, 85.5, 0, 24.4, 24.4, 11.0, 16, C_TITAN, 'y', true, 1.08, 1)
   hull.ring(0, 74, 0, 20, 34, 3.2, 16, C_ORANGE, 'y')
   emissives.box(0, 94, 19.5, 14, 1.8, 0.8, C_AMBER)
   emissives.box(0, 94, -19.5, 14, 1.8, 0.8, C_AMBER)
@@ -1222,6 +1299,17 @@ function buildCairn() {
     }
     emissives.box(sx * 13.0, 6.5, 36, 0.5, 0.7, 26, C_CYAN)
     emissives.box(sx * 13.0, -9.5, 36, 0.5, 0.7, 26, C_AMBER)
+    // Paired approach rails & cross-stanchions anchoring Cairn's approach rabbit lights
+    hull.beam([sx * 16.2, -9.2, 51], [sx * 16.2, -9.2, 138], 0.78, C_TITAN, 4)
+    hull.beam([sx * 16.2, 6.2, 51], [sx * 16.2, 6.2, 138], 0.78, C_TITAN, 4)
+    for (let z = 62; z <= 136; z += 18.5) {
+      hull.beam([sx * 16.2, -9.6, z], [sx * 16.2, 6.6, z], 0.52, C_IRON, 4)
+      hull.beam([sx * 16.2, -9.2, z - 9], [sx * 16.2, 6.2, z], 0.30, C_CARBON, 4)
+      hull.cylinder(sx * 16.2, -1.5, z, 1.05, 1.05, 2.2, 8, C_CARBON, 'y', true, 0.9)
+      hull.cylinder(sx * 16.2, -1.5, z, 1.18, 1.18, 0.55, 8, C_ORANGE, 'y', true, 1.0)
+    }
+    emissives.box(sx * 16.2, 6.2, 139, 1.5, 1.5, 1.5, C_CYAN)
+    fx.strobe(sx * 16.2, 6.2, 140, 4.2, C_CYAN, sx > 0 ? 0.0 : 0.5, 2)
   }
   emissives.box(0, -2, 18.4, 14, 1.2, 0.5, C_CYAN)
 
@@ -1237,14 +1325,14 @@ function buildCairn() {
   for (let i = 0; i < 5; i++) {
     fx.chevron(0, -2, 130 - i * 17, 12.2, 6.4, 0.82, i % 2 ? C_AMBER : C_CYAN, i / 5)
   }
-  // Faint downward nadir telemetry beam from below gantry
+  // Conical nadir telemetry beam emitted cleanly from the surface-link dish emitter (y = -124 -> -260)
   fx.quad(
-    [[-3.2, -96, 0], [3.2, -96, 0], [18, -220, 0], [-18, -220, 0]],
-    C_CYAN, 0.3, 2
+    [[-2.4, -124, 0], [2.4, -124, 0], [20, -260, 0], [-20, -260, 0]],
+    C_CYAN, 0.3, 3
   )
   fx.quad(
-    [[0, -96, -3.2], [0, -96, 3.2], [0, -220, 18], [0, -220, -18]],
-    C_CYAN, 0.3, 2
+    [[0, -124, -2.4], [0, -124, 2.4], [0, -260, 20], [0, -260, -20]],
+    C_CYAN, 0.3, 3
   )
 
   // Massive Parabolic Surface Telemetry Dish mounted at nadir (-Y)
@@ -1398,13 +1486,35 @@ export function createRelayBeacon() {
   // Pearl-white & hazard-orange serial shroud around central core
   core.box(0, 4.5, 4.6, 4.4, 6.5, 1.4, C_PEARL)
   core.box(0, 4.5, -4.6, 4.4, 6.5, 1.4, C_ORANGE)
-  // Three radial solar/radiator spars (one slightly canted to convey derelict wear)
+  // Three radial solar/radiator spars (one slightly canted to convey derelict wear) with properly radial/tangent-aligned panels
+  function orientedPanel(cx, cy, cz, rx, ry, rz, ux, uy, uz, tx, ty, tz, hR, hU, hT, hex) {
+    const pt = (lr, lu, lt) => [
+      cx + rx * lr + ux * lu + tx * lt,
+      cy + ry * lr + uy * lu + ty * lt,
+      cz + rz * lr + uz * lu + tz * lt
+    ]
+    core.face([pt(-hR, hU, hT), pt(hR, hU, hT), pt(hR, hU, -hT), pt(-hR, hU, -hT)], hex, 1.0)
+    core.face([pt(-hR, -hU, -hT), pt(hR, -hU, -hT), pt(hR, -hU, hT), pt(-hR, -hU, hT)], hex, 0.58)
+    core.face([pt(-hR, -hU, hT), pt(hR, -hU, hT), pt(hR, hU, hT), pt(-hR, hU, hT)], hex, 0.88)
+    core.face([pt(hR, -hU, -hT), pt(-hR, -hU, -hT), pt(-hR, hU, -hT), pt(hR, hU, -hT)], hex, 0.72)
+    core.face([pt(hR, -hU, hT), pt(hR, -hU, -hT), pt(hR, hU, -hT), pt(hR, hU, hT)], hex, 0.84)
+    core.face([pt(-hR, -hU, -hT), pt(-hR, -hU, hT), pt(-hR, hU, hT), pt(-hR, hU, -hT)], hex, 0.76)
+  }
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2
     const tilt = i === 1 ? 3.8 : 0
     const c = Math.cos(a), s = Math.sin(a)
-    core.beam([c * 4.6, 0, s * 4.6], [c * 21, tilt, s * 21], 0.55, C_TITAN, 4)
-    core.box(c * 14.5, tilt * 0.65, s * 14.5, 7.2, 4.6, 0.7, i === 1 ? C_IRON : C_BRONZE)
+    const ax = c * 4.6, az = s * 4.6
+    const bx = c * 21, by = tilt, bz = s * 21
+    core.beam([ax, 0, az], [bx, by, bz], 0.55, C_TITAN, 4)
+    // Right-handed spar basis (R along spar, T horizontal tangent, U = T x R panel height)
+    const rLen = Math.hypot(bx - ax, by, bz - az) || 1
+    const rx = (bx - ax) / rLen, ry = by / rLen, rz = (bz - az) / rLen
+    const tx = -s, ty = 0, tz = c
+    const ux = ty * rz - tz * ry, uy = tz * rx - tx * rz, uz = tx * ry - ty * rx
+    const cx = ax + rx * 9.8, cy = ry * 9.8, cz = az + rz * 9.8
+    orientedPanel(cx, cy, cz, rx, ry, rz, ux, uy, uz, tx, ty, tz, 4.1, 2.35, 0.34, i === 1 ? C_IRON : C_BRONZE)
+    orientedPanel(cx, cy, cz, rx, ry, rz, ux, uy, uz, tx, ty, tz, 4.2, 0.32, 0.44, i === 1 ? C_TITAN : C_GOLD_FOIL)
   }
 
   const coreMat = makeHullMaterial(0.56, 0.52, { windows: false, panelScale: 0.42 })
@@ -1442,7 +1552,7 @@ export function createRelayBeacon() {
 
       void main() {
         // Dark metallic base when derelict, igniting into vivid HDR cyan/amber transceiver rings when repaired.
-        float angle = atan(vPos.z, vPos.x);
+        float angle = length(vPos) < 9.8 ? atan(vPos.y, vPos.x) : atan(vPos.z, vPos.x);
         float seg = smoothstep(0.15, 0.55, sin(angle * 6.0 - uTime * 3.2) * 0.5 + 0.5);
         float faultBase = max(0.5 + 0.5 * sin(uTime * 1.9 + sin(uTime * 7.3)), 1e-4);
         float faultFlicker = pow(faultBase, 9.0) * 0.35;

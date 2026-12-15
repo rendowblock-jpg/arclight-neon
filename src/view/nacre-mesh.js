@@ -568,28 +568,30 @@ function createNacreTerrainMaterial(contact, axis) {
         // Dramatic low-angle airless lunar raking sunlight on Rim Observatory while Shadow Basin remains in canyon night.
         vec3 radUp = normalize(vWorldPos - vec3(${NACRE_CENTER.x.toFixed(1)}, ${NACRE_CENTER.y.toFixed(1)}, ${NACRE_CENTER.z.toFixed(1)}));
         vec3 sunDir = normalize(mix(uSunDir, normalize(vec3(0.86, 0.30, -0.18)), 0.78));
+        float orbitSmooth = smoothstep(4200.0, 9500.0, camDist);
+        vec3 litN = normalize(mix(n, radUp, orbitSmooth * 0.36));
         float horizonVis = smoothstep(-0.14, 0.16, dot(radUp, sunDir));
         float canyonShadow = 1.0 - basinMask * 0.86;
-        float ndl = max(0.0, dot(n, sunDir)) * horizonVis * canyonShadow * (1.0 - 0.9 * uEclipse);
+        float ndl = max(0.0, dot(litN, sunDir)) * horizonVis * canyonShadow * (1.0 - 0.9 * uEclipse);
 
         // Powdery lunar regolith Oren-Nayar falloff + opposition backscatter surge (NaN-safe).
-        float ndv = clamp(dot(n, viewDir), 0.0, 1.0);
+        float ndv = clamp(dot(litN, viewDir), 0.0, 1.0);
         float backscatter = pow(max(dot(viewDir, sunDir) * 0.5 + 0.5, 1e-4), 4.0) * 0.22 * (1.0 - slopeRock * 0.6);
         float powder = ndl > 1e-4 ? pow(ndl, 0.72) * (0.86 + 0.26 * (1.0 - ndv) + backscatter) : 0.0;
 
         // Warm crimson-rust Umbra planetshine illuminating Nacre's right-facing hemisphere.
         vec3 planetDir = normalize(vec3(0.84, -0.24, 0.48));
-        float planetBounce = smoothstep(-0.28, 0.88, dot(n, planetDir)) * (1.0 - 0.55 * basinMask);
+        float planetBounce = smoothstep(-0.28, 0.88, dot(litN, planetDir)) * (1.0 - 0.55 * basinMask);
         vec3 hemi = uBounceColor * (0.045 + 0.19 * planetBounce)
-                  + uZenithColor * (0.045 + 0.055 * clamp(dot(n, radUp) * 0.5 + 0.5, 0.0, 1.0));
+                  + uZenithColor * (0.045 + 0.055 * clamp(dot(litN, radUp) * 0.5 + 0.5, 0.0, 1.0));
         vec3 lit = albedo * (uSunColor * powder * 2.48 + hemi);
 
         // Sparkling silicate dust micro-glints & dark basalt rock sheen on sunlit slopes up close!
         if (ndl > 0.01) {
           vec3 halfRaw = sunDir + viewDir;
           float hLen = length(halfRaw);
-          vec3 halfV = hLen > 1e-4 ? halfRaw / hLen : n;
-          float ndh = max(dot(n, halfV), 0.0);
+          vec3 halfV = hLen > 1e-4 ? halfRaw / hLen : litN;
+          float ndh = max(dot(litN, halfV), 0.0);
           float cliffSpec = ndh > 1e-4 ? pow(ndh, 28.0) * slopeRock * 0.26 * ndl : 0.0;
 
           float glintVis = 1.0 - smoothstep(20.0, 220.0, camDist);

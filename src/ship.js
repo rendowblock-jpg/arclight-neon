@@ -569,7 +569,7 @@ function createHardwareBuilder() {
  *    redirect the ion exhaust stream while dorsal & lateral cascade louver doors flare open +33 deg,
  *    revealing recessed glowing plasma cascade vanes.
  */
-function buildAirbrakes(airbrakeUniform, brakeLoadUniform) {
+function buildAirbrakes(airbrakeUniform, brakeLoadUniform, heatUniform) {
   const b = createHardwareBuilder()
   const xAxis = [1, 0, 0]
   const yAxis = [0, 1, 0]
@@ -607,10 +607,13 @@ function buildAirbrakes(airbrakeUniform, brakeLoadUniform) {
     }
     b.box(nx, -0.925, 5.20, 2.24, 0.045, 0.80, carbon, botPivot, xAxis, -0.88, 1.0, gold, carbon, botSlide)
 
-    // 3. TELESCOPING HYDRAULIC ACTUATOR LINKAGE RODS (extraVal = 4.0: pure aft translation along nacelle rails)
+    // 3. STATIONARY HYDRAULIC CYLINDER BARRELS + TELESCOPING CHROME PISTON RODS (extraVal = 4.0)
+    // Barrels stay anchored on nacelle flanks; chrome rods slide cleanly from barrels into clamshell trunnion clevis.
     for (const sideArm of [-1.32, 1.32]) {
-      b.box(nx + sideArm, 0.34, 5.02, 0.085, 0.085, 0.92, silver, zeroPivot, xAxis, 0, 4.0, silver, alloy, [0, 0, 0.76])
-      b.box(nx + sideArm, -0.42, 5.02, 0.085, 0.085, 0.92, silver, zeroPivot, xAxis, 0, 4.0, silver, alloy, [0, 0, 0.76])
+      b.box(nx + sideArm, 0.38, 4.62, 0.15, 0.15, 0.84, carbon, zeroPivot, xAxis, 0, 4.0, steel, shadow, [0, 0, 0])
+      b.box(nx + sideArm, -0.46, 4.62, 0.15, 0.15, 0.84, carbon, zeroPivot, xAxis, 0, 4.0, shadow, steel, [0, 0, 0])
+      b.box(nx + sideArm, 0.38, 4.86, 0.082, 0.082, 0.76, silver, zeroPivot, xAxis, 0, 4.0, silver, alloy, [0, 0, 0.44])
+      b.box(nx + sideArm, -0.46, 4.86, 0.082, 0.082, 0.76, silver, zeroPivot, xAxis, 0, 4.0, silver, alloy, [0, 0, 0.44])
     }
 
     // 4. DORSAL & OUTBOARD CASCADE REVERSER LOUVER DOORS (extraVal = 2.0) + RECESSED GLOWING CASCADE VANES (extraVal = 3.0)
@@ -639,6 +642,7 @@ function buildAirbrakes(airbrakeUniform, brakeLoadUniform) {
     const skin = getPBRTexturesSync()
     shader.uniforms.uAirbrake = airbrakeUniform
     shader.uniforms.uBrakeLoad = brakeLoadUniform
+    shader.uniforms.uHeat = heatUniform
     shader.uniforms.uSkinAlb = { value: skin.shipSkinAlbedo }
     shader.vertexShader = `
       uniform float uAirbrake;
@@ -682,6 +686,7 @@ function buildAirbrakes(airbrakeUniform, brakeLoadUniform) {
     shader.fragmentShader = `
       uniform float uAirbrake;
       uniform float uBrakeLoad;
+      uniform float uHeat;
       uniform sampler2D uSkinAlb;
       varying float vPartKind;
       varying vec2 vPanelUv;
@@ -695,15 +700,16 @@ function buildAirbrakes(airbrakeUniform, brakeLoadUniform) {
       .replace('#include <emissivemap_fragment>', `
         #include <emissivemap_fragment>
         float loadBoost = 0.42 + 0.95 * uBrakeLoad;
+        vec3 thermalSoak = vec3(1.25, 0.34, 0.06) * uHeat * 0.65;
         if (vPartKind > 0.5 && vPartKind < 1.5) {
           float glow = smoothstep(0.18, 0.95, uAirbrake) * loadBoost;
           vec3 plasmaBounce = mix(vec3(0.22, 0.78, 1.15), vec3(0.82, 0.97, 1.35), clamp(uBrakeLoad, 0.0, 1.0));
           vec3 heatEdge = vec3(1.15, 0.44, 0.10) * (0.28 * uBrakeLoad);
-          totalEmissiveRadiance += (plasmaBounce + heatEdge) * glow * 1.15;
+          totalEmissiveRadiance += (plasmaBounce + heatEdge) * glow * 1.15 + thermalSoak;
         }
         if (vPartKind > 2.5 && vPartKind < 3.5) {
           float ventGlow = smoothstep(0.14, 0.85, uAirbrake) * loadBoost;
-          totalEmissiveRadiance += mix(vec3(0.18, 0.75, 1.25), vec3(0.95, 0.98, 1.40), uBrakeLoad) * ventGlow * 1.45;
+          totalEmissiveRadiance += mix(vec3(0.18, 0.75, 1.25), vec3(0.95, 0.98, 1.40), uBrakeLoad) * ventGlow * 1.45 + thermalSoak;
         }
       `)
   }
@@ -721,8 +727,8 @@ function buildLandingGear(gearUniform, compressUniform) {
   const b = createHardwareBuilder()
 
   const struts = [
-    // Nose gear: folds aft into forward keel bay
-    { x: 0, y: -0.56, z: -4.45, drop: 1.76, stowAngle: 1.54, padW: 0.72, padL: 0.92 },
+    // Nose gear: folds aft cleanly into deep keel bay
+    { x: 0, y: -0.56, z: -4.45, drop: 1.76, stowAngle: -1.54, padW: 0.72, padL: 0.92 },
     // Main port & starboard gear: fold forward into nacelle belly wells
     { x: -3.22, y: -0.94, z: 1.92, drop: 1.42, stowAngle: -1.52, padW: 0.88, padL: 1.12 },
     { x: 3.22, y: -0.94, z: 1.92, drop: 1.42, stowAngle: -1.52, padW: 0.88, padL: 1.12 }
@@ -741,10 +747,19 @@ function buildLandingGear(gearUniform, compressUniform) {
     b.box(st.x, footY + lowerLen * 0.55, st.z, 0.16, lowerLen, 0.16, silver, piv, ax, st.stowAngle, 1)
     b.box(st.x, footY + 0.10, st.z, st.padW, 0.14, st.padL, carbon, piv, ax, st.stowAngle, 1, alloy, shadow)
     b.box(st.x, footY + 0.18, st.z, st.padW * 0.74, 0.08, st.padL * 0.74, gold, piv, ax, st.stowAngle, 1)
+    // 2 flush pad-contact beacon LED blocks per footpad (aExtra = 2.0, +0 draw calls)
+    for (const sx of [-1, 1]) {
+      b.box(st.x + sx * (st.padW * 0.46), footY + 0.13, st.z, 0.11, 0.065, st.padL * 0.46, shadow, piv, ax, st.stowAngle, 2.0)
+    }
   }
 
-  const mat = new THREE.MeshPhongMaterial({ vertexColors: true, specular: 0x62707d, shininess: 48 })
-  mat.customProgramCacheKey = () => 'arclight-gear-v1'
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    metalness: 0.58,
+    roughness: 0.38,
+    envMapIntensity: 0.9
+  })
+  mat.customProgramCacheKey = () => 'arclight-gear-v2'
   mat.onBeforeCompile = shader => {
     shader.uniforms.uGear = gearUniform
     shader.uniforms.uCompress = compressUniform
@@ -754,6 +769,7 @@ function buildLandingGear(gearUniform, compressUniform) {
       attribute vec3 aPivot;
       attribute vec4 aAxisAngle;
       attribute float aExtra;
+      varying float vGearPart;
       vec3 rotGear(vec3 v, vec3 k, float a) {
         float c = cos(a), s = sin(a);
         return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c);
@@ -766,12 +782,31 @@ function buildLandingGear(gearUniform, compressUniform) {
       `)
       .replace('#include <begin_vertex>', `
         #include <begin_vertex>
+        vGearPart = aExtra;
         float swingAng = (1.0 - smoothstep(0.0, 0.75, uGear)) * aAxisAngle.w;
         float tele = 1.0 - smoothstep(0.55, 1.0, uGear);
         vec3 rel = transformed - aPivot;
-        // Retract lower oleo piston cleanly during fold, and compress hydraulically on touchdown.
-        rel.y += aExtra * (tele * 0.42 + uCompress * 0.34);
+        // Retract lower oleo piston & pad beacons cleanly during fold, and compress hydraulically on touchdown.
+        rel.y += step(0.5, aExtra) * (tele * 0.42 + uCompress * 0.34);
         transformed = aPivot + rotGear(rel, aAxisAngle.xyz, swingAng);
+      `)
+    shader.fragmentShader = `
+      uniform float uGear;
+      uniform float uCompress;
+      varying float vGearPart;
+    ` + shader.fragmentShader
+      .replace('#include <emissivemap_fragment>', `
+        #include <emissivemap_fragment>
+        if (vGearPart > 1.5) {
+          float locked = smoothstep(0.88, 0.94, uGear);
+          float wow = smoothstep(0.05, 0.12, uCompress);
+          vec3 transitAmber = vec3(1.55, 0.86, 0.14);
+          vec3 downCyan = vec3(0.32, 1.32, 1.55);
+          vec3 wowEmerald = vec3(0.18, 1.65, 0.72);
+          vec3 ledCol = mix(transitAmber, downCyan, locked);
+          ledCol = mix(ledCol, wowEmerald, wow * locked);
+          totalEmissiveRadiance += ledCol * smoothstep(0.04, 0.18, uGear);
+        }
       `)
   }
 
@@ -952,12 +987,12 @@ function propulsion() {
     { pos: [3.43, -0.84, 5.56], dir: [0.18, -0.68, -0.71], scale: 1.08 },
     { pos: [3.43, 0.94, 4.46], dir: [0.22, 0.74, -0.63], scale: 0.96 },
     { pos: [4.78, -0.04, 4.52], dir: [0.78, 0.08, -0.62], scale: 1.14 },
-    { pos: [4.48, 0.20, 0.75], dir: [0.34, 0.06, -0.94], scale: 0.86 },
+    { pos: [4.48, 0.20, 1.22], dir: [0.34, 0.06, -0.94], scale: 0.86 },
     { pos: [-3.43, 0.76, 5.56], dir: [-0.18, 0.68, -0.71], scale: 1.08 },
     { pos: [-3.43, -0.84, 5.56], dir: [-0.18, -0.68, -0.71], scale: 1.08 },
     { pos: [-3.43, 0.94, 4.46], dir: [-0.22, 0.74, -0.63], scale: 0.96 },
     { pos: [-4.78, -0.04, 4.52], dir: [-0.78, 0.08, -0.62], scale: 1.14 },
-    { pos: [-4.48, 0.20, 0.75], dir: [-0.34, 0.06, -0.94], scale: 0.86 }
+    { pos: [-4.48, 0.20, 1.22], dir: [-0.34, 0.06, -0.94], scale: 0.86 }
   ]
   for (let i = 0; i < REVERSER_PLUMES.length; i++) {
     const m = REVERSER_PLUMES[i]
@@ -1037,8 +1072,8 @@ function propulsion() {
           rcsAmp = lookupRcs(rcsIdx);
           p.y = .5 + .5 * uv.y;
           if (rcsAmp > 0.01) {
-            float len = 0.65 + rcsAmp * 1.85;
-            float spread = (0.14 + 0.24 * p.y) * (0.7 + 0.45 * rcsAmp);
+            float len = 0.72 + rcsAmp * 1.95;
+            float spread = (0.17 + 0.28 * p.y) * (0.76 + 0.48 * rcsAmp);
             vec3 jet = position + rcsDir * (p.y * len) + rcsSide * (uv.x * spread);
             mv = modelViewMatrix * vec4(jet, 1.);
           }
@@ -1071,8 +1106,12 @@ function propulsion() {
                         +.06*sin(across*38.+t*2.4);
           float plume = exp(-5.65*across*across) * stream;
           float core = (1.-smoothstep(.12,.65,abs(across)))*(1.-t);
-          light = mix(vec3(.012,.185,1.),vec3(.22,.98,1.),core);
-          alpha = (plume*.78+core*.21)*pow(max(0.,1.-t),1.51)*(.66+.44*power+.36*surge)*(1.0 - 0.80 * choke);
+          float md = (fract(t * 4.4 - clock * (2.6 + surge * 3.8)) - 0.32) * 5.8;
+          float diamonds = exp(-(md * md)) * exp(-9.5 * across * across) * smoothstep(0.03, 0.14, t) * (1.0 - t) * (0.12 * power + 0.52 * surge);
+          light = mix(vec3(.012,.185,1.), vec3(.22,.98,1.), clamp(core + diamonds * 0.7, 0.0, 1.0));
+          light = mix(light, vec3(.86,.99,1.0), diamonds * 0.65);
+          light *= (1.0 + core * (0.18 * power + 0.68 * surge));
+          alpha = (plume*.78+core*.21+diamonds*.34)*pow(max(1e-4,1.-t),1.51)*(.66+.44*power+.36*surge)*(1.0 - 0.80 * choke);
         } else if (channel < 2.5) {
           float r = dot(p,p);
           float halo = exp(-5.9*r);
@@ -1080,24 +1119,27 @@ function propulsion() {
           alpha = (.45*halo + .19*exp(-13.*r) + .27*flare)*(.8+.28*power+.19*surge);
           if (channel > 1.5) {
             light = wing < 0. ? vec3(1.,.033,.003) : vec3(.035,1.,.697);
-            alpha = (.76*halo+.36*flare)*(.73+.27*pow(.5+.5*sin(clock*3.6),9.));
+            alpha = (.76*halo+.36*flare)*(.73+.27*pow(max(1e-4,.5+.5*sin(clock*3.6)),9.));
           }
         } else if (channel < 3.5) {
           if (rcsAmp <= 0.01) discard;
           float t = p.y;
-          float across = p.x * (1.0 + t * 0.75);
+          float across = p.x * (1.0 + t * 0.72);
           float flicker = 0.88 + 0.12 * sin(clock * 52.0 - t * 24.0);
-          float diamond = 0.82 + 0.32 * exp(-pow((fract(t * 2.5) - 0.35) * 6.0, 2.0));
-          float core = exp(-7.5 * across * across) * pow(max(0.0, 1.0 - t), 1.35);
-          light = mix(vec3(0.24, 0.78, 1.28), vec3(0.88, 0.99, 1.45), core * (1.0 - t));
-          alpha = core * flicker * diamond * rcsAmp * 0.92;
+          float dd = (fract(t * 2.5) - 0.35) * 6.0;
+          float diamond = 0.84 + 0.34 * exp(-(dd * dd));
+          float core = exp(-6.4 * across * across) * pow(max(1e-4, 1.0 - t), 1.32);
+          float portFlash = exp(-t * 14.0) * exp(-4.8 * across * across);
+          light = mix(vec3(0.28, 0.84, 1.36), vec3(1.12, 1.18, 1.58), clamp(core * (1.0 - t) + portFlash * 0.85, 0.0, 1.0));
+          alpha = (core * flicker * diamond * 0.96 + portFlash * 0.72) * rcsAmp;
         } else {
           if (rcsAmp <= 0.01) discard;
           float t = p.y;
           float across = p.x * (1.0 + t * 0.52);
           float turbulence = 0.86 + 0.14 * sin(clock * 64.0 - t * 34.0 + across * 9.0);
-          float mach = 0.78 + 0.38 * exp(-pow((fract(t * 3.2 - clock * 4.5) - 0.38) * 5.2, 2.0));
-          float fan = exp(-4.2 * across * across) * pow(max(0.0, 1.0 - t), 1.22);
+          float md = (fract(t * 3.2 - clock * 4.5) - 0.38) * 5.2;
+          float mach = 0.78 + 0.38 * exp(-(md * md));
+          float fan = exp(-4.2 * across * across) * pow(max(1e-4, 1.0 - t), 1.22);
           float hotCore = exp(-14.0 * across * across) * (1.0 - smoothstep(0.0, 0.55, t));
           float collarHeat = exp(-t * 6.5) * exp(-2.5 * across * across);
           vec3 ionCol = mix(vec3(0.08, 0.56, 1.22), vec3(0.76, 0.97, 1.45), hotCore);
@@ -1130,7 +1172,7 @@ export function createShip() {
 
   const hullMeshes = airframe(heatUniform)
   const drives = propulsion()
-  const airbrakes = buildAirbrakes(airbrakeUniform, brakeLoadUniform)
+  const airbrakes = buildAirbrakes(airbrakeUniform, brakeLoadUniform, heatUniform)
   const landingGear = buildLandingGear(gearUniform, compressUniform)
   const searchlight = buildSearchlight(headlightUniform, drives.material.uniforms.clock)
 
@@ -1256,6 +1298,31 @@ export function createShip() {
       rcsTargets[11] = Math.max(rcsTargets[11], revBurst)
       rcsTargets[8] = Math.max(rcsTargets[8], revBurst * 0.42)
       rcsTargets[9] = Math.max(rcsTargets[9], revBurst * 0.42)
+    }
+    // Subtle ventral stabilization RCS during Nacre descent / low-AGL hover
+    const hoverVentral = Math.max(0, Math.min(1, extras?.hoverVentral || 0))
+    if (hoverVentral > 0.01) {
+      const vNose = hoverVentral * (0.76 + 0.24 * Math.sin(timeSeconds * 11.3))
+      const vWing = hoverVentral * (0.72 + 0.28 * Math.cos(timeSeconds * 9.7))
+      rcsTargets[1] = Math.max(rcsTargets[1], vNose)
+      rcsTargets[5] = Math.max(rcsTargets[5], vWing)
+      rcsTargets[7] = Math.max(rcsTargets[7], vWing)
+    }
+    // Subtle lateral & retro vernier pulses during assisted docking approach
+    const dockAssist = Math.max(0, Math.min(1, extras?.dockAssist || 0))
+    if (dockAssist > 0.01) {
+      const latWave = Math.sin(timeSeconds * 3.1)
+      const latAmt = dockAssist * (0.28 + 0.32 * Math.abs(latWave))
+      if (latWave >= 0) {
+        rcsTargets[2] = Math.max(rcsTargets[2], latAmt)
+        rcsTargets[8] = Math.max(rcsTargets[8], latAmt * 0.85)
+      } else {
+        rcsTargets[3] = Math.max(rcsTargets[3], latAmt)
+        rcsTargets[9] = Math.max(rcsTargets[9], latAmt * 0.85)
+      }
+      const retroAmt = dockAssist * (0.24 + 0.20 * Math.max(0, Math.cos(timeSeconds * 2.3)))
+      rcsTargets[10] = Math.max(rcsTargets[10], retroAmt)
+      rcsTargets[11] = Math.max(rcsTargets[11], retroAmt)
     }
 
     const rcsK = dt > 0 ? 1 - Math.exp(-18 * dt) : 1
