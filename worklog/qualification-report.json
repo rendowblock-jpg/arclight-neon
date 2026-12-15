@@ -1,64 +1,64 @@
 {
-  "startedAt": "2026-12-15T12:23:43.889Z",
-  "finishedAt": "2026-12-15T12:29:08.094Z",
+  "startedAt": "2026-12-15T14:19:59.994Z",
+  "finishedAt": "2026-12-15T14:25:17.336Z",
   "referenceHash": "16a75c32565bf3b3e5fc23c0b5c0a61e582dbfc9ffe36829e125f5009ed0fee3",
-  "candidateHash": "4bd5f2bf6b3fbd54a4938085be58cf46ca18e7ef06c7987309f0929aef1239a3",
+  "candidateHash": "f300e23e42ba1020757ea91a023c24b4c8f16c4fac81c5e78f4730543b9a8191",
   "immutableVerified": true,
   "steps": [
     {
       "label": "Reference Integrity",
       "status": "pass",
-      "durationMs": 119
+      "durationMs": 125
     },
     {
       "label": "Unit & Simulation Tests",
       "status": "pass",
-      "durationMs": 12327
+      "durationMs": 12083
     },
     {
       "label": "Build Offline Classic Bundle",
       "status": "pass",
-      "durationMs": 840
+      "durationMs": 767
     },
     {
       "label": "Build Modular SW Pack",
       "status": "pass",
-      "durationMs": 604
+      "durationMs": 549
     },
     {
       "label": "Touch Mobile QA (390x844)",
       "status": "pass",
-      "durationMs": 11110
+      "durationMs": 11774
     },
     {
       "label": "Flight & Route QA (1366x768)",
       "status": "pass",
-      "durationMs": 79962
+      "durationMs": 78125
     },
     {
       "label": "Cinematic & Isolation QA (1600x900)",
       "status": "pass",
-      "durationMs": 74048
+      "durationMs": 72759
     },
     {
       "label": "B04/B06 Focus & Drift QA",
       "status": "pass",
-      "durationMs": 19080
+      "durationMs": 17282
     },
     {
       "label": "2027 Graphics, Echo, Holomap & Nacre QA",
       "status": "pass",
-      "durationMs": 61769
+      "durationMs": 60052
     },
     {
       "label": "Deep Showcase & Modular SW Pack QA",
       "status": "pass",
-      "durationMs": 33933
+      "durationMs": 32229
     },
     {
       "label": "Planet, asteroid, stations, rings, surface and cockpit",
       "status": "pass",
-      "durationMs": 30296
+      "durationMs": 31402
     }
   ]
 }
