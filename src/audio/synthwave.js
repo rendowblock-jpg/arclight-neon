@@ -94,6 +94,8 @@ export class ElectroWaveEngine {
     this.brakeDive = 0
     this.sectorDip = 0
     this.active = true
+    this._lastUpdateT = null
+    this._fadeTimers = new Set()
 
     if (ctx && outputBus) {
       this._buildMasterFX()
@@ -146,6 +148,8 @@ export class ElectroWaveEngine {
     const fbR = c.createGain()
     fbL.gain.value = 0.34
     fbR.gain.value = 0.32
+    this.fbL = fbL
+    this.fbR = fbR
 
     const lpL = c.createBiquadFilter()
     lpL.type = 'lowpass'
@@ -153,6 +157,8 @@ export class ElectroWaveEngine {
     const lpR = c.createBiquadFilter()
     lpR.type = 'lowpass'
     lpR.frequency.value = 1950
+    this.lpL = lpL
+    this.lpR = lpR
 
     this.delayIn.connect(this.delayL)
     this.delayL.connect(lpL)
@@ -190,6 +196,10 @@ export class ElectroWaveEngine {
     sLp.frequency.value = 1750
     const sFb = c.createGain()
     sFb.gain.value = 0.48
+    this.shimmerD1 = d1
+    this.shimmerD2 = d2
+    this.shimmerLp = sLp
+    this.sFb = sFb
     this.shimmerIn.connect(d1)
     d1.connect(d2)
     d2.connect(sLp)
@@ -201,29 +211,103 @@ export class ElectroWaveEngine {
     this.pumpBus = c.createGain()
     this.pumpBus.gain.value = 1.0
     this.pumpBus.connect(this.masterFilter)
+
+    // Swappable pad deck allows click-free, key-pure sector crossfades
+    this.padDeck = c.createGain()
+    this.padDeck.gain.value = 1.0
+    this.padDeck.connect(this.pumpBus)
+    this.padDeck.connect(this.shimmerIn)
   }
 
   setSector(sector) {
-    if (SYNTHWAVE_TRACKS[sector] && sector !== this.sector) {
-      this.sector = sector
-      this.barIndex = 0
-      this.stepIndex = 0
-      this.sectorDip = 0.65
-      if (this.ctx && this.delayL && this.delayR) {
-        const stepSec = 60 / SYNTHWAVE_TRACKS[sector].bpm / 4
-        this.delayL.delayTime.setTargetAtTime(stepSec * 3, this.ctx.currentTime, 0.28)
-        this.delayR.delayTime.setTargetAtTime(stepSec * 2, this.ctx.currentTime, 0.28)
+    if (!SYNTHWAVE_TRACKS[sector] || sector === this.sector) return
+    this.sector = sector
+    this.barIndex = 0
+    this.stepIndex = 0
+    this.sectorDip = 0.65
+
+    const c = this.ctx
+    if (!c) return
+    const now = c.currentTime
+
+    // Swap padDeck so lingering old-sector chords fade smoothly over 0.65 s without key clash
+    if (this.padDeck && this.pumpBus && this.shimmerIn) {
+      const oldDeck = this.padDeck
+      const og = oldDeck.gain
+      if (typeof og.cancelAndHoldAtTime === 'function') {
+        og.cancelAndHoldAtTime(now)
+      } else {
+        og.cancelScheduledValues(now)
+        og.setValueAtTime(Math.max(0.0001, og.value || 1.0), now)
       }
+      og.exponentialRampToValueAtTime(0.0001, now + 0.65)
+      const fadeTimer = setTimeout(() => {
+        this._fadeTimers.delete(fadeTimer)
+        try { oldDeck.disconnect() } catch { /* ignore */ }
+      }, 720)
+      this._fadeTimers.add(fadeTimer)
+
+      const nextDeck = c.createGain()
+      nextDeck.gain.setValueAtTime(0.0001, now)
+      nextDeck.gain.linearRampToValueAtTime(1.0, now + 0.55)
+      nextDeck.connect(this.pumpBus)
+      nextDeck.connect(this.shimmerIn)
+      this.padDeck = nextDeck
     }
+
+    // Duck delay input & feedback briefly before stepping delayL/delayR to the new BPM (zero dub pitch-warble)
+    if (this.delayIn && this.delayL && this.delayR) {
+      const dg = this.delayIn.gain
+      if (typeof dg.cancelAndHoldAtTime === 'function') {
+        dg.cancelAndHoldAtTime(now)
+      } else {
+        dg.cancelScheduledValues(now)
+        dg.setValueAtTime(Math.max(0.0001, dg.value ?? 0.38), now)
+      }
+      dg.linearRampToValueAtTime(0.03, now + 0.04)
+      dg.setValueAtTime(0.03, now + 0.45)
+      dg.linearRampToValueAtTime(0.38, now + 0.68)
+
+      for (const [fb, baseVal] of [[this.fbL, 0.34], [this.fbR, 0.32]]) {
+        if (!fb?.gain) continue
+        const fg = fb.gain
+        if (typeof fg.cancelAndHoldAtTime === 'function') {
+          fg.cancelAndHoldAtTime(now)
+        } else {
+          fg.cancelScheduledValues(now)
+          fg.setValueAtTime(Math.max(0.0001, fg.value ?? baseVal), now)
+        }
+        fg.linearRampToValueAtTime(0.06, now + 0.10)
+        fg.setValueAtTime(0.06, now + 0.36)
+        fg.linearRampToValueAtTime(baseVal, now + 0.58)
+      }
+
+      const stepSec = 60 / SYNTHWAVE_TRACKS[sector].bpm / 4
+      const retuneAt = now + 0.24
+      this.delayL.delayTime.cancelScheduledValues(now)
+      this.delayR.delayTime.cancelScheduledValues(now)
+      this.delayL.delayTime.setValueAtTime(stepSec * 3, retuneAt)
+      this.delayR.delayTime.setValueAtTime(stepSec * 2, retuneAt)
+    }
+
+    // Push bar 0 gently forward so the new sector blooms cleanly out of warp exit
+    this.nextStepTime = Math.max(this.nextStepTime, now + 0.32)
   }
 
   resetSchedule() {
     this.nextStepTime = 0
+    this._lastUpdateT = null
   }
 
-  update(t, { speed = 0, boost = 0, airbrake = 0, warp = 0, echoSignal = 0, echoActive = false, serene = false, sector = null } = {}) {
+  update(t, { speed = 0, boost = 0, airbrake = 0, warp = 0, echoSignal = 0, echoActive = false, serene = false, sector = null, dt: explicitDt = null } = {}) {
     if (!this.active || !this.ctx || !this.masterFilter) return
     if (sector) this.setSector(sector)
+
+    const rawDt = Number.isFinite(explicitDt) && explicitDt > 0
+      ? explicitDt
+      : (this._lastUpdateT !== null && t > this._lastUpdateT ? t - this._lastUpdateT : 1 / 30)
+    const dt = clamp(rawDt, 0.001, 0.25)
+    this._lastUpdateT = t
 
     // Respect mono downmix on delay stereo returns dynamically
     if (this.delayPanL && this.delayPanR) {
@@ -240,10 +324,13 @@ export class ElectroWaveEngine {
     // and gently relaxing to a warm pad-forward groove while docked or landed on Nacre.
     const floor = serene ? 0.12 : 0.32
     const targetIntensity = clamp(floor + speed * 0.46 + boost * 0.40 + echoSignal * 0.14)
-    this.intensity += (targetIntensity - this.intensity) * 0.10
+    const intensityAlpha = 1 - Math.exp(-3.2 * dt)
+    this.intensity += (targetIntensity - this.intensity) * intensityAlpha
     const targetDive = clamp(airbrake * (0.42 + 0.52 * speed))
-    this.brakeDive += (targetDive - this.brakeDive) * 0.16
-    this.sectorDip *= 0.88
+    const diveAlpha = 1 - Math.exp(-5.2 * dt)
+    this.brakeDive += (targetDive - this.brakeDive) * diveAlpha
+    this.sectorDip *= Math.exp(-3.9 * dt)
+    if (this.sectorDip < 0.0005) this.sectorDip = 0
 
     // Dynamic master synthwave filter: lush & warm at cruise, euphoric on boost, velvety resonant dive on brake
     const baseCutoff = (serene ? 1480 : 1950) + this.intensity * 4200 + boost * 1650
@@ -343,10 +430,16 @@ export class ElectroWaveEngine {
     if (!this.pumpBus || depth <= 0.01) return
     const g = this.pumpBus.gain
     const dip = Math.max(0.68, 1 - depth)
-    g.cancelScheduledValues(when)
-    g.setValueAtTime(1.0, when)
-    g.linearRampToValueAtTime(dip, when + 0.018)
-    g.exponentialRampToValueAtTime(1.0, when + Math.max(0.10, dur))
+    const recovery = Math.max(0.10, dur)
+    if (typeof g.cancelAndHoldAtTime === 'function') {
+      g.cancelAndHoldAtTime(when)
+      g.linearRampToValueAtTime(dip, when + 0.018)
+      g.exponentialRampToValueAtTime(1.0, when + recovery)
+    } else {
+      g.cancelScheduledValues(when)
+      g.setTargetAtTime(dip, when, 0.008)
+      g.setTargetAtTime(1.0, when + 0.022, recovery * 0.34)
+    }
   }
 
   _playPad(when, dur, notes, track, energy) {
@@ -368,8 +461,12 @@ export class ElectroWaveEngine {
     env.gain.exponentialRampToValueAtTime(0.0001, when + dur)
 
     filt.connect(env)
-    env.connect(this.pumpBus)
-    env.connect(this.shimmerIn)
+    if (this.padDeck) {
+      env.connect(this.padDeck)
+    } else {
+      env.connect(this.pumpBus)
+      env.connect(this.shimmerIn)
+    }
 
     const pans = [-0.56, 0.54, -0.26, 0.30, 0]
     notes.forEach((midi, i) => {
@@ -561,5 +658,55 @@ export class ElectroWaveEngine {
     env.connect(this._panNode(this.masterFilter, panX))
     src.start(when, Math.random() * 2.0)
     src.stop(when + dur + 0.02)
+  }
+
+  dispose() {
+    this.active = false
+    for (const id of this._fadeTimers) clearTimeout(id)
+    this._fadeTimers.clear()
+    const now = this.ctx ? this.ctx.currentTime : 0
+    for (const fb of [this.fbL, this.fbR, this.sFb]) {
+      if (fb?.gain) {
+        try {
+          fb.gain.cancelScheduledValues(now)
+          fb.gain.setValueAtTime(0, now)
+          fb.gain.value = 0
+        } catch { /* ignore */ }
+      }
+    }
+    const nodes = [
+      this.padDeck, this.pumpBus, this.shimmerIn, this.shimmerD1, this.shimmerD2,
+      this.shimmerLp, this.sFb, this.delayIn, this.delayL, this.delayR,
+      this.fbL, this.fbR, this.lpL, this.lpR, this.delayPanL, this.delayPanR,
+      this.masterFilter, this.warmShelf, this.tapeShaper, this.musicTrim
+    ]
+    for (const node of nodes) {
+      if (node && typeof node.disconnect === 'function') {
+        try { node.disconnect() } catch { /* ignore */ }
+      }
+    }
+    this.padDeck = null
+    this.pumpBus = null
+    this.shimmerIn = null
+    this.shimmerD1 = null
+    this.shimmerD2 = null
+    this.shimmerLp = null
+    this.sFb = null
+    this.delayIn = null
+    this.delayL = null
+    this.delayR = null
+    this.fbL = null
+    this.fbR = null
+    this.lpL = null
+    this.lpR = null
+    this.delayPanL = null
+    this.delayPanR = null
+    this.masterFilter = null
+    this.warmShelf = null
+    this.tapeShaper = null
+    this.musicTrim = null
+    this.ctx = null
+    this.output = null
+    this.noise = null
   }
 }

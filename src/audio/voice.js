@@ -302,11 +302,19 @@ async function loadClipArrayBuffer(url) {
   return res.arrayBuffer()
 }
 
+const TIER1_CORE_CLIPS = Object.freeze([
+  'engage', 'disengage', 'alert', 'brake',
+  'boost-on', 'approach', 'jump', 'clearance'
+])
+
 export class AvionicsVoiceEngine {
   constructor(options = {}) {
     this.enabled = options.enabled !== false
     this.volume = clamp(options.volume ?? 0.94)
+    this.busDriven = Boolean(options.busDriven)
     this.onDuck = typeof options.onDuck === 'function' ? options.onDuck : null
+    this.onVoiceEnd = typeof options.onVoiceEnd === 'function' ? options.onVoiceEnd : null
+    this.onVoiceCancel = typeof options.onVoiceCancel === 'function' ? options.onVoiceCancel : null
     this.onCaption = typeof options.onCaption === 'function' ? options.onCaption : null
 
     this.ctx = null
@@ -319,6 +327,7 @@ export class AvionicsVoiceEngine {
     this.clipBuffers = new Map()
     this.clipPending = new Map()
     this.activeSource = null
+    this.vocalInput = null
     this.vocalBus = null
 
     this.speaking = false
@@ -327,8 +336,11 @@ export class AvionicsVoiceEngine {
     this.lastSpoken = new Map()
     this.phraseCounter = new Map()
     this.voices = { primary: null, atc: null }
+    this.releaseTimer = null
     this.activeTimer = null
     this._watchdogTimer = null
+    this._preloadTimer = null
+    this._preloadToken = 0
     this._playToken = 0
     this.virtualClock = 0
 
@@ -340,13 +352,26 @@ export class AvionicsVoiceEngine {
   }
 
   /**
+   * Marks whether `this.output` is already gain-staged by an external Web Audio bus
+   * (e.g. `buses.alerts`), preventing quadratic double-attenuation of studio clips.
+   */
+  setBusDriven(driven) {
+    this.busDriven = Boolean(driven)
+    return this.busDriven
+  }
+
+  _webAudioScale() {
+    return this.busDriven ? 1 : this.volume
+  }
+
+  /**
    * Registers studio-recorded voice clip URLs (keyed by VOICE_CATALOG eventId).
    */
   setVoicePack(urls) {
     if (!urls || typeof urls !== 'object') return 0
     this.voicePackUrls = { ...urls }
-    if (this.ctx && this.ctx.state === 'running') {
-      this._preloadClips(['online', 'engage', 'disengage', 'jump', 'brake', 'boost-on'])
+    if (this.ctx && (this.ctx.state === 'running' || this.ctx.state === 'suspended')) {
+      this._startTieredPreload()
     }
     return Object.keys(this.voicePackUrls).length
   }
@@ -355,16 +380,25 @@ export class AvionicsVoiceEngine {
     return Boolean(this.voicePackUrls && typeof this.voicePackUrls[eventId] === 'string' && this.voicePackUrls[eventId])
   }
 
+  preloadClip(eventId) {
+    if (!this.ctx || !this.hasStudioClip(eventId)) return Promise.resolve(null)
+    return this._getClipBuffer(eventId).catch(() => null)
+  }
+
   attachAudio(ctx, outputBus, noiseBuffer, effectivePanFn) {
+    this._clearPreloadTimer()
+    this._preloadToken++
     this.ctx = ctx
     this.output = outputBus
     this.noise = noiseBuffer
     this.effectivePan = effectivePanFn || (x => x)
     this.clipBuffers.clear()
     this.clipPending.clear()
+    // Reset cooldown timestamps on clock switch (virtualClock -> AudioContext.currentTime = 0)
+    this.lastSpoken.clear()
     this._buildVocalChain()
     if (Object.keys(this.voicePackUrls).length > 0) {
-      this._preloadClips(['online', 'engage', 'disengage', 'jump', 'brake', 'boost-on'])
+      this._startTieredPreload()
     }
   }
 
@@ -441,6 +475,65 @@ export class AvionicsVoiceEngine {
     }
   }
 
+  _clearPreloadTimer() {
+    if (this._preloadTimer !== null) {
+      clearTimeout(this._preloadTimer)
+      this._preloadTimer = null
+    }
+  }
+
+  /**
+   * Tiered pre-decoding of all studio MP3 clips with zero frame spikes:
+   * - Tier 0: 'online' solo immediately
+   * - Tier 1: core flight cues, 2 at a time
+   * - Tier 2: all remaining pack keys, staggered 2 every 80 ms
+   */
+  _startTieredPreload() {
+    this._clearPreloadTimer()
+    const ctxRef = this.ctx
+    if (!ctxRef || typeof ctxRef.decodeAudioData !== 'function') return
+    const allKeys = Object.keys(this.voicePackUrls).filter(id => this.hasStudioClip(id))
+    if (!allKeys.length) return
+
+    const preloadToken = ++this._preloadToken
+    const hasOnline = this.hasStudioClip('online')
+    const tier1 = TIER1_CORE_CLIPS.filter(id => id !== 'online' && this.hasStudioClip(id))
+    const tier1Set = new Set(tier1)
+    const tier2 = allKeys.filter(id => id !== 'online' && !tier1Set.has(id))
+
+    const run = async () => {
+      if (hasOnline) {
+        if (preloadToken !== this._preloadToken || this.ctx !== ctxRef) return
+        await this._getClipBuffer('online').catch(() => null)
+      }
+
+      for (let i = 0; i < tier1.length; i += 2) {
+        if (preloadToken !== this._preloadToken || this.ctx !== ctxRef) return
+        const batch = tier1.slice(i, i + 2)
+        await Promise.all(batch.map(id => this._getClipBuffer(id).catch(() => null)))
+      }
+
+      let idx = 0
+      const scheduleTier2 = () => {
+        if (preloadToken !== this._preloadToken || this.ctx !== ctxRef || idx >= tier2.length) {
+          this._preloadTimer = null
+          return
+        }
+        this._preloadTimer = setTimeout(async () => {
+          this._preloadTimer = null
+          if (preloadToken !== this._preloadToken || this.ctx !== ctxRef) return
+          const batch = tier2.slice(idx, idx + 2)
+          idx += 2
+          await Promise.all(batch.map(id => this._getClipBuffer(id).catch(() => null)))
+          scheduleTier2()
+        }, 80)
+      }
+      scheduleTier2()
+    }
+
+    run().catch(() => {})
+  }
+
   _preloadClips(ids) {
     for (const id of ids) {
       if (this.hasStudioClip(id)) {
@@ -450,7 +543,7 @@ export class AvionicsVoiceEngine {
   }
 
   async _getClipBuffer(eventId) {
-    if (!this.ctx || !this.hasStudioClip(eventId)) return null
+    if (!this.ctx || typeof this.ctx.decodeAudioData !== 'function' || !this.hasStudioClip(eventId)) return null
     if (this.clipBuffers.has(eventId)) return this.clipBuffers.get(eventId)
     if (this.clipPending.has(eventId)) return this.clipPending.get(eventId)
 
@@ -607,25 +700,31 @@ export class AvionicsVoiceEngine {
 
     // Open the silky vocal mid-pocket EQ on the music bus (NEVER kills the synthwave groove!)
     if (this.onDuck) {
-      try { this.onDuck(estDur + 0.35, item) } catch { /* ignore */ }
+      try { this.onDuck(estDur + 0.35, { exact: false, item }) } catch { /* ignore */ }
     }
 
-    const canAudio = Boolean(this.ctx && this.output && this.ctx.state === 'running' && this.volume > 0.02)
+    const canStudioAudio = Boolean(
+      this.ctx &&
+      this.output &&
+      (this.ctx.state === 'running' || this.ctx.state === 'suspended') &&
+      this.volume > 0.02
+    )
+    const canRunningAudio = Boolean(this.ctx && this.output && this.ctx.state === 'running' && this.volume > 0.02)
 
     // 1. Primary path: Studio-recorded, ffmpeg-mastered deep cinematic MP3 clip via Web Audio!
-    if (canAudio && item.useStudioClip) {
+    if (canStudioAudio && item.useStudioClip) {
       this._playStudioClip(item, token)
       return
     }
 
     // 2. Fallback path for custom unrecorded dynamic strings (e.g., custom ATC text)
-    if (canAudio) {
+    if (canRunningAudio) {
       this._playPreChime(this.ctx.currentTime + 0.004, item)
     }
 
     // Browser speech bypasses the master gain. Never substitute it for
     // a recorded clip while the audio device is suspended or muted.
-    const hasSpeech = canAudio && !item.useStudioClip && typeof window !== 'undefined' && typeof window.SpeechSynthesisUtterance === 'function' && window.speechSynthesis
+    const hasSpeech = canRunningAudio && !item.useStudioClip && typeof window !== 'undefined' && typeof window.SpeechSynthesisUtterance === 'function' && window.speechSynthesis
     if (hasSpeech && this.volume > 0.02) {
       try {
         if (!this.voices.primary) this._refreshVoices()
@@ -646,6 +745,9 @@ export class AvionicsVoiceEngine {
           clearTimeout(this._watchdogTimer)
           this.activeTimer = null
           this._watchdogTimer = null
+          if (this.onVoiceEnd) {
+            try { this.onVoiceEnd({ hasQueued: this.queue.length > 0 }) } catch { /* ignore */ }
+          }
           this._release(token, 220)
         }
         utter.onend = finish
@@ -668,24 +770,40 @@ export class AvionicsVoiceEngine {
   }
 
   async _playStudioClip(item, token) {
-    const buffer = await this._getClipBuffer(item.eventId)
-    if (token !== this._playToken || !this.enabled || !this.ctx || this.ctx.state !== 'running') {
+    const c = this.ctx
+    if (!c) {
       if (token === this._playToken) this.speaking = false
       return
     }
+    const resumeTask = c.state === 'suspended' && typeof c.resume === 'function'
+      ? c.resume().catch(() => {})
+      : Promise.resolve()
+    const [buffer] = await Promise.all([this._getClipBuffer(item.eventId), resumeTask])
+    if (token !== this._playToken || !this.enabled || !this.ctx || this.ctx !== c || c.state !== 'running') {
+      if (token === this._playToken) {
+        this.speaking = false
+        if (this.onVoiceCancel) {
+          try { this.onVoiceCancel() } catch { /* ignore */ }
+        }
+      }
+      return
+    }
     if (!buffer) {
+      if (this.onVoiceEnd) {
+        try { this.onVoiceEnd({ hasQueued: this.queue.length > 0 }) } catch { /* ignore */ }
+      }
       this._release(token, 160)
       return
     }
 
-    const c = this.ctx
     const now = c.currentTime
     const leadDelay = item.persona.quindar ? 0.075 : 0.045
     const startAt = now + leadDelay
+    const dur = Number.isFinite(buffer.duration) && buffer.duration > 0 ? buffer.duration : 1.0
 
-    // Extend vocal mid-pocket EQ cleanly to the exact decoded clip duration!
+    // Tighten vocal mid-pocket EQ cleanly to the exact decoded clip duration!
     if (this.onDuck) {
-      try { this.onDuck(buffer.duration + leadDelay + 0.22, item) } catch { /* ignore */ }
+      try { this.onDuck(dur + leadDelay + 0.16, { exact: true, item }) } catch { /* ignore */ }
     }
 
     // Delicate, silky telemetry pre-chime (zero harsh white-noise static bursts!)
@@ -694,9 +812,15 @@ export class AvionicsVoiceEngine {
     const src = c.createBufferSource()
     src.buffer = buffer
     const gain = c.createGain()
-    const targetGain = clamp(this.volume * item.persona.volume, 0, 1.2)
+    const targetGain = clamp(this._webAudioScale() * item.persona.volume, 0, 1.2)
     gain.gain.setValueAtTime(0.0001, startAt)
-    gain.gain.linearRampToValueAtTime(targetGain, startAt + 0.018)
+    gain.gain.linearRampToValueAtTime(targetGain, startAt + Math.min(0.018, dur * 0.25))
+    // 12 ms tail fade-out at buffer.duration - 0.015 prevents MP3 end-clicks
+    if (dur > 0.04) {
+      const tailStart = startAt + Math.max(0.02, dur - 0.015)
+      gain.gain.setValueAtTime(targetGain, tailStart)
+      gain.gain.linearRampToValueAtTime(0.0001, tailStart + 0.012)
+    }
 
     const dest = this.vocalInput || this.output
     const p = this.effectivePan(item.pan * 0.25)
@@ -722,11 +846,24 @@ export class AvionicsVoiceEngine {
       if (item.persona.quindar && this.ctx && this.output && this.ctx.state === 'running') {
         this._playOutQuindar(this.ctx.currentTime + 0.02)
       }
+      if (this.onVoiceEnd) {
+        try { this.onVoiceEnd({ hasQueued: this.queue.length > 0 }) } catch { /* ignore */ }
+      }
       this._release(token, 240)
     }
     src.onended = finish
-    src.start(startAt)
-    this._watchdogTimer = setTimeout(finish, (buffer.duration + leadDelay + 1.2) * 1000)
+    try {
+      src.start(startAt)
+    } catch {
+      if (this.activeSource === src) this.activeSource = null
+      try { src.disconnect() } catch { /* ignore */ }
+      if (this.onVoiceEnd) {
+        try { this.onVoiceEnd({ hasQueued: this.queue.length > 0 }) } catch { /* ignore */ }
+      }
+      this._release(token, 160)
+      return
+    }
+    this._watchdogTimer = setTimeout(finish, (dur + leadDelay + 1.2) * 1000)
   }
 
   /**
@@ -736,6 +873,7 @@ export class AvionicsVoiceEngine {
   _playPreChime(t, item) {
     const c = this.ctx
     if (!c || !this.output) return
+    const scale = this._webAudioScale()
     const notes = item.persona.chime
     notes.forEach((hz, i) => {
       const start = t + i * 0.044
@@ -744,9 +882,9 @@ export class AvionicsVoiceEngine {
       osc.type = 'sine'
       osc.frequency.value = hz
       const g = c.createGain()
-      const peak = (item.persona.quindar ? 0.015 : 0.018) * this.volume
+      const peak = (item.persona.quindar ? 0.015 : 0.018) * scale
       g.gain.setValueAtTime(0.0001, start)
-      g.gain.linearRampToValueAtTime(peak, start + 0.008)
+      g.gain.linearRampToValueAtTime(Math.max(0.0001, peak), start + 0.008)
       g.gain.exponentialRampToValueAtTime(0.0001, start + dur)
       osc.connect(g)
       g.connect(this.output)
@@ -762,8 +900,9 @@ export class AvionicsVoiceEngine {
     osc.type = 'sine'
     osc.frequency.value = 2475
     const g = c.createGain()
+    const peak = Math.max(0.0001, 0.012 * this._webAudioScale())
     g.gain.setValueAtTime(0.0001, t)
-    g.gain.linearRampToValueAtTime(0.012 * this.volume, t + 0.006)
+    g.gain.linearRampToValueAtTime(peak, t + 0.006)
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05)
     osc.connect(g)
     g.connect(this.output)
@@ -796,9 +935,14 @@ export class AvionicsVoiceEngine {
   cancelAll() {
     this.queue.length = 0
     this._abortActiveSpeech()
+    if (this.onVoiceCancel) {
+      try { this.onVoiceCancel() } catch { /* ignore */ }
+    }
   }
 
   dispose() {
+    this._clearPreloadTimer()
+    this._preloadToken++
     this.cancelAll()
     this.clipBuffers.clear()
     this.clipPending.clear()

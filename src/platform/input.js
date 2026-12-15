@@ -187,7 +187,7 @@ export function createInputController({
           onWake()
           onManualTakeover()
           keys.add(k)
-          if (k === 'Space' || k === 'KeyB') onBrakeCue()
+          if (k === 'Space') onBrakeCue()
         }
       }
     })
