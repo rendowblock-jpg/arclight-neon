@@ -1,8 +1,8 @@
 {
-  "startedAt": "2026-12-15T14:57:29.004Z",
-  "finishedAt": "2026-12-15T15:02:46.913Z",
+  "startedAt": "2026-12-15T16:01:32.116Z",
+  "finishedAt": "2026-12-15T16:06:49.937Z",
   "referenceHash": "16a75c32565bf3b3e5fc23c0b5c0a61e582dbfc9ffe36829e125f5009ed0fee3",
-  "candidateHash": "1bf9bde2cd1caa461a4c039f89224f9420550280e44c734e81361d28704beb4a",
+  "candidateHash": "4316a8b1364825561a73fae29f684aa24c5b9acebc3ceac0a3c82da707a44d3c",
   "immutableVerified": true,
   "steps": [
     {
@@ -13,52 +13,52 @@
     {
       "label": "Unit & Simulation Tests",
       "status": "pass",
-      "durationMs": 13324
+      "durationMs": 12156
     },
     {
       "label": "Build Offline Classic Bundle",
       "status": "pass",
-      "durationMs": 573
+      "durationMs": 615
     },
     {
       "label": "Build Modular SW Pack",
       "status": "pass",
-      "durationMs": 600
+      "durationMs": 498
     },
     {
       "label": "Touch Mobile QA (390x844)",
       "status": "pass",
-      "durationMs": 12461
+      "durationMs": 12263
     },
     {
       "label": "Flight & Route QA (1366x768)",
       "status": "pass",
-      "durationMs": 80734
+      "durationMs": 79120
     },
     {
       "label": "Cinematic & Isolation QA (1600x900)",
       "status": "pass",
-      "durationMs": 72657
+      "durationMs": 72928
     },
     {
       "label": "B04/B06 Focus & Drift QA",
       "status": "pass",
-      "durationMs": 18089
+      "durationMs": 17769
     },
     {
       "label": "2027 Graphics, Echo, Holomap & Nacre QA",
       "status": "pass",
-      "durationMs": 61465
+      "durationMs": 61837
     },
     {
       "label": "Deep Showcase & Modular SW Pack QA",
       "status": "pass",
-      "durationMs": 28592
+      "durationMs": 31708
     },
     {
       "label": "Planet, asteroid, stations, rings, surface and cockpit",
       "status": "pass",
-      "durationMs": 29150
+      "durationMs": 28672
     }
   ]
 }

@@ -357,3 +357,61 @@ test('createTrafficPool updates billboarded wake ribbons cleanly with or without
   assert.doesNotThrow(() => pool.update(1.2, 0.016, actors))
   pool.dispose()
 })
+
+test('Asteroid dyadic CLOD pyramid guarantees exact geomorph handoffs and zero scale shift', async () => {
+  const { buildAsteroidLodPyramid, ASTEROID_LOD_SPECS } = await import('../src/field.js')
+  assert.equal(ASTEROID_LOD_SPECS.length, 4, 'Expected 4-tier progressive asteroid LOD ladder')
+
+  // Verify every LOD switch band [inDist, outDist] sits strictly outside finer morphEnd and inside coarser morphStart
+  for (let k = 1; k < ASTEROID_LOD_SPECS.length; k++) {
+    const coarse = ASTEROID_LOD_SPECS[k - 1]
+    const fine = ASTEROID_LOD_SPECS[k]
+    assert.ok(fine.outDist > fine.inDist, `LOD ${k} must have hysteresis deadband`)
+    assert.ok(fine.inDist > fine.morphEnd, `LOD ${k} switch-in (${fine.inDist}r) must occur while morph==1 (> morphEnd ${fine.morphEnd}r)`)
+    assert.ok(fine.outDist < coarse.morphStart, `LOD ${k} switch-out (${fine.outDist}r) must occur while LOD ${k - 1} morph==0 (< morphStart ${coarse.morphStart}r)`)
+  }
+
+  for (let arch = 0; arch < 3; arch++) {
+    const lods = buildAsteroidLodPyramid(arch)
+    assert.equal(lods.length, 4)
+    const refMaxR = lods[3].userData.refMaxR
+    assert.ok(refMaxR > 0.5 && refMaxR < 2.5, `Sensible refMaxR (${refMaxR}) for archetype ${arch}`)
+
+    for (let k = 0; k < 4; k++) {
+      const geo = lods[k]
+      assert.equal(geo.userData.refMaxR, refMaxR, `LOD ${k} must share exact refMaxR`)
+      assert.ok(geo.boundingSphere.radius <= 1.045, `LOD ${k} hull must remain inside collision envelope`)
+      if (k > 0) {
+        const parentPos = lods[k - 1].getAttribute('position')
+        const childPos = geo.getAttribute('position')
+        const morphPos = geo.getAttribute('aMorphPos')
+        assert.ok(childPos.count > parentPos.count)
+        // Every inherited parent vertex must match 1:1 with zero morph delta
+        for (let i = 0; i < parentPos.count; i++) {
+          assert.ok(Math.abs(childPos.getX(i) - parentPos.getX(i)) < 1e-6)
+          assert.ok(Math.abs(childPos.getY(i) - parentPos.getY(i)) < 1e-6)
+          assert.ok(Math.abs(childPos.getZ(i) - parentPos.getZ(i)) < 1e-6)
+          assert.equal(morphPos.getX(i), 0)
+          assert.equal(morphPos.getY(i), 0)
+          assert.equal(morphPos.getZ(i), 0)
+        }
+        // Midpoint vertices must carry finite non-degenerate geomorph deltas
+        let nonZero = 0
+        for (let i = parentPos.count; i < childPos.count; i++) {
+          const dx = morphPos.getX(i), dy = morphPos.getY(i), dz = morphPos.getZ(i)
+          assert.ok(Number.isFinite(dx) && Number.isFinite(dy) && Number.isFinite(dz))
+          if (Math.hypot(dx, dy, dz) > 1e-5) nonZero++
+        }
+        assert.ok(nonZero > 0, `LOD ${k} must populate midpoint geomorph deltas`)
+      }
+      geo.dispose()
+    }
+  }
+
+  const fieldSrc = fs.readFileSync(path.join(ROOT, 'src/field.js'), 'utf8')
+  assert.match(fieldSrc, /smoothstep\(75\.0,\s*165\.0,\s*relDist\)/, 'field.js must drive bumpFade by apparent screen-size ratio relDist')
+  assert.match(fieldSrc, /0\.7155/, 'field.js must calibrate cavity AO fallback/micro blend to measured mean 0.7155')
+  const atmoSrc = fs.readFileSync(path.join(ROOT, 'src/view/atmosphere-fx.js'), 'utf8')
+  assert.match(atmoSrc, /attribute float aRank/, 'atmosphere-fx.js must fade ring shards smoothly via aRank')
+  assert.equal(/uBox\.value\s*=/.test(atmoSrc), false, 'atmosphere-fx.js must keep ring wrap box constant to prevent teleporting')
+})

@@ -39,9 +39,9 @@ const SECTOR_LIGHT_DEFAULTS = [
 
 /**
  * Welds a non-indexed Three.js IcosahedronGeometry into a seamless indexed unit icosphere
- * so vertex displacement and computeVertexNormals() produce smooth, watertight geology.
+ * so vertex displacement and dyadic subdivision produce watertight geology.
  */
-function buildWeldedIcosphere(detail) {
+function buildWeldedIcosphereData(detail) {
   const raw = new T.IcosahedronGeometry(1, detail)
   const rawPos = raw.getAttribute('position')
   const map = new Map()
@@ -64,11 +64,102 @@ function buildWeldedIcosphere(detail) {
   }
 
   raw.dispose()
-  const geo = new T.BufferGeometry()
-  geo.setIndex(indices)
-  geo.setAttribute('position', new T.Float32BufferAttribute(verts, 3))
-  return geo
+  const vertCount = verts.length / 3
+  return {
+    verts: new Float32Array(verts),
+    indices: new Uint16Array(indices),
+    vertCount,
+    parentVertCount: vertCount,
+    parentA: null,
+    parentB: null
+  }
 }
+
+/**
+ * Exact 1:4 dyadic spherical midpoint subdivision.
+ * Preserves all parent vertices at indices [0 .. parentVertCount - 1] and records exact
+ * parent edge endpoints (parentA, parentB) for every midpoint vertex so vertex-shader
+ * geomorphing makes every LOD handoff 100% geometrically identical (zero pop).
+ */
+function subdivideDyadicSphere(parent) {
+  const parentVertCount = parent.vertCount
+  const verts = Array.from(parent.verts)
+  const parentA = new Array(parentVertCount)
+  const parentB = new Array(parentVertCount)
+  for (let i = 0; i < parentVertCount; i++) {
+    parentA[i] = i
+    parentB[i] = i
+  }
+
+  const edgeMid = new Map()
+  const getMid = (a, b) => {
+    const lo = a < b ? a : b
+    const hi = a < b ? b : a
+    const key = lo * 65536 + hi
+    let m = edgeMid.get(key)
+    if (m === undefined) {
+      m = verts.length / 3
+      const mx = verts[lo * 3] + verts[hi * 3]
+      const my = verts[lo * 3 + 1] + verts[hi * 3 + 1]
+      const mz = verts[lo * 3 + 2] + verts[hi * 3 + 2]
+      const len = Math.hypot(mx, my, mz) || 1
+      verts.push(mx / len, my / len, mz / len)
+      parentA.push(lo)
+      parentB.push(hi)
+      edgeMid.set(key, m)
+    }
+    return m
+  }
+
+  const pIdx = parent.indices
+  const indices = new Uint16Array(pIdx.length * 4)
+  let out = 0
+  for (let i = 0; i < pIdx.length; i += 3) {
+    const a = pIdx[i]
+    const b = pIdx[i + 1]
+    const c = pIdx[i + 2]
+    const ab = getMid(a, b)
+    const bc = getMid(b, c)
+    const ca = getMid(c, a)
+    indices[out++] = a;  indices[out++] = ab; indices[out++] = ca
+    indices[out++] = ab; indices[out++] = b;  indices[out++] = bc
+    indices[out++] = ca; indices[out++] = bc; indices[out++] = c
+    indices[out++] = ab; indices[out++] = bc; indices[out++] = ca
+  }
+
+  return {
+    verts: new Float32Array(verts),
+    indices,
+    vertCount: verts.length / 3,
+    parentVertCount,
+    parentA: new Int32Array(parentA),
+    parentB: new Int32Array(parentB)
+  }
+}
+
+// Shared 4-tier strictly nested dyadic unit icosphere pyramid:
+// LOD 0: 180 tris (92 v) -> LOD 1: 720 tris (362 v) -> LOD 2: 2,880 tris (1,442 v) -> LOD 3: 11,520 tris (5,762 v)
+let _dyadicPyramid = null
+function getDyadicSpherePyramid() {
+  if (!_dyadicPyramid) {
+    const l0 = buildWeldedIcosphereData(2)
+    const l1 = subdivideDyadicSphere(l0)
+    const l2 = subdivideDyadicSphere(l1)
+    const l3 = subdivideDyadicSphere(l2)
+    _dyadicPyramid = [l0, l1, l2, l3]
+  }
+  return _dyadicPyramid
+}
+
+// Scale-invariant apparent-radius LOD transitions & guaranteed-exact geomorph bands.
+// Every switch boundary (inDist..outDist) lies strictly outside morphEnd of the finer tier
+// and strictly inside morphStart of the coarser tier, so switching tiers changes zero pixels.
+export const ASTEROID_LOD_SPECS = Object.freeze([
+  Object.freeze({ level: 0, detail: 2,  inDist: Infinity, outDist: Infinity, morphStart: 1e6,   morphEnd: 2e6 }),
+  Object.freeze({ level: 1, detail: 5,  inDist: 195,      outDist: 215,      morphStart: 118.0, morphEnd: 188.0 }),
+  Object.freeze({ level: 2, detail: 11, inDist: 96,       outDist: 106,      morphStart: 56.0,  morphEnd: 92.0 }),
+  Object.freeze({ level: 3, detail: 23, inDist: 46,       outDist: 52,       morphStart: 26.0,  morphEnd: 44.0 })
+])
 
 function generateCraterList(rng, count, minRad, maxRad) {
   const craters = []
@@ -124,26 +215,24 @@ function generateCleavagePlanes(rng, count) {
 }
 
 /**
- * Sculpts one high-craft geological asteroid archetype:
- * - Welded indexed icosphere (zero flat-faceted low-poly clay)
- * - Multi-octave ImprovedNoise ridged tectonic strata
- * - Real concave bowl-shaped impact craters with organically eroded raised ejecta rims
- * - Smoothly shouldered angular fracture cleavage planes
- * - Normalized bounding radius (~1.03 maxR) tightly matching catalog collision radius
- * - Baked vertex color channels: R = crevice AO, G = crater dust mask, B = exposed cleavage/ridge mask
+ * Sculpts a strictly nested 4-LOD dyadic geomorphing pyramid for one asteroid archetype:
+ * - Single geological evaluation on the 5,762-vertex hero mesh (LOD 3, 11,520 tris)
+ * - Shared exact `refMaxR` normalization across all 4 LODs (zero scale jump across distance)
+ * - Shared high-resolution vertex normals inherited down to LOD 2/1/0 (consistent shading)
+ * - Exact midpoint geomorph deltas (`aMorphPos`, `aMorphNorm`, `aMorphCol`) so LOD swaps are mathematically invisible
  */
-function buildAsteroidGeometry(detail, archetypeIndex) {
-  const geo = buildWeldedIcosphere(detail)
-  const pos = geo.getAttribute('position')
+export function buildAsteroidLodPyramid(archetypeIndex) {
+  const pyramid = getDyadicSpherePyramid()
+  const heroLvl = pyramid[pyramid.length - 1]
   const noise = new ImprovedNoise()
   const rng = randStream(4091 + archetypeIndex * 1307)
 
   const configs = [
-    // Batch 0 (Hero 0..14): 7 sculpted craters, bold angular cleavage planes & tectonic strata (5,120 tris)
+    // Archetype 0: 7 sculpted craters, bold angular cleavage planes & tectonic strata
     { craters: 7, minCrater: 0.17, maxCrater: 0.42, planes: 7, stretch: [1.16, 0.82, 0.98], medFreq: 0.032 },
-    // Batch 1 (Mid 14..80): 4 sculpted craters, fractured iron/silicate monolith profile (980 tris)
+    // Archetype 1: 4 sculpted craters, fractured iron/silicate monolith profile
     { craters: 4, minCrater: 0.24, maxCrater: 0.42, planes: 5, stretch: [1.18, 0.78, 0.94], medFreq: 0.024 },
-    // Batch 2 (Outer 80..end): 3 craters, angular shattered basalt profile (320 tris)
+    // Archetype 2: 3 craters, angular shattered basalt profile
     { craters: 3, minCrater: 0.28, maxCrater: 0.43, planes: 4, stretch: [1.08, 0.86, 1.12], medFreq: 0.014 }
   ]
   const cfg = configs[archetypeIndex] || configs[2]
@@ -162,7 +251,8 @@ function buildAsteroidGeometry(detail, archetypeIndex) {
 
   const n3 = (x, y, z, f) => noise.noise(ox + x * f, oy + y * f, oz + z * f)
 
-  const count = pos.count
+  const count = heroLvl.vertCount
+  const unitVerts = heroLvl.verts
   const rawX = new Float32Array(count)
   const rawY = new Float32Array(count)
   const rawZ = new Float32Array(count)
@@ -171,9 +261,10 @@ function buildAsteroidGeometry(detail, archetypeIndex) {
   let maxR = 0.001
 
   for (let i = 0; i < count; i++) {
-    const ux = pos.getX(i)
-    const uy = pos.getY(i)
-    const uz = pos.getZ(i)
+    const i3 = i * 3
+    const ux = unitVerts[i3]
+    const uy = unitVerts[i3 + 1]
+    const uz = unitVerts[i3 + 2]
 
     // 1. Macro fractured boulder silhouette + stepped tectonic strata (crisp geological massing, zero lumpy blobs)
     const macro = n3(ux, uy, uz, 1.12)
@@ -260,22 +351,84 @@ function buildAsteroidGeometry(detail, archetypeIndex) {
       1
     )
 
-    const i3 = i * 3
     vertColors[i3] = ao
     vertColors[i3 + 1] = dustMask
     vertColors[i3 + 2] = veinExpose
   }
 
-  // Normalize bounding radius tightly to 1.03 so visual hull matches ROCK_RADIUS_FACTOR (1.05).
+  // Normalize ALL LOD tiers by the hero mesh's single authoritative refMaxR (tight 1.03 hull matching ROCK_RADIUS_FACTOR 1.05).
   const normScale = 1.03 / maxR
+  const heroPos = new Float32Array(count * 3)
   for (let i = 0; i < count; i++) {
-    pos.setXYZ(i, rawX[i] * normScale, rawY[i] * normScale, rawZ[i] * normScale)
+    const i3 = i * 3
+    heroPos[i3] = rawX[i] * normScale
+    heroPos[i3 + 1] = rawY[i] * normScale
+    heroPos[i3 + 2] = rawZ[i] * normScale
   }
 
-  geo.setAttribute('color', new T.Float32BufferAttribute(vertColors, 3))
-  geo.computeVertexNormals()
-  geo.computeBoundingSphere()
-  return geo
+  // Compute smooth watertight high-res vertex normals on the hero mesh and share them across every nested LOD tier.
+  const tmpHero = new T.BufferGeometry()
+  tmpHero.setIndex(new T.BufferAttribute(heroLvl.indices, 1))
+  tmpHero.setAttribute('position', new T.BufferAttribute(heroPos, 3))
+  tmpHero.computeVertexNormals()
+  const heroNormals = new Float32Array(tmpHero.getAttribute('normal').array)
+  tmpHero.dispose()
+
+  return pyramid.map((lvl, lodIdx) => {
+    const vCount = lvl.vertCount
+    const posArr = heroPos.slice(0, vCount * 3)
+    const normArr = heroNormals.slice(0, vCount * 3)
+    const colArr = vertColors.slice(0, vCount * 3)
+    const morphPos = new Float32Array(vCount * 3)
+    const morphNorm = new Float32Array(vCount * 3)
+    const morphCol = new Float32Array(vCount * 3)
+
+    if (lodIdx > 0) {
+      const startMid = lvl.parentVertCount
+      const pA = lvl.parentA
+      const pB = lvl.parentB
+      for (let i = startMid; i < vCount; i++) {
+        const a3 = pA[i] * 3
+        const b3 = pB[i] * 3
+        const i3 = i * 3
+
+        // Exact linear midpoint of parent edge -> morph=1 matches LOD(k-1) bit-for-bit!
+        morphPos[i3]     = 0.5 * (posArr[a3]     + posArr[b3])     - posArr[i3]
+        morphPos[i3 + 1] = 0.5 * (posArr[a3 + 1] + posArr[b3 + 1]) - posArr[i3 + 1]
+        morphPos[i3 + 2] = 0.5 * (posArr[a3 + 2] + posArr[b3 + 2]) - posArr[i3 + 2]
+
+        let nx = normArr[a3]     + normArr[b3]
+        let ny = normArr[a3 + 1] + normArr[b3 + 1]
+        let nz = normArr[a3 + 2] + normArr[b3 + 2]
+        const nLen = Math.hypot(nx, ny, nz)
+        if (nLen > 1e-5) {
+          nx /= nLen; ny /= nLen; nz /= nLen
+        } else {
+          nx = normArr[i3]; ny = normArr[i3 + 1]; nz = normArr[i3 + 2]
+        }
+        morphNorm[i3]     = nx - normArr[i3]
+        morphNorm[i3 + 1] = ny - normArr[i3 + 1]
+        morphNorm[i3 + 2] = nz - normArr[i3 + 2]
+
+        morphCol[i3]     = 0.5 * (colArr[a3]     + colArr[b3])     - colArr[i3]
+        morphCol[i3 + 1] = 0.5 * (colArr[a3 + 1] + colArr[b3 + 1]) - colArr[i3 + 1]
+        morphCol[i3 + 2] = 0.5 * (colArr[a3 + 2] + colArr[b3 + 2]) - colArr[i3 + 2]
+      }
+    }
+
+    const geo = new T.BufferGeometry()
+    geo.setIndex(new T.BufferAttribute(lvl.indices.slice(), 1))
+    geo.setAttribute('position', new T.BufferAttribute(posArr, 3))
+    geo.setAttribute('normal', new T.BufferAttribute(normArr, 3))
+    geo.setAttribute('color', new T.BufferAttribute(colArr, 3))
+    geo.setAttribute('aMorphPos', new T.BufferAttribute(morphPos, 3))
+    geo.setAttribute('aMorphNorm', new T.BufferAttribute(morphNorm, 3))
+    geo.setAttribute('aMorphCol', new T.BufferAttribute(morphCol, 3))
+    geo.computeBoundingSphere()
+    geo.userData.refMaxR = maxR
+    geo.userData.lodLevel = lodIdx
+    return geo
+  })
 }
 
 function createAsteroidMaterial() {
@@ -304,6 +457,10 @@ function createAsteroidMaterial() {
     },
     vertexShader: `
       attribute vec2 aRockMeta;
+      attribute vec2 aMorphRange;
+      attribute vec3 aMorphPos;
+      attribute vec3 aMorphNorm;
+      attribute vec3 aMorphCol;
 
       varying vec3 vLocalPos;
       varying vec3 vLocalNormal;
@@ -312,17 +469,32 @@ function createAsteroidMaterial() {
       varying vec3 vGeo;
       varying vec2 vMeta;
       varying float vCamDist;
+      varying float vCenterDist;
       varying vec3 vRotX;
       varying vec3 vRotY;
       varying vec3 vRotZ;
 
       void main() {
-        vLocalPos = position;
-        vLocalNormal = normalize(normal);
-        vGeo = color;
         vMeta = aRockMeta;
+        float rockRadius = max(aRockMeta.x, 3.0);
 
-        vec4 instPos = instanceMatrix * vec4(position, 1.0);
+        // Compute continuous geomorph factor from asteroid center distance so every vertex
+        // on the same boulder morphs coherently and matches CPU LOD selection 1:1.
+        vec3 instCenter = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        float centerDist = length(cameraPosition - instCenter);
+        float centerRelDist = centerDist / rockRadius;
+        float morph = smoothstep(aMorphRange.x, aMorphRange.y, centerRelDist);
+
+        vec3 morphedPos = position + aMorphPos * morph;
+        vec3 morphedNorm = normalize(normal + aMorphNorm * morph);
+        vec3 morphedCol = color + aMorphCol * morph;
+
+        vLocalPos = morphedPos;
+        vLocalNormal = morphedNorm;
+        vGeo = morphedCol;
+        vCenterDist = centerDist;
+
+        vec4 instPos = instanceMatrix * vec4(morphedPos, 1.0);
         vec4 worldPos = modelMatrix * instPos;
         vWorldPos = worldPos.xyz;
 
@@ -331,7 +503,7 @@ function createAsteroidMaterial() {
         vRotX = normalize(worldInst[0]);
         vRotY = normalize(worldInst[1]);
         vRotZ = normalize(worldInst[2]);
-        vWorldNormal = normalize(vRotX * normal.x + vRotY * normal.y + vRotZ * normal.z);
+        vWorldNormal = normalize(vRotX * morphedNorm.x + vRotY * morphedNorm.y + vRotZ * morphedNorm.z);
 
         vec4 mvPos = viewMatrix * worldPos;
         vCamDist = length(mvPos.xyz);
@@ -365,6 +537,7 @@ function createAsteroidMaterial() {
       varying vec3 vGeo;
       varying vec2 vMeta;
       varying float vCamDist;
+      varying float vCenterDist;
       varying vec3 vRotX;
       varying vec3 vRotY;
       varying vec3 vRotZ;
@@ -412,16 +585,21 @@ function createAsteroidMaterial() {
         float dustMask = vGeo.g;
         float cleaveExpose = vGeo.b;
 
-        // World-meter rigid object-space coords: 20 m and 180 m asteroids share razor-sharp cm-to-m detail!
-        vec3 meterPos = vLocalPos * rockRadius + vec3(rockSeed * 53.7, rockSeed * 31.3, rockSeed * 79.1);
+        // World-meter rigid object-space coords (floor at 24 m so small boulders keep full fracture facets)
+        float texRadius = max(rockRadius, 24.0);
+        float relDist = vCenterDist / rockRadius;
+        vec3 meterPos = vLocalPos * texRadius + vec3(rockSeed * 53.7, rockSeed * 31.3, rockSeed * 79.1);
         vec3 triW = pow(max(abs(LN), vec3(1e-4)), vec3(4.0));
         triW /= max(triW.x + triW.y + triW.z, 1e-4);
 
-        // Two-scale hardware-mipmapped Triplanar monolithic fractured basalt sampling (zero grid repetition)
+        // Scale-invariant apparent-size shader LOD: keeps 100 m rocks sharp out to >7.5 km while
+        // skipping normal taps on tiny <10 px background specks, with brightness-neutral micro blending.
         const float MACRO_SCALE = 1.0 / 54.0;
         const float MICRO_SCALE = 1.0 / 10.5;
-        float microVis = 1.0 - smoothstep(160.0, 620.0, vCamDist);
-        float bumpFade = 1.0 - smoothstep(1100.0, 2200.0, vCamDist);
+        float bumpFade = 1.0 - smoothstep(75.0, 165.0, relDist);
+        float microVis = (1.0 - smoothstep(140.0, 1250.0, vCamDist)) * bumpFade;
+        // Gently compensate hardware mipmap normal variance softening across mid-range flight
+        float macroBumpGain = mix(1.26, 1.54, smoothstep(5.0, 48.0, relDist));
 
         // Gentle low-frequency geological mottling breaks any large-boulder macro pattern at zero texture cost
         vec3 mp = vLocalPos * 2.4 + vec3(rockSeed * 9.3, rockSeed * 5.7, rockSeed * 13.1);
@@ -438,7 +616,8 @@ function createAsteroidMaterial() {
                       + texture2D(uRockAlbedo, uvZ).rgb * triW.z;
 
         vec3 rockTex = albMacro;
-        float texAO = 0.78;
+        // Exact measured mean of baked Scharr cavity map (0.7155) -> 0.00% luminance shift across distance!
+        float texAO = 0.7155;
         vec3 N = baseN;
 
         if (bumpFade > 0.01) {
@@ -447,10 +626,10 @@ function createAsteroidMaterial() {
           vec4 nrmMZ = sampleRockNrm(uvZ);
           float aoMacro = nrmMX.w * triW.x + nrmMY.w * triW.y + nrmMZ.w * triW.z;
 
-          vec2 nXY_X = nrmMX.xy * 1.24;
-          vec2 nXY_Y = nrmMY.xy * 1.24;
-          vec2 nXY_Z = nrmMZ.xy * 1.24;
-          texAO = mix(0.78, aoMacro, bumpFade);
+          vec2 nXY_X = nrmMX.xy * macroBumpGain;
+          vec2 nXY_Y = nrmMY.xy * macroBumpGain;
+          vec2 nXY_Z = nrmMZ.xy * macroBumpGain;
+          texAO = mix(0.7155, aoMacro, bumpFade);
 
           if (microVis > 0.01) {
             vec2 muvX = MICRO_ROT * (meterPos.zy * MICRO_SCALE) + vec2(0.37, 0.71);
@@ -466,12 +645,13 @@ function createAsteroidMaterial() {
             vec4 nrmFZ = sampleRockNrm(muvZ);
             float aoMicro = nrmFX.w * triW.x + nrmFY.w * triW.y + nrmFZ.w * triW.z;
 
-            // Calibrated to exact baked monolithic basalt linear mean luminance (0.084)
-            vec3 microDetail = clamp(albMicro / 0.084, vec3(0.48), vec3(1.82));
-            rockTex = albMacro * mix(vec3(1.0), microDetail, microVis * 0.42);
-            texAO = mix(texAO, aoMacro * (0.48 + 0.52 * aoMicro), microVis);
+            // Brightness-neutral micro albedo & cavity modulation calibrated to exact 0.084 / 0.7155 means
+            vec3 microDetail = clamp(albMicro / 0.084, vec3(0.52), vec3(1.72));
+            rockTex = albMacro * mix(vec3(1.0), microDetail, microVis * 0.34);
+            float microCavity = clamp(1.0 + (aoMicro - 0.7155) * 0.62, 0.64, 1.22);
+            texAO = mix(texAO, clamp(aoMacro * microCavity, 0.22, 1.0), microVis);
 
-            float microBump = 0.78 * microVis;
+            float microBump = 0.58 * microVis;
             nXY_X += (MICRO_ROT_T * nrmFX.xy) * microBump;
             nXY_Y += (MICRO_ROT_T * nrmFY.xy) * microBump;
             nXY_Z += (MICRO_ROT_T * nrmFZ.xy) * microBump;
@@ -703,31 +883,74 @@ export function createField(scene, catalog = DEFAULT_ROCK_CATALOG) {
   let activeRocks = catalog.forSector(0).rocks
   const material = createAsteroidMaterial()
 
-  // Keep the same seeded geology as an object closes in. Geometry cost follows
-  // its apparent radius instead of its position in the sector's source list.
+  // Keep the same seeded geology across all 4 dyadic geomorphing LOD tiers.
+  // Geometry cost follows apparent radius with hysteresis deadbands while vertex geomorphing
+  // makes every tier handoff bit-for-bit invisible.
   const frustum = new T.Frustum()
   const clip = new T.Matrix4()
   const sphere = new T.Sphere()
   const capacity = Math.max(...[0, 1, 2].map(i => catalog.forSector(i).rocks.length))
+  const lodCount = ASTEROID_LOD_SPECS.length
   const batchRecords = []
   for (let type = 0; type < 3; type++) {
-    for (const detail of [2, 6, 28]) {
-      const geo = buildAsteroidGeometry(detail, type)
+    const lodGeos = buildAsteroidLodPyramid(type)
+    for (let lod = 0; lod < lodCount; lod++) {
+      const spec = ASTEROID_LOD_SPECS[lod]
+      const geo = lodGeos[lod]
       const metaArray = new Float32Array(capacity * 2)
       const metaAttr = new T.InstancedBufferAttribute(metaArray, 2)
       geo.setAttribute('aRockMeta', metaAttr)
+
+      // Constant per-batch morph range uploaded once (zero per-frame CPU/GPU overhead)
+      const morphRangeArr = new Float32Array(capacity * 2)
+      for (let slot = 0; slot < capacity; slot++) {
+        morphRangeArr[slot * 2] = spec.morphStart
+        morphRangeArr[slot * 2 + 1] = spec.morphEnd
+      }
+      const morphRangeAttr = new T.InstancedBufferAttribute(morphRangeArr, 2)
+      morphRangeAttr.setUsage(T.StaticDrawUsage)
+      geo.setAttribute('aMorphRange', morphRangeAttr)
+
       const instances = new T.InstancedMesh(geo, material, capacity)
-      instances.name = 'rock_' + type + '_' + detail
+      instances.name = 'rock_' + type + '_' + spec.detail
       instances.instanceMatrix.setUsage(T.DynamicDrawUsage)
       metaAttr.setUsage(T.DynamicDrawUsage)
       instances.count = 0
       instances.frustumCulled = false
       scene.add(instances)
-      batchRecords.push({geo, instances, metaArray, metaAttr})
+      batchRecords.push({ geo, instances, metaArray, metaAttr })
     }
   }
   const seeds = new Float32Array(capacity)
+  const lastLod = new Uint8Array(capacity)
+  lastLod.fill(255)
+  const LOD3_IN2  = ASTEROID_LOD_SPECS[3].inDist  * ASTEROID_LOD_SPECS[3].inDist
+  const LOD3_OUT2 = ASTEROID_LOD_SPECS[3].outDist * ASTEROID_LOD_SPECS[3].outDist
+  const LOD2_IN2  = ASTEROID_LOD_SPECS[2].inDist  * ASTEROID_LOD_SPECS[2].inDist
+  const LOD2_OUT2 = ASTEROID_LOD_SPECS[2].outDist * ASTEROID_LOD_SPECS[2].outDist
+  const LOD1_IN2  = ASTEROID_LOD_SPECS[1].inDist  * ASTEROID_LOD_SPECS[1].inDist
+  const LOD1_OUT2 = ASTEROID_LOD_SPECS[1].outDist * ASTEROID_LOD_SPECS[1].outDist
+
+  function selectRockLod(rockIndex, rel2) {
+    const prev = lastLod[rockIndex]
+    let lod
+    if (prev === 255) {
+      lod = rel2 < LOD3_IN2 ? 3 : rel2 < LOD2_IN2 ? 2 : rel2 < LOD1_IN2 ? 1 : 0
+    } else if (prev === 3) {
+      lod = rel2 <= LOD3_OUT2 ? 3 : rel2 < LOD2_IN2 ? 2 : rel2 < LOD1_IN2 ? 1 : 0
+    } else if (prev === 2) {
+      lod = rel2 < LOD3_IN2 ? 3 : rel2 <= LOD2_OUT2 ? 2 : rel2 < LOD1_IN2 ? 1 : 0
+    } else if (prev === 1) {
+      lod = rel2 < LOD3_IN2 ? 3 : rel2 < LOD2_IN2 ? 2 : rel2 <= LOD1_OUT2 ? 1 : 0
+    } else {
+      lod = rel2 < LOD3_IN2 ? 3 : rel2 < LOD2_IN2 ? 2 : rel2 < LOD1_IN2 ? 1 : 0
+    }
+    lastLod[rockIndex] = lod
+    return lod
+  }
+
   function syncRockMetadata(rocks) {
+    lastLod.fill(255)
     for (let i = 0; i < rocks.length; i++) {
       const s = Math.sin((rocks[i].index + 1) * 12.9898 + rocks[i].r * 78.233) * 43758.5453
       seeds[i] = s - Math.floor(s)
@@ -813,18 +1036,20 @@ export function createField(scene, catalog = DEFAULT_ROCK_CATALOG) {
       clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
       frustum.setFromProjectionMatrix(clip)
     }
+    const refPos = camera?.position || pose.pos
     for (const rec of batchRecords) rec.instances.count = 0
     for (let i = 0; i < activeRocks.length; i++) {
       const { pos, r, spin, angles } = activeRocks[i]
       sphere.center.copy(pos)
       sphere.radius = r * 1.06
       if (camera && !frustum.intersectsSphere(sphere)) continue
-      const d2 = (camera?.position || pose.pos).distanceToSquared(pos)
-      const lod = d2 < r*r*225 ? 2 : d2 < r*r*4900 ? 1 : 0
-      const rec = batchRecords[(i % 3) * 3 + lod]
+      const d2 = refPos.distanceToSquared(pos)
+      const rel2 = d2 / (r * r)
+      const lod = selectRockLod(i, rel2)
+      const rec = batchRecords[(i % 3) * lodCount + lod]
       const n = rec.instances.count++
-      rec.metaArray[n*2] = r
-      rec.metaArray[n*2 + 1] = seeds[i]
+      rec.metaArray[n * 2] = r
+      rec.metaArray[n * 2 + 1] = seeds[i]
       _tempObj.position.copy(pos)
       _tempObj.rotation.set(angles[0] + time * spin, angles[1] - time * spin * 0.27, angles[2])
       _tempObj.scale.setScalar(r)

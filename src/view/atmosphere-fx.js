@@ -130,6 +130,7 @@ export function createAtmosphereFX(scene) {
 
   const aCell = new Float32Array(iceCount * 3)
   const aMeta = new Float32Array(iceCount * 4) // scale, phase, spin, shade
+  const aRank = new Float32Array(iceCount)     // normalized activation rank 0..1 for pop-free ring density swell
   for (let i = 0; i < iceCount; i++) {
     aCell[i * 3] = iceRand()
     aCell[i * 3 + 1] = iceRand()
@@ -139,9 +140,11 @@ export function createAtmosphereFX(scene) {
     aMeta[i * 4 + 1] = iceRand() * 6.28318
     aMeta[i * 4 + 2] = (iceRand() - 0.5) * 0.38
     aMeta[i * 4 + 3] = 0.58 + iceRand() * 0.44
+    aRank[i] = i / iceCount
   }
   iceGeo.setAttribute('aCell', new T.InstancedBufferAttribute(aCell, 3))
   iceGeo.setAttribute('aMeta', new T.InstancedBufferAttribute(aMeta, 4))
+  iceGeo.setAttribute('aRank', new T.InstancedBufferAttribute(aRank, 1))
 
   const pbrMaps = getPBRTexturesSync()
   const iceMat = new T.ShaderMaterial({
@@ -149,8 +152,9 @@ export function createAtmosphereFX(scene) {
     depthWrite: true,
     uniforms: {
       uTime: { value: 0 },
-      uBox: { value: 520.0 },
+      uBox: { value: 540.0 },
       uDensity: { value: 0.35 },
+      uActiveFrac: { value: 0.20 },
       uSun: { value: new T.Vector3(0.86, 0.38, 0.055).normalize() },
       uCamPos: { value: new T.Vector3() },
       uRockAlb: { value: pbrMaps.asteroidRockAlbedo },
@@ -160,7 +164,8 @@ export function createAtmosphereFX(scene) {
       attribute vec3 aCell;
       attribute vec4 aMeta;
       attribute float aAo;
-      uniform float uTime, uBox, uDensity;
+      attribute float aRank;
+      uniform float uTime, uBox, uDensity, uActiveFrac;
       varying vec3 vNormalW, vWorldPos, vLocalPos, vLocalNorm;
       varying float vDist, vShade, vAlpha, vAo;
 
@@ -172,7 +177,8 @@ export function createAtmosphereFX(scene) {
         vec3 center = cameraPosition + wrapped * uBox;
         float dist = length(center - cameraPosition);
         // Keep shards outside a clean 28 m foreground clearance bubble so none clip near the camera.
-        float edgeFade = (1.0 - smoothstep(uBox * 0.32, uBox * 0.48, dist)) * smoothstep(26.0, 62.0, dist);
+        float rankFade = smoothstep(uActiveFrac + 0.06, uActiveFrac - 0.06, aRank);
+        float edgeFade = (1.0 - smoothstep(uBox * 0.32, uBox * 0.48, dist)) * smoothstep(26.0, 62.0, dist) * rankFade;
         float activeScale = aMeta.x * edgeFade * clamp(uDensity * 1.05, 0.0, 1.15);
 
         float ang = aMeta.y + uTime * aMeta.z;
@@ -295,6 +301,10 @@ export function createAtmosphereFX(scene) {
     new T.Color(0xff9c7c)  // Umbra high-altitude iron dust
   ]
   const _dustCol = new T.Color()
+  let lastIceTime = NaN
+  let lastIceSector = -1
+  let ringBlend = 0
+  let iceDensitySmooth = 0.28
 
   function update(time, pose, camera, reducedMotion = false, planetProx = null) {
     const atmo = planetProx?.atmoIntensity || 0
@@ -311,17 +321,35 @@ export function createAtmosphereFX(scene) {
     dustUniforms.uAlpha.value = Math.min(0.92, baseAlpha + atmo * 0.38 + ringDens * 0.25 + (pose.boost || 0) * 0.16)
     dustUniforms.uScale.value = Math.min(1.6, (globalThis.innerHeight || 768) / 768) * (1 + atmo * 0.35)
 
-    // Vesper Drift crystalline ice shards surge dramatically when entering Vesper's real 3D physical rings!
+    // Vesper Drift crystalline ice shards swell organically into Vesper's 3D physical rings
+    // with constant wrap box (zero teleport) and smooth per-instance activation fade.
     const showIce = pose.sector === 1
     iceInst.visible = showIce
     if (showIce) {
       iceMat.uniforms.uTime.value = time
       iceMat.uniforms.uCamPos.value.copy(camera.position)
-      // Keep open Vesper flight ultra-fast (48 shards), bloom to full 240 PBR glacial shards inside rings.
       const inRing = Boolean(planetProx?.inRingPlane)
-      iceInst.count = inRing ? iceCount : 48
-      iceMat.uniforms.uBox.value = inRing ? 480.0 : 760.0
-      iceMat.uniforms.uDensity.value = inRing ? Math.max(0.55, ringDens * 1.35) : 0.28
+      const targetBlend = inRing ? Math.min(1, Math.max(0.45, ringDens * 1.45)) : 0
+      const targetDensity = inRing ? Math.max(0.55, ringDens * 1.35) : 0.28
+      const dt = Number.isFinite(lastIceTime) ? time - lastIceTime : NaN
+      if (lastIceSector !== pose.sector || !Number.isFinite(dt) || dt < 0 || dt > 1.0) {
+        ringBlend = targetBlend
+        iceDensitySmooth = targetDensity
+      } else {
+        const k = 1 - Math.exp(-2.8 * dt)
+        ringBlend += (targetBlend - ringBlend) * k
+        iceDensitySmooth += (targetDensity - iceDensitySmooth) * k
+      }
+      lastIceTime = time
+      lastIceSector = pose.sector
+
+      const activeFrac = 0.20 + 0.80 * ringBlend
+      iceInst.count = Math.min(iceCount, Math.ceil((activeFrac + 0.08) * iceCount))
+      iceMat.uniforms.uActiveFrac.value = activeFrac
+      iceMat.uniforms.uDensity.value = iceDensitySmooth
+    } else {
+      lastIceSector = pose.sector
+      lastIceTime = NaN
     }
 
     // Chromatic hyperspace warp sheath

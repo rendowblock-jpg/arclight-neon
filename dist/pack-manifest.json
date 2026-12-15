@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generation": "2026-12-15T14:57:43.382Z",
+  "generation": "2026-12-15T16:01:45.320Z",
   "packs": {
     "assets/2k_earth_daymap-BYTGAHMX.jpg": {
       "bytes": 463087,
@@ -184,16 +184,16 @@
     },
     "index.html": {
       "bytes": 8186,
-      "sha256": "fb6a09b4fc91e7ce96a495b3cb06ef7a594ec2b6e7e5b3a62149d93ef1a8817e"
+      "sha256": "210fc4f0867a1009140d999952abb20673b8c7cb4b0abbb3632e3983fbd1cecc"
     },
-    "main-BQTTCLCN.js": {
-      "bytes": 1181610,
-      "sha256": "56fb827e40b05260568e638fa76b978934521c822d3eb45a1398acc4d7add7d3"
+    "main-TFT4BSQ2.js": {
+      "bytes": 1186705,
+      "sha256": "132e1c5690e42f7045efeee75dfe1d2d71250973fcb9f8b6dab35a59726e154b"
     },
     "ui-KTUSV6FR.css": {
       "bytes": 21554,
       "sha256": "765122639dd1587bc9490384f9596a1f9ddcdd9074b140b3e1f4d341334188db"
     }
   },
-  "id": "arclight-neon-5fafe3728dad"
+  "id": "arclight-neon-54aa2c062b77"
 }
