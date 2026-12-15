@@ -199,26 +199,33 @@ export function createAtmosphereFX(scene) {
         if (vAlpha < 0.04) discard;
         vec3 n = normalize(vNormalW);
         vec3 v = normalize(uCamPos - vWorldPos);
-        vec3 an = abs(normalize(vLocalNorm));
-        vec2 uv = an.y > max(an.x, an.z) ? vLocalPos.xz : (an.x > an.z ? vLocalPos.yz : vLocalPos.xy);
-        uv = uv * 0.65 + 0.5;
-        vec3 texAlb = texture2D(uRockAlb, uv).rgb;
-        vec3 texNrm = texture2D(uRockNrm, uv).rgb;
-        float cavity = clamp(0.48 + texNrm.b * 0.68, 0.40, 1.08);
-        float microSlope = (texNrm.r - 0.5) * 0.42 + (texNrm.g - 0.5) * 0.42;
+        vec3 an = pow(max(abs(normalize(vLocalNorm)), vec3(1e-4)), vec3(4.0));
+        an /= max(an.x + an.y + an.z, 1e-4);
+        vec2 uvX = vLocalPos.yz * 0.58 + 0.5;
+        vec2 uvY = vLocalPos.xz * 0.58 + 0.5;
+        vec2 uvZ = vLocalPos.xy * 0.58 + 0.5;
+        vec3 texAlb = texture2D(uRockAlb, uvX).rgb * an.x
+                    + texture2D(uRockAlb, uvY).rgb * an.y
+                    + texture2D(uRockAlb, uvZ).rgb * an.z;
+        vec3 texNrm = texture2D(uRockNrm, uvX).rgb * an.x
+                    + texture2D(uRockNrm, uvY).rgb * an.y
+                    + texture2D(uRockNrm, uvZ).rgb * an.z;
+        float cavity = clamp(0.44 + texNrm.b * 0.68, 0.38, 1.08);
+        float microSlope = (texNrm.r - 0.5) * 0.48 + (texNrm.g - 0.5) * 0.48;
 
-        float ndl = max(0.0, dot(n, uSun) + microSlope * 0.35);
+        float ndl = max(0.0, dot(n, uSun) + microSlope * 0.38);
         float ndv = clamp(dot(n, v), 0.0, 1.0);
         float rim = pow(max(1.0 - ndv, 1e-4), 3.4);
         vec3 h = normalize(uSun + v);
         float specBase = max(0.0, dot(n, h) + microSlope * 0.25);
-        float spec = specBase > 1e-4 ? pow(specBase, 42.0) : 0.0;
+        float spec = specBase > 1e-4 ? pow(specBase, 38.0) : 0.0;
 
-        // Dirty Saturnian water-ice + dusty silicate mineral palette (warm amber sunlit face, deep bronze-indigo shadow).
-        vec3 iceRock = mix(vec3(0.42, 0.34, 0.28), vec3(0.92, 0.84, 0.72), clamp(texAlb.r * 2.1, 0.0, 1.0)) * vShade;
-        vec3 shadowFill = vec3(0.065, 0.052, 0.062) + vec3(0.11, 0.072, 0.036) * smoothstep(-0.35, 0.65, -dot(n, uSun));
-        vec3 col = iceRock * (vec3(1.18, 0.98, 0.78) * pow(max(ndl, 1e-4), 0.92) * 1.45 + shadowFill) * vAo * cavity;
-        col += vec3(1.0, 0.84, 0.58) * (spec * 1.15 * ndl + rim * 0.34 * (0.25 + 0.75 * ndl));
+        // Fractured Saturnian ice-silicate ring boulder calibrated to 0.084 linear basalt albedo.
+        float rockVal = clamp(dot(texAlb, vec3(0.299, 0.587, 0.114)) / 0.084, 0.25, 2.2);
+        vec3 iceRock = mix(vec3(0.26, 0.23, 0.21), vec3(0.76, 0.72, 0.66), clamp((rockVal - 0.35) * 0.72, 0.0, 1.0)) * vShade;
+        vec3 shadowFill = vec3(0.085, 0.070, 0.078) + vec3(0.16, 0.105, 0.055) * smoothstep(-0.35, 0.65, -dot(n, uSun));
+        vec3 col = iceRock * (vec3(1.18, 0.98, 0.78) * pow(max(ndl, 1e-4), 0.88) * 1.65 + shadowFill) * vAo * cavity;
+        col += vec3(1.0, 0.86, 0.64) * (spec * 0.95 * ndl + rim * 0.36 * (0.28 + 0.72 * ndl));
         gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

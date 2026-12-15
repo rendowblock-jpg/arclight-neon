@@ -307,9 +307,9 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
       dom.prograde.hidden = !showPrograde
     }
 
-    // Echo cyberspace telemetry bar + 3D spatial signal marker
+    // Echo cyberspace telemetry bar + 3D spatial signal marker (hide scan prompt during docked Meridian Finale playback)
     const echo = mission?.echo
-    const showEchoBar = Boolean(echo?.active || echo?.surfaceReceiverReady || (echo?.selectedState === 'located' && (echo.rangeM ?? Infinity) <= 360))
+    const showEchoBar = !mission?.finaleActive && Boolean(echo?.active || echo?.surfaceReceiverReady || (echo?.selectedState === 'located' && (echo.rangeM ?? Infinity) <= 360))
     document.body.classList.toggle('echo-active', Boolean(echo?.active))
     if (labels.echoBtn) labels.echoBtn.classList.toggle('on', Boolean(echo?.active))
     if (dom.echoBar) {

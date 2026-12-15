@@ -517,20 +517,20 @@ export class MissionBridge {
     if (sectorStation && Array.isArray(e.allSites)) {
       const mPos = resolveEntityWorldPos(sectorStation, timeSec, _echoMPos)
       if (this.finaleActive && pose.sector === 0) {
-        beacons.push({ pos: [mPos.x, mPos.y, mPos.z], state: 'filed', main: true, color: 0xffc864 })
+        const crownY = mPos.y + 185
+        beacons.push({ pos: [mPos.x, crownY, mPos.z], state: 'filed', main: true, color: 0xffc864 })
         const kGates = WORLD_GRAPH.routes[0] || []
         for (let g = 0; g < kGates.length; g++) {
           const gp = kGates[g].pos
           beacons.push({ pos: [gp.x, gp.y, gp.z], state: 'filed', main: true, color: 0x62f2ff })
-          _gateMid.lerpVectors(mPos, gp, 0.5)
-          _gateMid.y += 950
+          _gateMid.set((mPos.x + gp.x) * 0.5, (crownY + gp.y) * 0.5 + 950, (mPos.z + gp.z) * 0.5)
           ribbons.push({
             id: `finale-gate-${kGates[g].id}`,
             style: 'verified',
             curve: 'quad',
             color: 0xffc864,
             points: [
-              [mPos.x, mPos.y, mPos.z],
+              [mPos.x, crownY, mPos.z],
               [_gateMid.x, _gateMid.y, _gateMid.z],
               [gp.x, gp.y, gp.z]
             ]

@@ -450,10 +450,13 @@ export function createEchoLayer(scene) {
       attribute vec3 aMeta;
       varying vec3 vColor;
       varying vec3 vMeta;
+      varying float vCamDist;
       void main() {
         vColor = color;
         vMeta = aMeta;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vCamDist = length(mv.xyz);
+        gl_Position = projectionMatrix * mv;
       }
     `,
     fragmentShader: `
@@ -464,6 +467,7 @@ export function createEchoLayer(scene) {
       uniform float uFinaleReveal;
       varying vec3 vColor;
       varying vec3 vMeta;
+      varying float vCamDist;
 
       void main() {
         float across = abs(vMeta.x);
@@ -536,7 +540,8 @@ export function createEchoLayer(scene) {
           col *= (1.32 + 0.45 * min(comet + tipGlow, 1.5));
         }
 
-        float alpha = (core * 0.75 + spine * 0.45) * pattern * uOpacity;
+        float nearFade = smoothstep(38.0, 210.0, vCamDist);
+        float alpha = (core * 0.75 + spine * 0.45) * pattern * uOpacity * nearFade;
         if (alpha < 0.005) discard;
         gl_FragColor = vec4(col * alpha, alpha);
       }

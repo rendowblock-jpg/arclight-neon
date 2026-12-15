@@ -116,8 +116,8 @@ function generateCleavagePlanes(rng, count) {
       nx: Math.cos(phi) * s,
       ny: u,
       nz: Math.sin(phi) * s,
-      cut: 0.60 + rng() * 0.24,
-      strength: 0.14 + rng() * 0.11
+      cut: 0.54 + rng() * 0.26,
+      strength: 0.17 + rng() * 0.13
     })
   }
   return planes
@@ -139,12 +139,12 @@ function buildAsteroidGeometry(detail, archetypeIndex) {
   const rng = randStream(4091 + archetypeIndex * 1307)
 
   const configs = [
-    // Batch 0 (Hero 0..14): 7 sculpted craters, rich cleavage & strata (5,120 tris / 2,562 welded verts)
-    { craters: 7, minCrater: 0.17, maxCrater: 0.44, planes: 5, stretch: [1.14, 0.84, 0.98], medFreq: 0.036 },
-    // Batch 1 (Mid 14..80): 4 sculpted craters, craggy iron/silicate profile (980 tris / 492 welded verts)
-    { craters: 4, minCrater: 0.24, maxCrater: 0.43, planes: 4, stretch: [1.18, 0.79, 0.94], medFreq: 0.026 },
-    // Batch 2 (Outer 80..end): 3 craters, angular fractured basalt profile (320 tris / 162 welded verts)
-    { craters: 3, minCrater: 0.28, maxCrater: 0.44, planes: 3, stretch: [1.07, 0.88, 1.12], medFreq: 0.014 }
+    // Batch 0 (Hero 0..14): 7 sculpted craters, bold angular cleavage planes & tectonic strata (5,120 tris)
+    { craters: 7, minCrater: 0.17, maxCrater: 0.42, planes: 7, stretch: [1.16, 0.82, 0.98], medFreq: 0.032 },
+    // Batch 1 (Mid 14..80): 4 sculpted craters, fractured iron/silicate monolith profile (980 tris)
+    { craters: 4, minCrater: 0.24, maxCrater: 0.42, planes: 5, stretch: [1.18, 0.78, 0.94], medFreq: 0.024 },
+    // Batch 2 (Outer 80..end): 3 craters, angular shattered basalt profile (320 tris)
+    { craters: 3, minCrater: 0.28, maxCrater: 0.43, planes: 4, stretch: [1.08, 0.86, 1.12], medFreq: 0.014 }
   ]
   const cfg = configs[archetypeIndex] || configs[2]
 
@@ -175,31 +175,31 @@ function buildAsteroidGeometry(detail, archetypeIndex) {
     const uy = pos.getY(i)
     const uz = pos.getZ(i)
 
-    // 1. Macro boulder silhouette + strictly band-limited tectonic strata (zero silhouette sawtooth!)
-    const macro = n3(ux, uy, uz, 1.15)
-    const ridge1 = 1.0 - Math.abs(n3(ux + 3.1, uy - 1.7, uz + 2.4, 2.05))
-    const ridge2 = 1.0 - Math.abs(n3(ux - 2.3, uy + 4.2, uz - 1.1, 3.65))
-    const ridged = ridge1 * ridge1 * 0.14 + ridge2 * ridge2 * 0.042
+    // 1. Macro fractured boulder silhouette + stepped tectonic strata (crisp geological massing, zero lumpy blobs)
+    const macro = n3(ux, uy, uz, 1.12)
+    const ridge1 = 1.0 - Math.abs(n3(ux + 3.1, uy - 1.7, uz + 2.4, 2.15))
+    const ridge2 = 1.0 - Math.abs(n3(ux - 2.3, uy + 4.2, uz - 1.1, 3.85))
+    const ridged = ridge1 * ridge1 * 0.15 + ridge2 * ridge2 * 0.048
 
-    const strataCoord = (ux * strataAxis.x + uy * strataAxis.y + uz * strataAxis.z) * 7.2 + macro * 2.2
-    const strataShelf = Math.sin(strataCoord) * 0.016
+    const strataCoord = (ux * strataAxis.x + uy * strataAxis.y + uz * strataAxis.z) * 7.6 + macro * 1.9
+    const strataShelf = Math.tanh(Math.sin(strataCoord) * 2.1) * 0.019
 
-    const rupture = Math.abs(n3(ux + 0.8, uy - 0.4, uz, 5.3))
-    const medRock = n3(ux, uy, uz, 3.5) * cfg.medFreq
-      - 0.072 * Math.exp(-rupture * 13) + 0.032 * n3(ux, uy, uz, 9.2)
+    const rupture = Math.abs(n3(ux + 0.8, uy - 0.4, uz, 5.1))
+    const medRock = n3(ux, uy, uz, 3.4) * cfg.medFreq
+      - 0.064 * Math.exp(-rupture * 14) + 0.022 * n3(ux, uy, uz, 8.8)
 
-    let r = 0.95 + macro * 0.19 + (ridged - 0.08) + strataShelf + medRock
+    let r = 0.96 + macro * 0.145 + (ridged - 0.085) + strataShelf + medRock
 
-    // 2. Smooth-shouldered angular fracture cleavage planes (geological facets without sharp silhouette spikes)
+    // 2. Crisp beveled angular fracture cleavage planes (authentic Rosetta 67P / Bennu shattered rock facets)
     let cleaveMask = 0
     for (let p = 0; p < planes.length; p++) {
       const pl = planes[p]
       const d = ux * pl.nx + uy * pl.ny + uz * pl.nz
       if (d > pl.cut) {
         const t = clamp((d - pl.cut) / Math.max(0.14, 1.0 - pl.cut), 0, 1)
-        const s = t * t * (3 - 2 * t)
-        r -= s * s * pl.strength * 0.85
-        cleaveMask = Math.max(cleaveMask, clamp(s * 1.15, 0, 1))
+        const bevel = Math.pow(t, 1.38)
+        r -= bevel * pl.strength * 0.92
+        cleaveMask = Math.max(cleaveMask, clamp(t * 1.25, 0, 1))
       }
     }
 
@@ -417,38 +417,40 @@ function createAsteroidMaterial() {
         vec3 triW = pow(max(abs(LN), vec3(1e-4)), vec3(4.0));
         triW /= max(triW.x + triW.y + triW.z, 1e-4);
 
-        // Two-scale hardware-mipmapped Triplanar carbonaceous rock sampling
-        const float MACRO_SCALE = 1.0 / 47.0;
-        const float MICRO_SCALE = 1.0 / 5.5;
-        float microVis = 1.0 - smoothstep(140.0, 620.0, vCamDist);
+        // Two-scale hardware-mipmapped Triplanar monolithic fractured basalt sampling (zero grid repetition)
+        const float MACRO_SCALE = 1.0 / 54.0;
+        const float MICRO_SCALE = 1.0 / 10.5;
+        float microVis = 1.0 - smoothstep(160.0, 620.0, vCamDist);
+        float bumpFade = 1.0 - smoothstep(1100.0, 2200.0, vCamDist);
+
+        // Gentle low-frequency geological mottling breaks any large-boulder macro pattern at zero texture cost
+        vec3 mp = vLocalPos * 2.4 + vec3(rockSeed * 9.3, rockSeed * 5.7, rockSeed * 13.1);
+        float geoMottle = 0.78 + 0.22 * sin(mp.x + cos(mp.y * 1.3 + mp.z * 0.9))
+                        + 0.14 * cos(mp.z * 1.7 - sin(mp.x * 1.1 - mp.y * 1.4));
+        geoMottle = clamp(geoMottle, 0.56, 1.24);
 
         vec2 uvX = meterPos.zy * MACRO_SCALE;
         vec2 uvY = meterPos.xz * MACRO_SCALE;
         vec2 uvZ = meterPos.xy * MACRO_SCALE;
 
-        vec3 rockTex;
-        float texAO;
-        vec3 N;
-        if (vCamDist > 4200.0) {
-          vec2 farUv = triW.y > max(triW.x, triW.z) ? uvY : (triW.x > triW.z ? uvX : uvZ);
-          rockTex = texture2D(uRockAlbedo, farUv).rgb;
-          texAO = 0.72;
-          N = baseN;
-        } else {
-          vec3 albMacro = texture2D(uRockAlbedo, uvX).rgb * triW.x
-                        + texture2D(uRockAlbedo, uvY).rgb * triW.y
-                        + texture2D(uRockAlbedo, uvZ).rgb * triW.z;
+        vec3 albMacro = texture2D(uRockAlbedo, uvX).rgb * triW.x
+                      + texture2D(uRockAlbedo, uvY).rgb * triW.y
+                      + texture2D(uRockAlbedo, uvZ).rgb * triW.z;
 
+        vec3 rockTex = albMacro;
+        float texAO = 0.78;
+        vec3 N = baseN;
+
+        if (bumpFade > 0.01) {
           vec4 nrmMX = sampleRockNrm(uvX);
           vec4 nrmMY = sampleRockNrm(uvY);
           vec4 nrmMZ = sampleRockNrm(uvZ);
           float aoMacro = nrmMX.w * triW.x + nrmMY.w * triW.y + nrmMZ.w * triW.z;
 
-          vec2 nXY_X = nrmMX.xy * 1.18;
-          vec2 nXY_Y = nrmMY.xy * 1.18;
-          vec2 nXY_Z = nrmMZ.xy * 1.18;
-          rockTex = albMacro;
-          texAO = aoMacro;
+          vec2 nXY_X = nrmMX.xy * 1.24;
+          vec2 nXY_Y = nrmMY.xy * 1.24;
+          vec2 nXY_Z = nrmMZ.xy * 1.24;
+          texAO = mix(0.78, aoMacro, bumpFade);
 
           if (microVis > 0.01) {
             vec2 muvX = MICRO_ROT * (meterPos.zy * MICRO_SCALE) + vec2(0.37, 0.71);
@@ -464,12 +466,12 @@ function createAsteroidMaterial() {
             vec4 nrmFZ = sampleRockNrm(muvZ);
             float aoMicro = nrmFX.w * triW.x + nrmFY.w * triW.y + nrmFZ.w * triW.z;
 
-            // Modulate macro boulders with high-frequency fractured stone & porous grit (linear mean ~0.046)
-            vec3 microDetail = clamp(albMicro / 0.046, vec3(0.36), vec3(2.15));
-            rockTex = albMacro * mix(vec3(1.0), microDetail, microVis * 0.48);
-            texAO = mix(aoMacro, aoMacro * (0.36 + 0.64 * aoMicro), microVis);
+            // Calibrated to exact baked monolithic basalt linear mean luminance (0.084)
+            vec3 microDetail = clamp(albMicro / 0.084, vec3(0.48), vec3(1.82));
+            rockTex = albMacro * mix(vec3(1.0), microDetail, microVis * 0.42);
+            texAO = mix(texAO, aoMacro * (0.48 + 0.52 * aoMicro), microVis);
 
-            float microBump = 0.86 * microVis;
+            float microBump = 0.78 * microVis;
             nXY_X += (MICRO_ROT_T * nrmFX.xy) * microBump;
             nXY_Y += (MICRO_ROT_T * nrmFY.xy) * microBump;
             nXY_Z += (MICRO_ROT_T * nrmFZ.xy) * microBump;
@@ -481,20 +483,19 @@ function createAsteroidMaterial() {
           vec3 tZ = vec3(nXY_Z + LN.xy, abs(nrmMZ.z) * LN.z);
           vec3 localN = normalize(tX.zyx * triW.x + tY.xzy * triW.y + tZ.xyz * triW.z);
           vec3 worldPerturbedN = normalize(vRotX * localN.x + vRotY * localN.y + vRotZ * localN.z);
-
-          float bumpFade = 1.0 - smoothstep(2200.0, 4200.0, vCamDist);
           N = normalize(mix(baseN, worldPerturbedN, bumpFade));
         }
 
-        // Combined baked geometry crater/crevice AO + texture packed Scharr cavity AO
-        float cavityAO = clamp(mix(0.18, 1.18, texAO), 0.15, 1.0);
-        float totalAO = clamp(ao * cavityAO, 0.12, 1.0);
+        // Combined baked geometry crater/crevice AO + texture packed Scharr cavity AO (never crushes shadows to mud)
+        float cavityAO = clamp(mix(0.34, 1.12, texAO), 0.30, 1.0);
+        float totalAO = clamp(ao * cavityAO, 0.24, 1.0);
 
-        // --- Sector-Authentic Photorealistic Mineralogy (ACES-Calibrated Linear Reflectance) ---
+        // --- Sector-Authentic Photorealistic Mineralogy (Calibrated to 0.084 Linear Basalt Albedo) ---
         float rockLuma = dot(rockTex, vec3(0.299, 0.587, 0.114));
-        float rockTone = clamp(rockLuma / 0.046, 0.18, 3.2);
-        float varTone = 0.88 + 0.24 * rockSeed;
-        float dustPocket = clamp(dustMask * 0.76 + (1.0 - texAO) * 0.24, 0.0, 1.0);
+        float rockTone = clamp(rockLuma / 0.084, 0.22, 2.8);
+        float varTone = (0.86 + 0.24 * rockSeed) * geoMottle;
+        float dustPocket = clamp(dustMask * 0.72 + (1.0 - texAO) * 0.28, 0.0, 1.0);
+        float fissureMask = smoothstep(0.62, 0.22, texAO);
 
         vec3 albedo;
         vec3 specTint;
@@ -502,40 +503,39 @@ function createAsteroidMaterial() {
         float specStrength;
 
         if (uSector == 1) {
-          // VESPER DRIFT: Frosted glacier-white water-ice crust in exposed ridges/crevices over photorealistic rock
-          vec3 coldRock = rockTex * (2.25 * varTone) * vec3(0.84, 0.96, 1.18);
-          vec3 frostCrust = vec3(0.38, 0.45, 0.54) * (0.70 + 0.30 * clamp(rockTone, 0.4, 1.65));
-          float ridgeFrost = smoothstep(0.32, 0.78, cleaveExpose * 0.78 + (1.0 - texAO) * 0.34 + rockTone * 0.14);
-          float iceMask = clamp(ridgeFrost * 0.78 + dustMask * 0.30, 0.0, 1.0);
-          albedo = mix(coldRock, frostCrust, iceMask * 0.78);
+          // VESPER DRIFT: Deep cryo-fractured blue-slate basalt with crisp crystalline hoarfrost veins in fissures & ridges
+          vec3 coldRock = rockTex * (0.94 * varTone) * vec3(0.84, 0.95, 1.12);
+          vec3 rimeVein = vec3(0.24, 0.30, 0.38) * (0.70 + 0.30 * clamp(rockTone, 0.45, 1.55));
+          float frostEdge = clamp(fissureMask * 0.62 + cleaveExpose * 0.42 * smoothstep(0.95, 1.65, rockTone), 0.0, 1.0);
+          albedo = mix(coldRock, rimeVein, frostEdge * 0.44);
 
-          float iceSpecMask = clamp(iceMask * 0.88 + smoothstep(1.30, 2.20, rockTone) * 0.34, 0.0, 1.0);
-          roughness = mix(0.82, 0.18, iceSpecMask);
-          specTint = mix(vec3(0.45, 0.52, 0.60), vec3(1.14, 0.96, 0.74), iceSpecMask);
-          specStrength = mix(0.14, 0.84, iceSpecMask);
+          float iceSpecMask = clamp(frostEdge * 0.74 + smoothstep(1.28, 2.05, rockTone) * 0.30, 0.0, 1.0);
+          roughness = mix(0.86, 0.38, iceSpecMask);
+          specTint = mix(vec3(0.36, 0.44, 0.52), vec3(0.94, 0.90, 0.84), iceSpecMask);
+          specStrength = mix(0.12, 0.58, iceSpecMask);
         } else if (uSector == 2) {
-          // UMBRA EXPANSE: Iron-red oxidized basalt & dark volcanic obsidian over photorealistic Bennu rock
-          vec3 redBasalt = rockTex * (2.55 * varTone) * vec3(1.38, 0.68, 0.62);
-          vec3 rustDust = vec3(0.22, 0.098, 0.082) * (0.58 + 0.42 * clamp(rockTone, 0.35, 1.7));
-          vec3 obsidianGlass = vec3(0.032, 0.026, 0.038) * (0.65 + 0.55 * clamp(rockTone, 0.4, 1.8));
-          float glassMask = clamp(cleaveExpose * 0.82 + smoothstep(1.35, 2.35, rockTone) * 0.32, 0.0, 1.0) * (1.0 - dustPocket * 0.52);
-          albedo = mix(redBasalt, rustDust, dustPocket * 0.48);
-          albedo = mix(albedo, obsidianGlass, glassMask * 0.72);
+          // UMBRA EXPANSE: Deep oxidized iron-basalt & fractured dark volcanic obsidian with rust-dust hollows
+          vec3 redBasalt = rockTex * (1.22 * varTone) * vec3(1.36, 0.70, 0.60);
+          vec3 rustDust = vec3(0.15, 0.072, 0.058) * (0.62 + 0.38 * clamp(rockTone, 0.40, 1.65));
+          vec3 obsidianLedge = rockTex * (0.60 * varTone) * vec3(0.88, 0.74, 0.86);
+          float glassMask = clamp(cleaveExpose * 0.68 + smoothstep(1.32, 2.15, rockTone) * 0.28, 0.0, 1.0) * (1.0 - dustPocket * 0.55);
+          albedo = mix(redBasalt, rustDust, dustPocket * 0.42);
+          albedo = mix(albedo, obsidianLedge, glassMask * 0.48);
 
-          roughness = mix(0.86, 0.20, glassMask);
-          specTint = mix(vec3(0.40, 0.20, 0.18), vec3(0.82, 0.52, 0.58), glassMask);
-          specStrength = mix(0.10, 0.74, glassMask);
+          roughness = mix(0.86, 0.34, glassMask);
+          specTint = mix(vec3(0.42, 0.22, 0.18), vec3(0.82, 0.54, 0.58), glassMask);
+          specStrength = mix(0.12, 0.58, glassMask);
         } else {
-          // KEPLER REACH: Authentic carbonaceous carbonaceous basalt-grey chondrite + subtle silicate dust
-          vec3 chondrite = rockTex * (2.40 * varTone) * vec3(0.96, 1.00, 1.07);
-          vec3 silicateDust = vec3(0.195, 0.190, 0.186) * (0.58 + 0.42 * clamp(rockTone, 0.35, 1.75));
-          float metalMask = clamp(cleaveExpose * 0.62 + smoothstep(1.35, 2.45, rockTone) * 0.52, 0.0, 1.0) * (1.0 - dustPocket * 0.48);
-          albedo = mix(chondrite, silicateDust, dustPocket * 0.42);
-          albedo = mix(albedo, vec3(0.26, 0.28, 0.32) * clamp(rockTone, 0.55, 1.5), metalMask * 0.32);
+          // KEPLER REACH: Authentic dark carbonaceous charcoal-slate chondrite + subtle regolith dust & metallic facets
+          vec3 chondrite = rockTex * (0.98 * varTone) * vec3(0.92, 0.98, 1.06);
+          vec3 silicateDust = vec3(0.115, 0.116, 0.120) * (0.62 + 0.38 * clamp(rockTone, 0.40, 1.65));
+          float metalMask = clamp(cleaveExpose * 0.58 + smoothstep(1.30, 2.15, rockTone) * 0.48, 0.0, 1.0) * (1.0 - dustPocket * 0.48);
+          albedo = mix(chondrite, silicateDust, dustPocket * 0.34);
+          albedo = mix(albedo, vec3(0.18, 0.20, 0.24) * clamp(rockTone, 0.55, 1.45), metalMask * 0.30);
 
-          roughness = mix(0.88, 0.28, metalMask);
-          specTint = mix(vec3(0.28, 0.30, 0.34), vec3(0.84, 0.90, 0.98), metalMask);
-          specStrength = mix(0.08, 0.64, metalMask);
+          roughness = mix(0.88, 0.34, metalMask);
+          specTint = mix(vec3(0.28, 0.31, 0.36), vec3(0.82, 0.90, 0.98), metalMask);
+          specStrength = mix(0.10, 0.58, metalMask);
         }
 
         // --- Physically Motivated Orbital Lighting (100% D3D11 NaN-Safe) ---
@@ -544,10 +544,10 @@ function createAsteroidMaterial() {
         float ndlRaw = max(0.0, dot(N, sunDir));
         float ndv = clamp(dot(N, V), 0.0, 1.0);
 
-        // Airless asteroid regolith: crisp sunlit faces dropping sharply across the terminator
-        float sunDiff = ndlRaw > 1e-4 ? pow(ndlRaw, 0.94) * (0.88 + 0.22 * (1.0 - ndv)) : 0.0;
+        // Airless asteroid regolith: crisp Oren-Nayar sunlit stone dropping cleanly across terminator
+        float sunDiff = ndlRaw > 1e-4 ? pow(ndlRaw, 0.88) * (0.88 + 0.22 * (1.0 - ndv)) : 0.0;
         float eclipseScale = 1.0 - 0.85 * uEclipse;
-        vec3 sunRadiance = uSunColor * (3.08 * eclipseScale);
+        vec3 sunRadiance = uSunColor * (2.88 * eclipseScale);
 
         float specLobe = ndlRaw > 1e-4 ? ggxSpec(N, V, sunDir, roughness) * ndlRaw : 0.0;
         // Crisp sunlit mineral & ice crystal glints directly driven by textured mineral flecks
@@ -557,23 +557,23 @@ function createAsteroidMaterial() {
           vec3 hRaw = sunDir + V;
           float hL = length(hRaw);
           float ndh = hL > 1e-4 ? max(dot(N, hRaw / hL), 0.0) : 0.0;
-          float glintAlign = ndh > 1e-4 ? pow(ndh, 16.0) : 0.0;
-          microGlint = smoothstep(1.38, 2.45, rockTone) * (0.30 + 0.70 * glintAlign) * ndlRaw * glintVis * (0.34 + 0.90 * specStrength);
+          float glintAlign = ndh > 1e-4 ? pow(ndh, 18.0) : 0.0;
+          microGlint = smoothstep(1.36, 2.35, rockTone) * (0.28 + 0.72 * glintAlign) * ndlRaw * glintVis * (0.32 + 0.86 * specStrength);
         }
 
-        // Sector planetshine bounce fill + dark-space shadow contrast
-        float bounceWrap = smoothstep(-0.24, 0.90, dot(N, bounceDir));
+        // Rich sector planetshine bounce & orbital fill so shadowed rock facets always read clearly!
+        float bounceWrap = smoothstep(-0.32, 0.90, dot(N, bounceDir));
         float zenithWrap = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
-        vec3 bounceLight = uBounceColor * (0.036 + 0.36 * bounceWrap) * (1.0 - 0.58 * uEclipse)
-                         + uZenithColor * (0.032 + 0.062 * zenithWrap);
+        vec3 bounceLight = uBounceColor * (0.092 + 0.56 * bounceWrap) * (1.0 - 0.52 * uEclipse)
+                         + uZenithColor * (0.072 + 0.105 * zenithWrap);
 
         vec3 lit = albedo * (sunRadiance * sunDiff + bounceLight) * totalAO;
-        lit += specTint * sunRadiance * (specLobe * specStrength * 0.40 + microGlint * 0.48) * (0.45 + 0.55 * totalAO);
+        lit += specTint * sunRadiance * (specLobe * specStrength * 0.36 + microGlint * 0.44) * (0.48 + 0.52 * totalAO);
 
-        // Subtle grazing planetshine & solar rim catch for crisp silhouette against deep space
-        float fres = pow(max(1.0 - ndv, 1e-4), 3.6);
+        // Grazing planetshine & solar rim catch for crisp silhouette against deep space
+        float fres = pow(max(1.0 - ndv, 1e-4), 3.4);
         float sunRim = smoothstep(-0.25, 0.55, dot(vWorldNormal, sunDir));
-        lit += mix(uBounceColor * 0.22, uSunColor * 0.26, sunRim) * fres * (0.18 + 0.52 * totalAO);
+        lit += mix(uBounceColor * 0.32, uSunColor * 0.28, sunRim) * fres * (0.24 + 0.56 * totalAO);
 
         // --- Live Ship Searchlight Cone (balanced so shadowed rocks read cleanly without clipping white) ---
         if (uHeadlightIntensity > 0.01) {
