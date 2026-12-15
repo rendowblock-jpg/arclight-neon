@@ -154,6 +154,28 @@ for (const [path, data] of files) if (path !== 'index.html') await publish(path,
 await publish('index.html', modularHtml)
 await publish('pack-manifest.json', manifestText)
 await publish('sw.js', sw)
+const cfHeaders = `/
+  Cache-Control: no-cache
+
+/index.html
+  Cache-Control: no-cache
+
+/sw.js
+  Cache-Control: no-cache
+
+/pack-manifest.json
+  Cache-Control: no-cache
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/main-*.js
+  Cache-Control: public, max-age=31536000, immutable
+
+/ui-*.css
+  Cache-Control: public, max-age=31536000, immutable
+`
+await publish('_headers', cfHeaders)
 // Only prune unchanged, previously generated files inside our own distribution.
 for (const [path, meta] of Object.entries(previous)) {
   if (files.has(path) || !/^(assets\/)?[\w.-]+-[A-Z0-9]{8}\.[a-z0-9]+$/.test(path)) continue
