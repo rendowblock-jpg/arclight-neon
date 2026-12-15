@@ -480,7 +480,7 @@ function createNacreTerrainMaterial(contact, axis) {
         const mat2 R2T = mat2(-0.55, -0.835,  0.835, -0.55);
 
         vec4 gMacro  = triNoiseGradRot(vLocalPos, wTri, 0.022, R0, R0);
-        vec4 gMeso   = triNoiseGradRot(vLocalPos + gMacro.yzw * 12.0 + vec3(17.3, -9.1, 23.7), wTri, 0.125, R1, R1T);
+        vec4 gMeso   = mesoVis > 0.01 ? triNoiseGradRot(vLocalPos + gMacro.yzw * 12.0 + vec3(17.3, -9.1, 23.7), wTri, 0.125, R1, R1T) : vec4(0.5, 0.0, 0.0, 0.0);
         vec4 gFine   = fineVis > 0.01 ? triNoiseGradRot(vLocalPos + gMeso.yzw * 1.9 + vec3(-31.4, 14.2, 8.9), wTri, 0.72, R2, R2T) : vec4(0.5, 0.0, 0.0, 0.0);
         // 5.4 m per tile. Rotate the sample frame with the moon, and use
         // the same object-space weights for color, packed normal and pores.
@@ -550,11 +550,14 @@ function createNacreTerrainMaterial(contact, axis) {
         albedo *= (0.70 + 0.56 * grit) * pitDarken;
 
         // Biome nuance: noise-broken sintered ceramic mesa on Rim Observatory vs deep slate in Shadow Basin.
+        // Smooth analytical angular mask eliminates coarse orbital triangle-edge stepping across Shadow Basin.
         vec3 localUnit = normalize(vLocalPos);
         vec3 rimAnchorDir = normalize(vec3(${RIM_ANCHOR.unitDir.x.toFixed(5)}, ${RIM_ANCHOR.unitDir.y.toFixed(5)}, ${RIM_ANCHOR.unitDir.z.toFixed(5)}));
+        vec3 basinAnchorDir = normalize(vec3(${BASIN_ANCHOR.unitDir.x.toFixed(5)}, ${BASIN_ANCHOR.unitDir.y.toFixed(5)}, ${BASIN_ANCHOR.unitDir.z.toFixed(5)}));
         float angToRim = acos(clamp(dot(localUnit, rimAnchorDir), -1.0, 1.0));
+        float angToBasin = acos(clamp(dot(localUnit, basinAnchorDir), -1.0, 1.0));
         float rimMask = 1.0 - smoothstep(0.028, 0.068, angToRim + (macro - 0.5) * 0.016 + (meso - 0.5) * 0.008);
-        float basinMask = smoothstep(1.5, 2.0, biomeId);
+        float basinMask = 1.0 - smoothstep(0.058, 0.145, angToBasin + (macro - 0.5) * 0.020 + (meso - 0.5) * 0.008);
         albedo = mix(albedo, vec3(0.39, 0.36, 0.35) * (0.80 + 0.30 * grit), rimMask * 0.44);
         albedo = mix(albedo, vec3(0.08, 0.09, 0.13) * (0.76 + 0.38 * grit), basinMask * 0.64);
         albedo *= regolithGain * hullOcclusion(vLocalPos);

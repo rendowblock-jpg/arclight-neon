@@ -63,12 +63,21 @@ void main() {
 
   float lonShift = sector == 1 ? 0.34 : (sector == 2 ? 0.66 : 0.04);
   float lat = clamp(0.5 + asin(clamp(gr.y, -1.0, 1.0)) / PI, 0.002, 0.998);
-  // Dual-hemisphere continuous atan sampling (no fract) eliminates the +/-PI mipmap derivative seam.
-  float u1 = 0.5 + atan(gr.x, -gr.z) / (2.0 * PI) + lonShift;
-  float u2 = atan(-gr.x, gr.z) / (2.0 * PI) + lonShift;
-  vec3 dustA = texture2D(stars, vec2(u1, lat)).rgb;
-  vec3 dustB = texture2D(stars, vec2(u2, lat)).rgb;
-  vec3 dustRaw = mix(dustA, dustB, smoothstep(-0.18, 0.18, gr.z));
+  // Dual-hemisphere continuous atan sampling with single-tap fast path outside the seam band.
+  vec3 dustRaw;
+  if (gr.z > 0.18) {
+    float u2 = atan(-gr.x, gr.z) / (2.0 * PI) + lonShift;
+    dustRaw = texture2D(stars, vec2(u2, lat)).rgb;
+  } else if (gr.z < -0.18) {
+    float u1 = 0.5 + atan(gr.x, -gr.z) / (2.0 * PI) + lonShift;
+    dustRaw = texture2D(stars, vec2(u1, lat)).rgb;
+  } else {
+    float u1 = 0.5 + atan(gr.x, -gr.z) / (2.0 * PI) + lonShift;
+    float u2 = atan(-gr.x, gr.z) / (2.0 * PI) + lonShift;
+    vec3 dustA = texture2D(stars, vec2(u1, lat)).rgb;
+    vec3 dustB = texture2D(stars, vec2(u2, lat)).rgb;
+    dustRaw = mix(dustA, dustB, smoothstep(-0.18, 0.18, gr.z));
+  }
   vec3 dust = pow(max(dustRaw, vec3(0.0)), vec3(1.15)) * 1.08;
   float dustLuma = dot(dust, vec3(0.2126, 0.7152, 0.0722));
   float fil = cosmicFilament(gr);
@@ -145,7 +154,8 @@ uniform vec3 sun;
 uniform float scale;
 uniform float time;
 varying vec3 vColor;
-varying float vPower;
+varying float vCoreExp;
+varying float vHaloAmp;
 
 void main() {
   vec3 p = mat3(viewMatrix) * position;
@@ -156,7 +166,8 @@ void main() {
   if (p.z > 0.0) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     gl_PointSize = 0.0;
-    vPower = 0.0;
+    vCoreExp = 19.0;
+    vHaloAmp = 0.0;
     vColor = vec3(0.0);
     return;
   }
@@ -181,27 +192,29 @@ void main() {
   // Fade stars gently inside the blinding solar photosphere glare.
   float sunGlareFade = smoothstep(0.018, 0.13, length(position - sun));
 
-  float brightTail = pow(mag, 12.0);
-  gl_PointSize = clamp((1.45 + mag * 2.1 + brightTail * 6.5) * scale, 1.35, 13.5);
-  vPower = mag;
-  vColor = starCol * (0.24 + mag * 0.94) * (0.42 + 0.68 * lum) * twinkle * sunGlareFade;
+  float p2 = mag * mag;
+  float p4 = p2 * p2;
+  float brightTail = p4 * p4 * p4;
+  gl_PointSize = clamp((1.45 + mag * 2.0 + brightTail * 6.0) * scale, 1.35, 12.0);
+  vCoreExp = 19.0 + p4 * mag * 185.0;
+  vHaloAmp = 0.22 * p4;
+  vColor = starCol * (0.26 + mag * 0.96) * (0.44 + 0.68 * lum) * twinkle * sunGlareFade;
 }
 `
 
 const STARS_FRAGMENT_SHADER = `
 varying vec3 vColor;
-varying float vPower;
+varying float vCoreExp;
+varying float vHaloAmp;
 
 void main() {
   vec2 st = gl_PointCoord - 0.5;
-  float d = length(st);
-  if (d > 0.5) discard;
+  float r2 = dot(st, st);
+  if (r2 > 0.25) discard;
 
-  float p = max(vPower, 1e-4);
-  float coreExp = 19.0 + pow(p, 5.0) * 185.0;
-  float halo = 0.22 * pow(p, 4.0) * exp(-d * 6.2);
-  float edge = 1.0 - smoothstep(0.38, 0.5, d);
-  float k = (exp(-d * d * coreExp) + halo) * edge;
+  float edge = 1.0 - smoothstep(0.144, 0.25, r2);
+  float halo = vHaloAmp > 0.001 ? vHaloAmp * exp(-sqrt(r2) * 6.2) : 0.0;
+  float k = (exp(-r2 * vCoreExp) + halo) * edge;
 
   gl_FragColor = vec4(vColor * k, 1.0);
 }
@@ -257,8 +270,8 @@ export async function createSky(scene) {
   bg.renderOrder = 800
   scene.add(bg)
 
-  // 38,000 spectral stars distributed uniformly on the celestial sphere.
-  const STAR_COUNT = 38000
+  // 24,000 spectral stars distributed uniformly on the celestial sphere (precomputed halo in vertex shader).
+  const STAR_COUNT = 24000
   const random = randStream(42)
   const coords = new Float32Array(STAR_COUNT * 3)
   const brightness = new Float32Array(STAR_COUNT * 3)

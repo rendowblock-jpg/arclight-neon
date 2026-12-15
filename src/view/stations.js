@@ -115,8 +115,8 @@ function createBatch() {
       const a = (i / segments) * Math.PI * 2
       const c = Math.cos(a), s = Math.sin(a)
       if (axis === 'y') {
-        bot.push([cx + c * r0, cy - half, cz + s * r0])
-        top.push([cx + c * r1, cy + half, cz + s * r1])
+        bot.push([cx + c * r0, cy - half, cz - s * r0])
+        top.push([cx + c * r1, cy + half, cz - s * r1])
       } else if (axis === 'z') {
         bot.push([cx + c * r0, cy + s * r0, cz - half])
         top.push([cx + c * r1, cy + s * r1, cz + half])
@@ -143,10 +143,10 @@ function createBatch() {
       const a = (i / segments) * Math.PI * 2
       const c = Math.cos(a), s = Math.sin(a)
       if (axis === 'y') {
-        innerTop.push([cx + c * rIn, cy + halfThick, cz + s * rIn])
-        outerTop.push([cx + c * rOut, cy + halfThick, cz + s * rOut])
-        innerBot.push([cx + c * rIn, cy - halfThick, cz + s * rIn])
-        outerBot.push([cx + c * rOut, cy - halfThick, cz + s * rOut])
+        innerTop.push([cx + c * rIn, cy + halfThick, cz - s * rIn])
+        outerTop.push([cx + c * rOut, cy + halfThick, cz - s * rOut])
+        innerBot.push([cx + c * rIn, cy - halfThick, cz - s * rIn])
+        outerBot.push([cx + c * rOut, cy - halfThick, cz - s * rOut])
       } else {
         innerTop.push([cx + c * rIn, cy + s * rIn, cz + halfThick])
         outerTop.push([cx + c * rOut, cy + s * rOut, cz + halfThick])
@@ -1770,14 +1770,17 @@ export function createTrafficPool(maxCount = 4) {
       _scratchRight.set(1, 0, 0).applyQuaternion(_scratchQuat)
       _scratchUp.set(0, 1, 0).applyQuaternion(_scratchQuat)
 
-      // Update trail ring buffer in-place.
+      // Update trail ring buffer in-place; reset cleanly on sector switch, actor change, or cycle wrap.
       const tr = trails[activeCount]
       const tailX = _scratchPos.x - _scratchFwd.x * 12.2 * scale
       const tailY = _scratchPos.y - _scratchFwd.y * 12.2 * scale
       const tailZ = _scratchPos.z - _scratchFwd.z * 12.2 * scale
+      const dx0 = tailX - tr.pts[0], dy0 = tailY - tr.pts[1], dz0 = tailZ - tr.pts[2]
+      const jumped = tr.initialized && (tr.actorId !== actor.id || (dx0 * dx0 + dy0 * dy0 + dz0 * dz0) > 600 * 600)
 
-      if (!tr.initialized) {
+      if (!tr.initialized || jumped) {
         tr.initialized = true
+        tr.actorId = actor.id
         tr.timer = 0
         for (let k = 0; k < TRAIL_SAMPLES; k++) {
           const k3 = k * 3

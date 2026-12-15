@@ -74,7 +74,7 @@ export function createAtmosphereFX(scene) {
   // Uses pure GPU camera-centered periodic wrapping so flying anywhere inside Vesper's 3D physical rings
   // fills space with sparkling tumbling ice chunks with ZERO CPU per-frame loop!
   const iceRand = randStream(4409)
-  const iceCount = 220
+  const iceCount = 420
   const iceGeo = new T.IcosahedronGeometry(1, 1)
   const pAttr = iceGeo.getAttribute('position')
   for (let i = 0; i < pAttr.count; i++) {
@@ -246,8 +246,10 @@ export function createAtmosphereFX(scene) {
     if (showIce) {
       iceMat.uniforms.uTime.value = time
       iceMat.uniforms.uCamPos.value.copy(camera.position)
-      // Sparse ambient drifting ice in Vesper lanes (0.28), dense tumbling ring crystal field inside rings (1.0).
-      iceMat.uniforms.uDensity.value = planetProx?.inRingPlane ? Math.max(0.32, ringDens * 1.35) : 0.28
+      // Tighten wrap volume inside Vesper's physical rings so sparkling ice boulders fill foreground depth.
+      const inRing = Boolean(planetProx?.inRingPlane)
+      iceMat.uniforms.uBox.value = inRing ? 350.0 : 740.0
+      iceMat.uniforms.uDensity.value = inRing ? Math.max(0.58, ringDens * 1.65) : 0.30
     }
 
     // Chromatic hyperspace warp sheath

@@ -289,10 +289,21 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
   }
 
   if (typeof renderer.compileAsync === 'function') {
+    // Pre-compile all 3 sectors, stations, Nacre, cockpit & FX behind the loading screen
+    // so mid-flight jumps into Vesper Drift or Umbra Expanse trigger zero D3D11 shader compile stalls.
+    const savedVis = []
+    scene.traverse(obj => {
+      if (!obj.visible) {
+        savedVis.push(obj)
+        obj.visible = true
+      }
+    })
     try {
       await renderer.compileAsync(scene, camera)
     } catch {
       // Safe fallback when headless ANGLE declines async compile.
+    } finally {
+      for (let i = 0; i < savedVis.length; i++) savedVis[i].visible = false
     }
   }
 

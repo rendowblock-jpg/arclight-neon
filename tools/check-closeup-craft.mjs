@@ -76,12 +76,15 @@ try {
   await page.waitForTimeout(450)
   await page.screenshot({ path: 'review/aaa-04-meridian-closeup.png', timeout: 15000 })
 
-  // 5. Vesper Jump Gate Close-Up (~210 m in front — PBR machined titanium panels + translucent portal aperture veil!)
+  // 5. Vesper Jump Gate Close-Up (outside the 1,122 m outer rim — PBR titanium panels + translucent aperture veil!)
   await page.evaluate(() => {
     const qa = window.__ARCLIGHT_QA__
     const g = qa.flight.gates[0]
-    const p = g.pos.clone().addScaledVector(g.axis, 230)
-    p.y += 28
+    const side = { x: g.axis.z, y: 0, z: -g.axis.x }
+    const p = g.pos.clone().addScaledVector(g.axis, 1850)
+    p.x += side.x * 320
+    p.y += 220
+    p.z += side.z * 320
     qa.teleport(0, [p.x, p.y, p.z], [g.pos.x, g.pos.y, g.pos.z])
   })
   await page.waitForTimeout(450)
@@ -103,10 +106,10 @@ try {
     tx -= nx * dot; ty -= ny * dot; tz -= nz * dot
     const tl = Math.hypot(tx, ty, tz)
     tx /= tl; ty /= tl; tz /= tl
-    const r = 34500
-    const px = vc[0] + tx * r + nx * 380
-    const py = vc[1] + ty * r + ny * 380
-    const pz = vc[2] + tz * r + nz * 380
+    const r = 31200
+    const px = vc[0] + tx * r + nx * 95
+    const py = vc[1] + ty * r + ny * 95
+    const pz = vc[2] + tz * r + nz * 95
     qa.teleport(1, [px, py, pz], [vc[0] + tx * 8000, vc[1] + ty * 8000, vc[2] + tz * 8000])
   })
   await page.waitForTimeout(550)
@@ -128,12 +131,12 @@ try {
     let tz = up[0] * ref[1] - up[1] * ref[0]
     const tl = Math.hypot(tx, ty, tz)
     tx /= tl; ty /= tl; tz /= tl
-    const px = wp.pos.x + up[0] * 48 + tx * 95
-    const py = wp.pos.y + up[1] * 48 + ty * 95
-    const pz = wp.pos.z + up[2] * 48 + tz * 95
+    const px = wp.pos.x + up[0] * 36 + tx * 24
+    const py = wp.pos.y + up[1] * 36 + ty * 24
+    const pz = wp.pos.z + up[2] * 36 + tz * 24
     qa.mission.headlight = true
     qa.mission.nacre.setGear(true)
-    qa.teleport(2, [px, py, pz], [wp.pos.x + tx * -12, wp.pos.y + ty * -12, wp.pos.z + tz * -12])
+    qa.teleport(2, [px, py, pz], [wp.pos.x - tx * 34, wp.pos.y - ty * 34, wp.pos.z - tz * 34])
   })
   await page.waitForTimeout(650)
   await page.screenshot({ path: 'review/aaa-07-nacre-surface-closeup.png', timeout: 15000 })

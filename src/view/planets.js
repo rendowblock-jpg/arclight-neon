@@ -285,9 +285,12 @@ export function getPlanetProximity(sectorIndex, shipPos, out = null) {
   }
 
   const atmoReach = bestBody.hasAtmosphere ? bestBody.atmosphereHeightM * 1.35 : 0
-  const inAtmosphere = bestBody.hasAtmosphere && bestAlt < atmoReach
+  // Keep orbital stations (e.g. Meridian at 1.84 km above Kepler) clear of red thermal-lift warnings
+  // while still raising subtle exosphere drag and enforcing thermal lift approaching the orbital floor.
+  const thermalReach = bestBody.hasAtmosphere ? Math.min(atmoReach, (bestBody.orbitalFloorM || 950) + 650) : 0
+  const inAtmosphere = bestBody.hasAtmosphere && bestAlt < thermalReach
   let atmoIntensity = 0
-  if (inAtmosphere && atmoReach > 1) {
+  if (bestBody.hasAtmosphere && bestAlt < atmoReach && atmoReach > 1) {
     const t = clamp01(1 - bestAlt / atmoReach)
     atmoIntensity = t * t * (3 - 2 * t)
   }
@@ -521,6 +524,7 @@ uniform float uScaleHeight;
 uniform float uIntensity;
 uniform float uMieStrength;
 uniform float uNightAirglow;
+uniform bool uDetail;
 
 varying vec3 vWorldPos;
 
@@ -546,14 +550,16 @@ void main() {
 
   float atmoThick = max(uAtmoRadius - uSurfRadius, 1.0);
 
-  // 4-sample analytic optical depth integration (zero textures, super fast on Intel UHD 620).
-  float stepLen = segLen / 4.0;
+  // Analytic optical depth integration (3 samples on Compat UHD 620, 4 on Balanced/Ultra).
+  int steps = uDetail ? 4 : 3;
+  float stepLen = segLen / float(steps);
   float optRayleigh = 0.0;
   float optInner = 0.0;
   float optSunset = 0.0;
   float sunAccum = 0.0;
 
   for (int i = 0; i < 4; i++) {
+    if (i >= steps) break;
     float t = tStart + (float(i) + 0.5) * stepLen;
     vec3 p = O + D * t;
     float rLen = length(p);
@@ -1025,6 +1031,27 @@ void main() {
 
   vec3 rockTex = texture2D(uRock, vUv).rgb;
 
+  // Fast Compat path avoids 54-iteration 3D Voronoi crater loops per pixel on UHD 620.
+  if (!uDetail) {
+    float cA = noise3(lDir * 44.0);
+    float cB = noise3(lDir * 135.0);
+    float h = cA * 0.55 + cB * 0.45;
+    vec3 Np = perturbNormal(N, vWorldPos, h, 0.24 + 0.34 * closeFactor);
+    vec3 albedo = rockTex * vec3(0.96, 0.93, 0.89) * (0.82 + 0.36 * h);
+    float horizonVis = smoothstep(-0.08, 0.12, dot(N, uSunDir));
+    float ndl = max(0.0, dot(Np, uSunDir)) * horizonVis;
+    float ndv = clamp(dot(N, V), 0.0, 1.0);
+    float powder = safePow(ndl, 0.66) * (0.90 + 0.24 * (1.0 - ndv));
+    float bounce = smoothstep(-0.32, 0.85, dot(Np, uPlanetBounceDir));
+    vec3 nightFill = vec3(0.042, 0.082, 0.142) * (0.35 + 0.95 * bounce) + vec3(0.014, 0.020, 0.030);
+    vec3 lit = albedo * (vec3(1.0, 0.95, 0.88) * powder * 2.15 + nightFill);
+    lit += vec3(0.26, 0.44, 0.62) * safePow(1.0 - ndv, 4.6) * ndl * 0.65;
+    gl_FragColor = vec4(max(lit, vec3(0.0)), 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    return;
+  }
+
   // Continuous triplanar-free 3D lunar micro-craters & dusty regolith grit (razor-sharp up close).
   float cratersMacro = microCraterField(lDir * 22.0);
   float cratersMicro = microCraterField(lDir * 72.0);
@@ -1092,6 +1119,34 @@ void main() {
   float jetShear = sin(lat * 26.0) * 0.012 + cos(lat * 11.0) * 0.007;
   float windDrift = uTime * (0.00018 + 0.00024 * cos((lat - 0.5) * PI));
 
+  if (!uDetail) {
+    float eddy = noise3(vec3(lDir.x * 10.0, lDir.y * 44.0, lDir.z * 10.0) + vec3(windDrift * 14.0, 0.0, -windDrift * 10.0));
+    vec2 guv = vec2(vUv.x + windDrift + jetShear + (eddy - 0.5) * 0.022, clamp(lat + (eddy - 0.5) * 0.010, 0.004, 0.996));
+    vec3 atmTex = texture2D(uSaturn, guv).rgb;
+    float gasStreak = texture2D(uWeather, vec2(guv.x * 1.4, guv.y * 5.2)).r;
+    vec3 bands = atmTex * vec3(0.68, 0.44, 0.28) * (0.86 + 0.28 * eddy)
+               + vec3(0.075, 0.045, 0.022) * gasStreak * (0.72 + 0.56 * eddy);
+    float ringShadow = 1.0;
+    float denom = dot(uSunDir, uRingAxis);
+    if (abs(denom) > 0.005) {
+      float k = -dot(N, uRingAxis) / denom;
+      if (k > 0.0) {
+        float rHit = length(N + uSunDir * k);
+        if (rHit > 1.068 && rHit < 2.023) ringShadow = 1.0 - 0.84 * vesperRingDensity(rHit);
+      }
+    }
+    float ndl = dot(N, uSunDir);
+    float litDay = safePow(max(0.0, ndl * 0.85 + 0.15), 1.35);
+    float softTerm = smoothstep(-0.22, 0.24, ndl);
+    vec3 lit = bands * (0.032 + 1.68 * litDay * ringShadow * softTerm) + vec3(0.014, 0.008, 0.006);
+    float limb = exp(-ndv * 5.6);
+    lit += vec3(1.15, 0.58, 0.18) * limb * (0.14 + 0.86 * softTerm) * 0.96;
+    gl_FragColor = vec4(max(lit, vec3(0.0)), 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    return;
+  }
+
   // Domain-warped 3D turbulent eddies & Kelvin-Helmholtz cloud filaments (zero blurry close-up pixels!).
   vec3 bandPos = vec3(lDir.x * 8.0, lDir.y * 38.0, lDir.z * 8.0) + vec3(windDrift * 14.0, 0.0, -windDrift * 10.0);
   float warpA = fbm3(bandPos);
@@ -1130,9 +1185,9 @@ void main() {
   vec3 nightAmbient = vec3(0.014, 0.008, 0.006);
   vec3 lit = bands * (0.032 + 1.68 * litDay * ringShadow * softTerm) + nightAmbient;
 
-  // Luminous golden-amber atmospheric Mie limb glow uniting sphere with outer golden shell.
+  // Luminous golden-amber atmospheric Mie limb glow uniting sphere with outer golden shell (phase-weighted).
   float limb = exp(-ndv * 5.6);
-  lit += vec3(1.15, 0.58, 0.18) * limb * (0.28 + 0.72 * softTerm) * 0.96;
+  lit += vec3(1.15, 0.58, 0.18) * limb * (0.14 + 0.86 * softTerm) * 0.96;
 
   gl_FragColor = vec4(max(lit, vec3(0.0)), 1.0);
   #include <tonemapping_fragment>
@@ -1181,16 +1236,28 @@ void main() {
   float closeFactor = 1.0 - smoothstep(2500.0, 26000.0, camDist);
 
   // Keplerian azimuthal orbital swirl + sparkling ice-crystal micro-glints when flying close!
-  float theta = atan(vLocalPos.y, vLocalPos.x + 1e-5);
-  float keplerOmega = 0.018 / safePow(rNorm, 1.5);
-  float swirlAngle = theta + uTime * keplerOmega;
-
-  // Fine radial micro-ringlets + orbital ice dust clumping (seamless circular coordinates!).
-  vec3 ringCoord = vec3(cos(swirlAngle) * rNorm * 14.0, sin(swirlAngle) * rNorm * 14.0, rNorm * 42.0);
-  float microBands = 0.84 + 0.16 * sin(rNorm * 1650.0 + noise3(ringCoord) * 2.5);
-  float iceClumps = fbm3(ringCoord * 2.2);
-  float iceSparkle = safePow(noise3(vec3(cos(swirlAngle * 3.0), sin(swirlAngle * 3.0), rNorm * 8.0) * 85.0), 10.0)
-                   * closeFactor * 2.6;
+  float microBands;
+  float iceClumps;
+  float iceSparkle = 0.0;
+  if (!uDetail) {
+    microBands = 0.86 + 0.14 * sin(rNorm * 1450.0);
+    iceClumps = 0.5 + 0.5 * sin(rNorm * 210.0 + (vLocalPos.x - vLocalPos.y) * 0.0004 + uTime * 0.04);
+    if (closeFactor > 0.04) {
+      float sp = noise3(vec3(vLocalPos.x, vLocalPos.y, rWorld) * 0.0045 + vec3(uTime * 0.05));
+      iceSparkle = safePow(sp, 9.0) * closeFactor * 2.4;
+    }
+  } else {
+    float theta = atan(vLocalPos.y, vLocalPos.x + 1e-5);
+    float keplerOmega = 0.018 / safePow(rNorm, 1.5);
+    float swirlAngle = theta + uTime * keplerOmega;
+    vec3 ringCoord = vec3(cos(swirlAngle) * rNorm * 14.0, sin(swirlAngle) * rNorm * 14.0, rNorm * 42.0);
+    microBands = 0.84 + 0.16 * sin(rNorm * 1650.0 + noise3(ringCoord) * 2.5);
+    iceClumps = fbm3(ringCoord * 2.2);
+    if (closeFactor > 0.01) {
+      iceSparkle = safePow(noise3(vec3(cos(swirlAngle * 3.0), sin(swirlAngle * 3.0), rNorm * 8.0) * 85.0), 10.0)
+                 * closeFactor * 2.6;
+    }
+  }
 
   float alpha = clamp(baseDensity * mix(1.0, microBands * (0.76 + 0.44 * iceClumps), 0.55 + 0.45 * closeFactor), 0.0, 0.94);
 
@@ -1254,6 +1321,29 @@ void main() {
   float closeFactor = 1.0 - smoothstep(600.0, 11000.0, camDist);
 
   vec3 rockTex = texture2D(uRock, vUv).rgb;
+
+  // Fast Compat path preserves Rime's glacial frost & cyan fissures without 54-iteration Voronoi loops.
+  if (!uDetail) {
+    float warp = noise3(lDir * 4.5);
+    float crackA = 1.0 - abs(noise3(lDir * 10.5 + vec3(warp)) * 2.0 - 1.0);
+    float fissure = clamp(safePow(crackA, 22.0) * 1.15, 0.0, 1.0);
+    float grain = noise3(lDir * 115.0);
+    vec3 Np = perturbNormal(N, vWorldPos, grain * 0.25 - fissure * 0.40, 0.26 + 0.36 * closeFactor);
+    vec3 albedo = mix(rockTex * vec3(0.86, 0.92, 0.98) * (0.86 + 0.28 * grain), vec3(0.24, 0.56, 0.76), fissure * 0.72);
+    float horizonVis = smoothstep(-0.08, 0.14, dot(N, uSunDir));
+    float ndl = max(0.0, dot(Np, uSunDir)) * horizonVis;
+    vec3 H = normalize(uSunDir + V);
+    float specFrost = safePow(max(0.0, dot(Np, H)), 42.0) * (0.45 + 0.55 * (1.0 - fissure)) * horizonVis;
+    float vesperBounce = smoothstep(-0.30, 0.88, dot(Np, uPlanetBounceDir));
+    vec3 planetFill = vec3(0.092, 0.068, 0.044) * (0.34 + 0.92 * vesperBounce) + vec3(0.016, 0.024, 0.036);
+    vec3 lit = albedo * (vec3(1.0, 0.95, 0.88) * safePow(ndl, 0.68) * 1.85 + planetFill)
+             + vec3(0.76, 0.92, 1.0) * specFrost * 0.48
+             + vec3(0.46, 0.72, 0.90) * safePow(1.0 - ndv, 4.4) * (0.08 + 0.92 * horizonVis) * 0.45;
+    gl_FragColor = vec4(max(lit, vec3(0.0)), 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    return;
+  }
 
   // Photorealistic Europa/Enceladus tectonic ice lineae + frosted impact craters (zero fake neon night glow!).
   float warp = fbm3(lDir * 4.5);
@@ -1329,10 +1419,39 @@ void main() {
 
   // Seam-free Mars/Umbra UV framing (strictly clamped V prevents any polar wrap stripe across the disk!).
   vec2 baseUv = vec2(vUv.x + uTime * 0.000018, vUv.y);
-  vec2 marsWarp = vec2(
+
+  // Fast Compat path cuts Umbra fragment ALU ~3.5x on Intel UHD 620 while preserving canyons, dust veil & limb.
+  if (!uDetail) {
+    float cMacro = noise3(lDir * 28.0);
+    float cFine = noise3(lDir * 145.0 + vec3(cMacro * 1.5));
+    vec2 marsUv = vec2(baseUv.x * 1.18 - 0.08 + (cFine - 0.5) * 0.0012 * lowOrbit, clamp(baseUv.y * 0.92 + 0.04, 0.012, 0.988));
+    vec3 marsTex = texture2D(uMars, marsUv).rgb;
+    float canyons = 1.0 - abs(cMacro * 2.0 - 1.0);
+    float terrainH = canyons * (36.0 + 48.0 * lowOrbit) + cFine * (10.0 + 22.0 * lowOrbit);
+    vec3 Np = perturbNormal(N, vWorldPos, terrainH, 0.92);
+    float dustVa = 0.18 + 0.64 * abs(fract(baseUv.y * 1.45 + 0.12 - uTime * 0.00003) * 2.0 - 1.0);
+    float veil = texture2D(uWeather, vec2(baseUv.x * 2.2 + uTime * 0.00008, dustVa)).r;
+    float veilSoft = smoothstep(0.28, 0.90, veil * (0.76 + 0.42 * cMacro));
+    vec3 desertCol = marsTex * vec3(0.62, 0.24, 0.14) * (0.72 + 0.42 * canyons) * (0.82 + 0.34 * cFine);
+    vec3 albedo = desertCol + vec3(0.42, 0.18, 0.10) * veilSoft * mix(0.40, 0.22, lowOrbit);
+    float ndlGeom = dot(N, uSunDir);
+    float ndlBump = max(0.0, dot(Np, uSunDir));
+    float sunFactor = safePow(smoothstep(-0.30, 0.92, ndlGeom), 1.32);
+    float reliefLit = mix(max(0.0, ndlGeom), ndlBump, mix(0.55, 0.88, lowOrbit)) * smoothstep(-0.22, 0.22, ndlGeom);
+    vec3 lit = albedo * (0.032 + 1.52 * mix(sunFactor, reliefLit, mix(0.44, 0.80, lowOrbit))) + vec3(0.011, 0.0045, 0.020);
+    float limb = exp(-ndv * 5.2);
+    float dayLimb = smoothstep(-0.34, 0.42, ndlGeom);
+    lit += vec3(0.92, 0.28, 0.11) * limb * (0.20 + 0.80 * dayLimb) * 0.84;
+    gl_FragColor = vec4(max(lit, vec3(0.0)), 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    return;
+  }
+
+  vec2 marsWarp = lowOrbit > 0.01 ? vec2(
     fbm3(lDir * 145.0) - 0.5,
     fbm3(lDir * 145.0 + vec3(6.3, 9.1, 2.7)) - 0.5
-  ) * (0.0018 * lowOrbit);
+  ) * (0.0018 * lowOrbit) : vec2(0.0);
   vec2 marsUv = vec2(baseUv.x * 1.18 - 0.08 + marsWarp.x, clamp(baseUv.y * 0.92 + 0.04 + marsWarp.y, 0.012, 0.988));
   vec3 marsTex = texture2D(uMars, marsUv).rgb;
 
@@ -1340,8 +1459,8 @@ void main() {
   vec3 warpV = vec3(fbm3(lDir * 14.0), fbm3(lDir * 14.0 + vec3(5.2, 2.7, 9.1)), fbm3(lDir * 14.0 - vec3(3.8, 7.4, 1.9)));
   float canyons = ridged3(lDir * 26.0 + warpV * 1.65);
   float escarpments = ridged3(lDir * 120.0 + warpV * 2.0);
-  float rockCrags = ridged3(lDir * 360.0 + vec3(escarpments * 0.9));
-  float windRipples = fbm3(lDir * 920.0 + vec3(warpV.x * 2.2, warpV.y * 0.8, warpV.z * 2.2));
+  float rockCrags = lowOrbit > 0.01 ? ridged3(lDir * 360.0 + vec3(escarpments * 0.9)) : escarpments;
+  float windRipples = ultraClose > 0.01 ? fbm3(lDir * 920.0 + vec3(warpV.x * 2.2, warpV.y * 0.8, warpV.z * 2.2)) : 0.5;
 
   // Smooth continuous sedimentary mesa terracing (floor-free analytic stairstep: x - sin(2*PI*x)/(2*PI)).
   float benchPhase = canyons * 4.5 + fbm3(lDir * 42.0) * 1.3;
@@ -1663,7 +1782,7 @@ export function createPlanets(scene, sharedTextures = {}) {
     scaleHeight: 3.0,
     intensity: 0.96,
     mieStrength: 0.68,
-    nightAirglow: 0.16
+    nightAirglow: 0.065
   })
   track(vesperAtmo.geo, vesperAtmo.mat)
   vesperGroup.add(vesperAtmo.mesh)
