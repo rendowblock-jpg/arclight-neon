@@ -20,7 +20,7 @@ import { WORLD_GRAPH, clamp } from './flight.js'
 
 const _tmpPos = new T.Vector3()
 const _shipFwd = new T.Vector3()
-const _nacreDrawState = { aglM: 9999, dustIntensity: 0, headlight: 0 }
+const _nacreDrawState = { aglM: 9999, dustIntensity: 0, headlight: 0, surfaceGuide: false, basinReturn: false, slopePreview: false }
 const _planetProxScratch = {
   bodyId: null, name: null, altitudeM: 999999, surfaceRadiusM: 0, orbitalFloorM: 0,
   inAtmosphere: false, atmoIntensity: 0, inRingPlane: false, ringDensity: 0, normalOut: new T.Vector3()
@@ -184,12 +184,18 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
       if (typeof stations.setSearchlight === 'function') {
         stations.setSearchlight(pos, _shipFwd, hlIntensity)
       }
+      const deltas = mission?.echo?.worldDeltas
+      const sectorEnhanced = sector === 0
+        ? Boolean(deltas?.includes('repair-relay') || deltas?.includes('open-mirror-lane'))
+        : sector === 1
+          ? Boolean(deltas?.includes('predict-gaps') || deltas?.includes('unlock-tender-line'))
+          : Boolean(deltas?.includes('activate-surface-guide') || deltas?.includes('record-basin-return'))
       const dockActive = mission?.docking?.stationId === activeStation.id &&
         (mission.docking.state === 'cleared' || mission.docking.state === 'approaching')
       stations.update(time, dt, {
         [activeStation.id]: {
           docking: dockActive,
-          approachGlow: dockActive ? 1.42 : 0.95,
+          approachGlow: dockActive ? 1.48 : (sectorEnhanced ? 1.18 : 0.95),
           distance: pos.distanceTo(frame.pos)
         }
       })
@@ -247,9 +253,13 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     if (sector === NACRE_SECTOR_INDEX) {
       nacreWorld.setLighting(lightState)
       nacreWorld.setScanWave(echoLayer.getScanUniforms())
+      const deltas = mission?.echo?.worldDeltas
       _nacreDrawState.aglM = mission?.nacre?.aglM ?? 9999
       _nacreDrawState.dustIntensity = mission?.nacre?.dustIntensity ?? 0
       _nacreDrawState.headlight = hlIntensity
+      _nacreDrawState.surfaceGuide = Boolean(deltas?.includes('activate-surface-guide'))
+      _nacreDrawState.basinReturn = Boolean(deltas?.includes('record-basin-return'))
+      _nacreDrawState.slopePreview = Boolean(deltas?.includes('reveal-slope-preview'))
       nacreWorld.update(time, dt, pose, _nacreDrawState, Boolean(echoRender.active))
     }
 

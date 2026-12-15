@@ -452,17 +452,29 @@ export class MissionBridge {
     const solved = e.selectedState === 'located' || e.selectedState === 'recorded' || e.selectedState === 'filed'
     const ribbons = []
 
-    // Show a verified return ribbon once Silent Relay is recorded or filed.
-    const relay = e.allSites?.find(s => s.id === 'kepler.silent-relay')
-    if (pose.sector === 0 && relay && (relay.state === 'recorded' || relay.state === 'filed')) {
-      const meridian = getStationForSector(0)
-      if (meridian) {
-        const mPos = resolveEntityWorldPos(meridian, timeSec, _echoMPos)
-        _echoRPos.set(relay.worldPos[0], relay.worldPos[1], relay.worldPos[2])
+    // Project verified/inferred orbital return ribbons for every recorded or filed site in the active sector
+    // so returning after a reload visibly weaves your charted discoveries into the station network.
+    const sectorStation = getStationForSector(pose.sector)
+    if (sectorStation && Array.isArray(e.allSites)) {
+      const mPos = resolveEntityWorldPos(sectorStation, timeSec, _echoMPos)
+      for (let i = 0; i < e.allSites.length; i++) {
+        const siteSnap = e.allSites[i]
+        if (siteSnap.sectorIndex !== pose.sector) continue
+        if (siteSnap.state !== 'recorded' && siteSnap.state !== 'filed') continue
+        const siteDef = getSiteById(siteSnap.id)
+        if (siteDef) {
+          resolveEntityWorldPos(siteDef, timeSec, _echoRPos)
+        } else if (Array.isArray(siteSnap.worldPos)) {
+          _echoRPos.set(siteSnap.worldPos[0], siteSnap.worldPos[1], siteSnap.worldPos[2])
+        } else {
+          continue
+        }
         _echoMid.lerpVectors(_echoRPos, mPos, 0.5)
-        _echoMid.y += 620
+        const span = _echoRPos.distanceTo(mPos)
+        _echoMid.y += Math.min(1150, Math.max(360, span * 0.085))
         ribbons.push({
-          style: relay.state === 'filed' ? 'verified' : 'inferred',
+          id: siteSnap.id,
+          style: siteSnap.state === 'filed' ? 'verified' : 'inferred',
           points: [
             [_echoRPos.x, _echoRPos.y, _echoRPos.z],
             [_echoMid.x, _echoMid.y, _echoMid.z],

@@ -8,6 +8,7 @@ import { VoyageStore } from '../src/platform/storage.js'
 import { DEFAULT_ROCK_CATALOG } from '../src/world/rocks.js'
 import { EXPEDITION_DATA, getSiteById, resolveEntityWorldPos } from '../src/world/expedition.js'
 import { NACRE_ANCHORS, nacreLocalToSector } from '../src/world/nacre-terrain.js'
+import { TrafficScheduler } from '../src/sim/docking.js'
 
 function forceRecordSite(echo, siteId, sectorIdx, timeSec) {
   const site = getSiteById(siteId)
@@ -214,3 +215,43 @@ test('Meridian finale gates playback cues on completion, supports both 3-site an
   assert.equal(restoredMission.finaleActive, false)
   assert.equal(restoredMission.toEchoRenderSnapshot(restoredFlight, t).finaleRibbon, null)
 })
+
+test('Filed world deltas persistently reshape traffic lanes and sector Echo ribbons across all 3 sectors', () => {
+  const traffic = new TrafficScheduler()
+
+  // Compare baseline vs delta-updated trajectories for Kepler, Vesper, and Umbra.
+  const kBase = traffic.getActors(0, 72, [])
+  const kUpd = traffic.getActors(0, 72, ['repair-relay', 'open-mirror-lane'])
+  assert.equal(kUpd[0].routeMode, 'restored-lane')
+  assert.equal(kUpd[1].routeMode, 'mirror-lane')
+  assert.ok(kBase[0].pos.distanceTo(kUpd[0].pos) > 50, 'Kepler courier must shift onto restored Silent Relay lane')
+  assert.ok(kBase[1].pos.distanceTo(kUpd[1].pos) > 50, 'Kepler tender must shift onto Mirror Orchard lane')
+
+  const vBase = traffic.getActors(1, 88, [])
+  const vUpd = traffic.getActors(1, 88, ['predict-gaps', 'unlock-tender-line'])
+  assert.equal(vUpd[0].routeMode, 'predicted-gap')
+  assert.equal(vUpd[1].routeMode, 'tender-line')
+  assert.ok(vBase[0].pos.distanceTo(vUpd[0].pos) > 50, 'Vesper courier must shift onto Shepherd Gap lane')
+  assert.ok(vBase[1].pos.distanceTo(vUpd[1].pos) > 50, 'Vesper tender must shift onto Glass Wake lane')
+
+  const uBase = traffic.getActors(2, 64, [])
+  const uUpd = traffic.getActors(2, 64, ['activate-surface-guide'])
+  assert.equal(uUpd[0].routeMode, 'surface-uplink')
+  assert.equal(uUpd[1].routeMode, 'surface-guide')
+  assert.ok(uBase[0].pos.distanceTo(uUpd[0].pos) > 50, 'Umbra courier must shift onto Cairn-Rim uplink schedule')
+
+  // Every filed site in each sector must project a verified orbital return ribbon in Echo render snapshot.
+  const mission = new MissionBridge()
+  const flight = new Flight()
+  for (const s of EXPEDITION_DATA.sites) forceRecordSite(mission.echo, s.id, s.sectorIndex, 10)
+  mission.echo.fileAtStation('kepler.meridian')
+
+  for (let sec = 0; sec < 3; sec++) {
+    flight.reset(sec)
+    mission.tick(SIM_DT, flight, {}, DEFAULT_ROCK_CATALOG, 10)
+    const echoRender = mission.toEchoRenderSnapshot(flight, 10)
+    assert.equal(echoRender.ribbons.length, 3, `Sector ${sec} must project all 3 verified site return ribbons`)
+    assert.ok(echoRender.ribbons.every(r => r.style === 'verified' && r.points.length === 3))
+  }
+})
+

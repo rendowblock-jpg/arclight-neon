@@ -285,6 +285,7 @@ function createNacreTerrainMaterial(contact, axis) {
       uEclipse: { value: 0 },
       uSafeSlopeDeg: { value: NACRE_SAFE_SLOPE_DEG },
       uEchoBlend: { value: 0 },
+      uSlopePreview: { value: 0 },
       uScanOrigin: { value: new THREE.Vector3() },
       uScanRadius: { value: 0 },
       uScanWidth: { value: 240 },
@@ -332,6 +333,7 @@ function createNacreTerrainMaterial(contact, axis) {
       uniform float uEclipse;
       uniform float uSafeSlopeDeg;
       uniform float uEchoBlend;
+      uniform float uSlopePreview;
       uniform vec3 uScanOrigin;
       uniform float uScanRadius;
       uniform float uScanWidth;
@@ -627,7 +629,8 @@ function createNacreTerrainMaterial(contact, axis) {
         }
 
         // --- Integrated Echo Topographic Elevation Contour & Safe-Slope Heatmap ---
-        if (uEchoBlend > 0.005) {
+        float contourBlend = max(uEchoBlend, uSlopePreview * (1.0 - smoothstep(420.0, 1280.0, camDist)));
+        if (contourBlend > 0.005) {
           float dh = max(fwidth(heightM), 0.18);
           float c10 = abs(fract(heightM / 10.0 + 0.5) - 0.5) * 10.0;
           float line10 = 1.0 - smoothstep(dh * 0.55, dh * 1.45, c10);
@@ -645,7 +648,7 @@ function createNacreTerrainMaterial(contact, axis) {
 
           float contourEnergy = line10 * 0.38 + line50 * 0.85;
           vec3 echoLayer = topoCol * (slopeFill + contourEnergy + padPulse);
-          lit = mix(lit, lit * 0.62 + echoLayer, uEchoBlend);
+          lit = mix(lit, lit * 0.62 + echoLayer, contourBlend);
         }
 
         // Razor-thin expanding world-space Echo lidar scan ring sweeping directly over Nacre geometry.
@@ -1414,7 +1417,11 @@ function buildSurfaceLandmarks(contact, axis) {
     blendEquation: THREE.AddEquation,
     blendSrc: THREE.OneFactor,
     blendDst: THREE.OneMinusSrcAlphaFactor,
-    uniforms: { uTime: { value: 0 } },
+    uniforms: {
+      uTime: { value: 0 },
+      uSurfaceGuide: { value: 0 },
+      uBasinGuide: { value: 0 }
+    },
     vertexShader: `
       attribute vec3 color;
       attribute vec2 aGlowMeta;
@@ -1435,12 +1442,21 @@ function buildSurfaceLandmarks(contact, axis) {
     `,
     fragmentShader: `
       uniform float uTime;
+      uniform float uSurfaceGuide;
+      uniform float uBasinGuide;
       varying vec3 vColor;
       varying vec3 vPos;
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
       varying vec2 vGlowMeta;
       void main() {
+        vec3 unitP = normalize(vPos);
+        float isRimSite = smoothstep(0.94, 0.99, dot(unitP, normalize(vec3(${RIM_ANCHOR.unitDir.x.toFixed(5)}, ${RIM_ANCHOR.unitDir.y.toFixed(5)}, ${RIM_ANCHOR.unitDir.z.toFixed(5)}))));
+        float isBasinSite = smoothstep(0.94, 0.99, dot(unitP, normalize(vec3(${BASIN_ANCHOR.unitDir.x.toFixed(5)}, ${BASIN_ANCHOR.unitDir.y.toFixed(5)}, ${BASIN_ANCHOR.unitDir.z.toFixed(5)}))));
+        float guideBoost = 1.0 + uSurfaceGuide * isRimSite * 0.55 + uBasinGuide * isBasinSite * 0.48;
+        vec3 tintCol = mix(vColor, vec3(0.32, 0.98, 0.88), uSurfaceGuide * isRimSite * 0.24);
+        tintCol = mix(tintCol, vec3(0.36, 0.90, 1.0), uBasinGuide * isBasinSite * 0.22);
+
         float kind = vGlowMeta.x;
         if (kind > 0.5 && kind < 1.5) {
           vec3 wn = normalize(vWorldNormal);
@@ -1448,14 +1464,14 @@ function buildSurfaceLandmarks(contact, axis) {
           float edgeSoft = pow(max(abs(dot(wn, vd)), 1e-4), 1.65);
           float axial = smoothstep(0.0, 0.96, vGlowMeta.y);
           float dustMote = 0.92 + 0.08 * sin(uTime * 1.9 + vPos.x * 0.25 + vPos.z * 0.25);
-          float beam = axial * axial * edgeSoft * dustMote * 0.20;
-          gl_FragColor = vec4(vColor * beam, 0.0);
+          float beam = axial * axial * edgeSoft * dustMote * 0.20 * guideBoost;
+          gl_FragColor = vec4(tintCol * beam, 0.0);
         } else if (kind >= 1.5) {
           float throb = 0.84 + 0.16 * sin(uTime * 1.5 + vPos.y * 0.55);
-          gl_FragColor = vec4(vColor * throb, 1.0);
+          gl_FragColor = vec4(tintCol * throb * guideBoost, 1.0);
         } else {
           float pulse = 0.80 + 0.28 * sin(uTime * 3.1 + (vPos.x + vPos.z) * 0.08);
-          gl_FragColor = vec4(vColor * pulse, 1.0);
+          gl_FragColor = vec4(tintCol * pulse * guideBoost, 1.0);
         }
       }
     `
@@ -2277,8 +2293,12 @@ export function createNacreWorld(scene) {
     const cU = clutter.material.uniforms
     tU.uTime.value = time
     tU.uEchoBlend.value = echoBlend
+    const slopeTarget = nacreState?.slopePreview && (nacreState?.aglM ?? 9999) < 1200 ? 0.44 : 0
+    tU.uSlopePreview.value = slopeTarget
     cU.uEchoBlend.value = echoBlend
     glowMesh.material.uniforms.uTime.value = time
+    glowMesh.material.uniforms.uSurfaceGuide.value = nacreState?.surfaceGuide ? 1 : 0
+    glowMesh.material.uniforms.uBasinGuide.value = nacreState?.basinReturn ? 1 : 0
 
     if (pose && pose.pos && pose.q) {
       const hl = Number.isFinite(pose.headlight) ? pose.headlight : (nacreState?.headlight || 0)

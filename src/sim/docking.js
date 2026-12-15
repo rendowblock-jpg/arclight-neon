@@ -668,6 +668,7 @@ const SECTOR_TRAFFIC_DEFS = Object.freeze([
       name: 'Tender Kestrel-02',
       fromGateId: 'k-u',
       basePeriodSec: 210,
+      repairedPeriodSec: 175,
       phaseOffsetSec: 45,
       approachOffset: new Vector3(1600, -780, 1100)
     }
@@ -690,6 +691,7 @@ const SECTOR_TRAFFIC_DEFS = Object.freeze([
       name: 'Tender Iceglass-05',
       fromGateId: 'v-k',
       basePeriodSec: 220,
+      repairedPeriodSec: 185,
       phaseOffsetSec: 70,
       approachOffset: new Vector3(-1500, 920, -1200)
     }
@@ -712,6 +714,7 @@ const SECTOR_TRAFFIC_DEFS = Object.freeze([
       name: 'Tender Selenite-08',
       fromGateId: 'u-v',
       basePeriodSec: 215,
+      repairedPeriodSec: 180,
       phaseOffsetSec: 60,
       approachOffset: new Vector3(1450, 880, 1500)
     }
@@ -775,7 +778,7 @@ export class TrafficScheduler {
     return this.defs[sectorIndexOrId] || null
   }
 
-  _evalCourierPos(def, frame, gate, u, relayRepaired, timeSec) {
+  _evalCourierPos(def, frame, gate, u, laneActive, timeSec) {
     const outAxis = frame.approachAxis
     const berthMouth = frame.pos.clone().addScaledVector(outAxis, 42)
     const corridorMid = frame.pos.clone().addScaledVector(outAxis, 110)
@@ -783,13 +786,23 @@ export class TrafficScheduler {
     const gateApproach = gate.pos.clone().addScaledVector(gate.axis, -420)
     const gateEntry = gate.pos.clone()
 
-    // Kepler courier routes directly through the restored Silent Relay lane once 'repair-relay' is committed.
+    // Couriers shift onto restored/predicted lanes persistently once their sector discovery is filed.
     let ctrl1
     let ctrl2
-    if (def.sectorId === 'kepler' && relayRepaired) {
+    if (def.sectorId === 'kepler' && laneActive) {
       const relayPos = resolveEntityWorldPos(getSiteById('kepler.silent-relay'), timeSec, new Vector3())
       ctrl1 = relayPos.clone().add(new Vector3(0, 140, 0))
       ctrl2 = relayPos.clone().lerp(gateApproach, 0.55).add(new Vector3(0, 90, 0))
+    } else if (def.sectorId === 'vesper' && laneActive) {
+      const gapPos = resolveEntityWorldPos(getSiteById('vesper.shepherd-gap'), timeSec, new Vector3())
+      const gapEntry = corridorExit.clone().lerp(gapPos, 0.36).add(new Vector3(0, 260, 0))
+      ctrl1 = gapEntry
+      ctrl2 = gapEntry.clone().lerp(gateApproach, 0.52).add(new Vector3(0, 120, 0))
+    } else if (def.sectorId === 'umbra' && laneActive) {
+      const rimPos = resolveEntityWorldPos(getSiteById('umbra.rim'), timeSec, new Vector3())
+      const uplink = rimPos.clone().add(new Vector3(0, 860, 0))
+      ctrl1 = corridorExit.clone().lerp(uplink, 0.45)
+      ctrl2 = uplink.clone().lerp(gateApproach, 0.58)
     } else {
       const mid = corridorExit.clone().lerp(gateApproach, 0.5).add(def.courier.detourOffset)
       ctrl1 = corridorExit.clone().lerp(mid, 0.65)
@@ -842,7 +855,7 @@ export class TrafficScheduler {
     }
   }
 
-  _evalTenderPos(def, frame, gate, u) {
+  _evalTenderPos(def, frame, gate, u, laneActive = false, timeSec = 0) {
     const outAxis = frame.approachAxis
     const gateExit = gate.pos.clone().addScaledVector(gate.axis, 360)
     const stagingPos = frame.pos.clone().addScaledVector(outAxis, 680)
@@ -850,9 +863,23 @@ export class TrafficScheduler {
     const serviceBerthPos = frame.pos.clone().addScaledVector(frame.right, 64).addScaledVector(outAxis, 26)
     const clearPerimeter = frame.pos.clone().addScaledVector(frame.right, 340).addScaledVector(outAxis, 420)
 
-    const mid = gateExit.clone().lerp(stagingPos, 0.5).add(def.tender.approachOffset)
-    const ctrl1 = gateExit.clone().lerp(mid, 0.6)
-    const ctrl2 = mid.clone().lerp(stagingPos, 0.6)
+    let ctrl1
+    let ctrl2
+    if (def.sectorId === 'kepler' && laneActive) {
+      const mirrorPos = resolveEntityWorldPos(getSiteById('kepler.mirror-orchard'), timeSec, new Vector3())
+      const via = gateExit.clone().lerp(mirrorPos, 0.28).add(new Vector3(0, 320, 0))
+      ctrl1 = via
+      ctrl2 = via.clone().lerp(stagingPos, 0.58)
+    } else if (def.sectorId === 'vesper' && laneActive) {
+      const wakePos = resolveEntityWorldPos(getSiteById('vesper.glass-wake'), timeSec, new Vector3())
+      const via = gateExit.clone().lerp(wakePos, 0.34).add(new Vector3(0, 260, 0))
+      ctrl1 = via
+      ctrl2 = via.clone().lerp(stagingPos, 0.55)
+    } else {
+      const mid = gateExit.clone().lerp(stagingPos, 0.5).add(def.tender.approachOffset)
+      ctrl1 = gateExit.clone().lerp(mid, 0.6)
+      ctrl2 = mid.clone().lerp(stagingPos, 0.6)
+    }
 
     if (u < 0.12) {
       const p = smoothstep(0, 1, u / 0.12)
@@ -910,8 +937,17 @@ export class TrafficScheduler {
 
     const t = Number.isFinite(timeSec) ? timeSec : 0
     const relayRepaired = hasDelta(worldDeltas, 'repair-relay')
+    const mirrorLaneOpen = hasDelta(worldDeltas, 'open-mirror-lane')
     const gapsPredicted = hasDelta(worldDeltas, 'predict-gaps')
+    const tenderLineOpen = hasDelta(worldDeltas, 'unlock-tender-line')
     const surfaceGuideActive = hasDelta(worldDeltas, 'activate-surface-guide')
+
+    const courierLaneActive = (def.sectorId === 'kepler' && relayRepaired) ||
+      (def.sectorId === 'vesper' && gapsPredicted) ||
+      (def.sectorId === 'umbra' && surfaceGuideActive)
+    const tenderLaneActive = (def.sectorId === 'kepler' && mirrorLaneOpen) ||
+      (def.sectorId === 'vesper' && tenderLineOpen) ||
+      (def.sectorId === 'umbra' && surfaceGuideActive)
 
     const station = getStationById(def.stationId)
     const frame = resolveStationFrame(station, t)
@@ -925,11 +961,13 @@ export class TrafficScheduler {
         options.playerDocking.state !== 'idle')
     )
 
-    // Courier period reacts to repair-relay (active faster restored lane schedule in Kepler).
-    const courierPeriod = def.sectorId === 'kepler' && relayRepaired
+    // Courier & tender periods accelerate persistently once sector navigation lanes are restored.
+    const courierPeriod = courierLaneActive
       ? def.courier.repairedPeriodSec
       : def.courier.basePeriodSec
-    const tenderPeriod = def.tender.basePeriodSec
+    const tenderPeriod = tenderLaneActive && def.tender.repairedPeriodSec
+      ? def.tender.repairedPeriodSec
+      : def.tender.basePeriodSec
 
     const h = 0.05
     const uC = normalizedCycle(t, def.courier.phaseOffsetSec, courierPeriod)
@@ -938,9 +976,9 @@ export class TrafficScheduler {
     const framePrev = resolveStationFrame(station, t - h)
     const frameNext = resolveStationFrame(station, t + h)
 
-    const cNow = this._evalCourierPos(def, frame, courierGate, uC, relayRepaired, t)
-    const cPrev = this._evalCourierPos(def, framePrev, courierGate, uCPrev, relayRepaired, t - h)
-    const cNext = this._evalCourierPos(def, frameNext, courierGate, uCNext, relayRepaired, t + h)
+    const cNow = this._evalCourierPos(def, frame, courierGate, uC, courierLaneActive, t)
+    const cPrev = this._evalCourierPos(def, framePrev, courierGate, uCPrev, courierLaneActive, t - h)
+    const cNext = this._evalCourierPos(def, frameNext, courierGate, uCNext, courierLaneActive, t + h)
     const cVel = cNext.pos.clone().sub(cPrev.pos).divideScalar(2 * h)
 
     let courierPhase = cNow.phase
@@ -964,9 +1002,9 @@ export class TrafficScheduler {
     const uTPrev = normalizedCycle(t - h, def.tender.phaseOffsetSec, tenderPeriod)
     const uTNext = normalizedCycle(t + h, def.tender.phaseOffsetSec, tenderPeriod)
 
-    const tNow = this._evalTenderPos(def, frame, tenderGate, uT)
-    const tPrev = this._evalTenderPos(def, framePrev, tenderGate, uTPrev)
-    const tNext = this._evalTenderPos(def, frameNext, tenderGate, uTNext)
+    const tNow = this._evalTenderPos(def, frame, tenderGate, uT, tenderLaneActive, t)
+    const tPrev = this._evalTenderPos(def, framePrev, tenderGate, uTPrev, tenderLaneActive, t - h)
+    const tNext = this._evalTenderPos(def, frameNext, tenderGate, uTNext, tenderLaneActive, t + h)
     const tVel = tNext.pos.clone().sub(tPrev.pos).divideScalar(2 * h)
 
     let tenderPhase = tNow.phase
@@ -1002,11 +1040,17 @@ export class TrafficScheduler {
       ? (relayRepaired ? 'restored-lane' : 'detour')
       : def.sectorId === 'vesper' && gapsPredicted
         ? 'predicted-gap'
-        : 'standard'
+        : def.sectorId === 'umbra' && surfaceGuideActive
+          ? 'surface-uplink'
+          : 'standard'
 
-    const tenderRouteMode = def.sectorId === 'umbra' && surfaceGuideActive
-      ? 'surface-guide'
-      : 'standard'
+    const tenderRouteMode = def.sectorId === 'kepler' && mirrorLaneOpen
+      ? 'mirror-lane'
+      : def.sectorId === 'vesper' && tenderLineOpen
+        ? 'tender-line'
+        : def.sectorId === 'umbra' && surfaceGuideActive
+          ? 'surface-guide'
+          : 'standard'
 
     const cSpeed = cVel.length()
     const cDir = cSpeed > 0.1

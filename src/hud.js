@@ -386,19 +386,32 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
           `<div>${dock.clearanceCaption || 'Align with bay chevrons'}</div>`
       } else if (nacre && nacre.inGravityWell) {
         const slpCls = nacre.safeSlope ? 'ok' : 'warn'
+        const hasSlopePreview = Boolean(mission?.echo?.worldDeltas?.includes('reveal-slope-preview'))
+        const hasSurfaceGuide = Boolean(mission?.echo?.worldDeltas?.includes('activate-surface-guide'))
+        const nacreHint = nacre.landed
+          ? 'TOUCHDOWN LOCKED'
+          : nacre.warning || (nacre.landingAssist
+            ? 'LANDING ASSIST ACTIVE'
+            : hasSurfaceGuide && nacre.padId === 'rim-pad'
+              ? 'SURFACE GUIDE LOCKED · [ENTER] ASSIST'
+              : hasSlopePreview
+                ? 'SLOPE PREVIEW ACTIVE · [ENTER] ASSIST'
+                : 'PRESS [Y] GEAR · [ENTER] ASSIST')
         nextHtml =
           `<b>NACRE SURFACE · ${(nacre.padId || nacre.biome || 'ORBIT').toUpperCase()}</b>` +
           `<div>AGL ${Math.max(0, Math.round(nacre.aglM))} m · SINK ${nacre.sinkRateMps.toFixed(1)} m/s</div>` +
           `<div class="${slpCls}">SLOPE ${nacre.slopeDeg.toFixed(1)}° · GEAR ${Math.round(nacre.gearDeploy * 100)}%</div>` +
-          `<div>${nacre.landed ? 'TOUCHDOWN LOCKED' : nacre.warning || (nacre.landingAssist ? 'LANDING ASSIST ACTIVE' : 'PRESS [Y] GEAR · [ENTER] ASSIST')}</div>`
+          `<div>${nacreHint}</div>`
       } else if (mission?.planet && (mission.planet.altitudeM < 3250 || mission.planet.inRingPlane)) {
         const pl = mission.planet
         const altTxt = pl.altitudeM >= 1000 ? `${(pl.altitudeM / 1000).toFixed(2)} km` : `${Math.max(0, Math.round(pl.altitudeM))} m`
         const floorWarn = pl.inAtmosphere ? 'warn' : 'ok'
+        const gapPredicted = Boolean(mission?.echo?.worldDeltas?.includes('predict-gaps'))
+        const ringMsg = gapPredicted ? 'SHEPHERD GAP PREDICTOR · CLEAR CORRIDOR' : 'FLY-THROUGH RING CORRIDOR'
         nextHtml =
           `<b>${pl.inRingPlane ? 'VESPER RING PLANE' : `ORBITAL APPROACH · ${(pl.name || 'WORLD').toUpperCase()}`}</b>` +
           `<div>ALT ${altTxt} · ${pl.inRingPlane ? `ICE DENSITY ${Math.round((pl.ringDensity || 0) * 100)}%` : `FLOOR ${Math.round(pl.orbitalFloorM || 950)} m`}</div>` +
-          `<div class="${floorWarn}">${pl.inAtmosphere ? 'THERMAL LIFT ACTIVE' : pl.inRingPlane ? 'FLY-THROUGH RING CORRIDOR' : 'LOW ORBIT SKIM CLEAR'}</div>`
+          `<div class="${floorWarn}">${pl.inAtmosphere ? 'THERMAL LIFT ACTIVE' : pl.inRingPlane ? ringMsg : 'LOW ORBIT SKIM CLEAR'}</div>`
       }
       dom.approachHud.hidden = !nextHtml
       if (nextHtml && nextHtml !== lastApproachHtml) {
