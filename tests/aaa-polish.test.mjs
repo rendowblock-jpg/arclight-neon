@@ -222,3 +222,54 @@ test('Studio voice pack assets, warm vocal pocket EQ & analog tape synthwave mas
   assert.equal(v.hasStudioClip('nonexistent'), false)
   v.dispose()
 })
+
+test('FlightAudio.update runs cleanly with active Web Audio graph, voice pocket EQ & synthwave', async () => {
+  const { FlightAudio } = await import('../src/audio.js')
+  const makeParam = (v = 0) => ({
+    value: v,
+    setValueAtTime() {},
+    linearRampToValueAtTime() {},
+    exponentialRampToValueAtTime() {},
+    setTargetAtTime(val) { this.value = val },
+    cancelScheduledValues() {}
+  })
+  const makeNode = (extra = {}) => ({ connect() {}, disconnect() {}, ...extra })
+  const fakeCtx = {
+    state: 'running',
+    currentTime: 1.0,
+    sampleRate: 48000,
+    destination: makeNode(),
+    resume: () => Promise.resolve(),
+    suspend: () => Promise.resolve(),
+    close: () => Promise.resolve(),
+    createGain: () => makeNode({ gain: makeParam(1) }),
+    createBiquadFilter: () => makeNode({ type: 'lowpass', frequency: makeParam(1000), Q: makeParam(1), gain: makeParam(0) }),
+    createDynamicsCompressor: () => makeNode({ threshold: makeParam(), knee: makeParam(), ratio: makeParam(), attack: makeParam(), release: makeParam() }),
+    createDelay: () => makeNode({ delayTime: makeParam(0.1) }),
+    createStereoPanner: () => makeNode({ pan: makeParam(0) }),
+    createWaveShaper: () => makeNode({ curve: null, oversample: 'none' }),
+    createPeriodicWave: () => ({}),
+    createOscillator: () => makeNode({ type: 'sine', frequency: makeParam(440), detune: makeParam(0), setPeriodicWave() {}, start() {}, stop() {} }),
+    createBuffer: (ch, len) => ({ getChannelData: () => new Float32Array(len) }),
+    createBufferSource: () => makeNode({ buffer: null, loop: false, start() {}, stop() {}, onended: null })
+  }
+  const audio = new FlightAudio()
+  audio.ctx = fakeCtx
+  audio.enabled = true
+  audio.build()
+  // Advance across multiple frames including voice pocket & hard alert ducking
+  for (let i = 0; i < 6; i++) {
+    fakeCtx.currentTime += 0.05
+    audio.update(0.05, 0.45, i === 2 ? 0.8 : 0, 0, false, {
+      sector: 'vesper',
+      airbrake: i === 4 ? 0.9 : 0,
+      speedMps: 320,
+      voiceActive: i === 1,
+      duckMusic: i === 3,
+      rcs: { pitch: 0.2, yaw: -0.5, roll: 0, strafeX: 0.3, strafeY: 0 }
+    })
+  }
+  assert.ok(audio.voicePocketEq, 'voicePocketEq filter must be built')
+  assert.ok(audio.synthwave?.tapeShaper, 'synthwave tapeShaper must be built')
+  audio.dispose()
+})

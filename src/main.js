@@ -707,6 +707,10 @@ function scheduleNextFrame() {
     return
   }
   const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+  if (!sync) {
+    setTimeout(() => requestAnimationFrame(frame), 70)
+    return
+  }
   gl.flush()
   const poll = () => {
     const status = gl.clientWaitSync(sync, 0, 0)
@@ -775,19 +779,26 @@ function frame(now) {
   scene.draw(stepInfo.simTime, elapsed, pose, renderMission)
   hud.draw(stepInfo.simTime, pose, renderMission)
 
-  const proximity = pose.nearestRockDist < 85 ? clamp(1 - pose.nearestRockDist / 85) * clamp(pose.speed / 450) : 0
-  audio.update(elapsed, clamp(pose.speed / 1650), pose.boost, pose.warp, false, {
-    cockpit: scene.view === 2,
-    sector: pose.sector,
-    echoSignal: missionSnapshot?.echo?.active ? (missionSnapshot.echo.homingStrength || 0) : 0,
-    echoPan: missionSnapshot?.echo?.stereoPan || 0,
-    proximity,
-    airbrake: pose.airbrake || 0,
-    speedMps: pose.speed || 0,
-    depleted: Boolean(pose.depleted),
-    atmoIntensity: missionSnapshot?.planet?.atmoIntensity || 0,
-    rcs: pose.rcs
-  })
+  try {
+    const proximity = pose.nearestRockDist < 85 ? clamp(1 - pose.nearestRockDist / 85) * clamp(pose.speed / 450) : 0
+    audio.update(elapsed, clamp(pose.speed / 1650), pose.boost, pose.warp, false, {
+      cockpit: scene.view === 2,
+      sector: pose.sector,
+      echoSignal: missionSnapshot?.echo?.active ? (missionSnapshot.echo.homingStrength || 0) : 0,
+      echoPan: missionSnapshot?.echo?.stereoPan || 0,
+      proximity,
+      airbrake: pose.airbrake || 0,
+      speedMps: pose.speed || 0,
+      depleted: Boolean(pose.depleted),
+      atmoIntensity: missionSnapshot?.planet?.atmoIntensity || 0,
+      rcs: pose.rcs
+    })
+  } catch (err) {
+    if (!frame._audioErrLogged) {
+      frame._audioErrLogged = true
+      console.error("Audio update error:", err)
+    }
+  }
   updateTelemetryOverlay()
   scheduleNextFrame()
 }
@@ -890,7 +901,7 @@ async function launch() {
   clock.snap()
   missionSnapshot = mission.tick(0, flight, {}, DEFAULT_ROCK_CATALOG, clock.simTime, false)
   const initMission = { ...missionSnapshot, headlight: mission.headlight, echoRender: mission.toEchoRenderSnapshot(clock.renderPose, clock.simTime) }
-  scene.draw(0, clock.simTime, clock.renderPose, initMission)
+  scene.draw(clock.simTime, 0, clock.renderPose, initMission)
   hud.draw(0, clock.renderPose, initMission)
 
   const loading = $('#loading')

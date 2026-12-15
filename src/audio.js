@@ -668,11 +668,15 @@ export class FlightAudio {
     this._wasAtmo = atmoHot
 
     const now = this._clockNow()
-    const shouldDuck = Boolean(ext.duckMusic || ext.voiceActive || this.voice.speaking) || now < this.duckUntil
-    if (ext.duckMusic || ext.voiceActive) {
+    if (ext.duckMusic) {
       this.duckUntil = Math.max(this.duckUntil, now + 0.35)
     }
-    this.musicDuckLevel = shouldDuck ? 0.26 : 1
+    if (ext.voiceActive) {
+      this.voicePocketUntil = Math.max(this.voicePocketUntil, now + 0.35)
+    }
+    const hardDuck = Boolean(ext.duckMusic) || now < this.duckUntil
+    const voiceActive = Boolean(ext.voiceActive || this.voice.speaking) || now < this.voicePocketUntil
+    this.musicDuckLevel = hardDuck ? 0.32 : 1
 
     if (!this.enabled || this.paused || isDocumentHidden() || !c || c.state !== 'running') return
 
