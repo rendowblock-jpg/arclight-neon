@@ -12,7 +12,7 @@ import { MAX_SAVE_BYTES, VoyageStore } from './platform/storage.js'
 import { createCaptionFeed } from './platform/captions.js'
 import { createSettingsStore, DEFAULT_SETTINGS } from './platform/accessibility.js'
 import { createHolomap } from './view/holomap.js'
-import { getStationForSector } from './world/expedition.js'
+import { getStationForSector, WORLD_DELTA_COPY } from './world/expedition.js'
 import { renderJournalHTML } from './view/journal.js'
 
 const settings = createSettingsStore()
@@ -20,16 +20,17 @@ const audio = new FlightAudio()
 audio.setVoicePack(VOICE_PACK_URLS)
 const captions = createCaptionFeed($('#captions'))
 const flight = new Flight(name => {
+  if (name === 'touchdown' || name === 'liftoff') return
   if (name === 'arrive') audio.setSector(flight.sector)
   audio.cue(name)
 }, {
   graph: WORLD_GRAPH,
   onEvent: ev => {
     if (ev?.kind === 'arrive-waypoint') {
+      arrivedWaypointThisFrame = true
       const nm = ev.payload?.name || 'Waypoint'
       const hint = ev.payload?.kind === 'station' ? ' — press Enter for docking clearance' : ev.payload?.kind === 'pad' ? ' — Nacre entry ready' : ''
-      hud?.notice(`Arrived · ${nm}${hint}`)
-      audio.cue('approach')
+      hud?.notice(`Arrived · ${nm}${hint}`, 3600)
     }
   }
 })
@@ -62,51 +63,76 @@ let hidden = false
 let tour = null
 let showTelemetry = false
 let missionSnapshot = null
+let arrivedWaypointThisFrame = false
 
 function onMissionEvent(ev) {
   if (!ev) return
-  if (ev.kind === 'echo-toggle') audio.cue('echo-scan')
-  else if (ev.kind === 'echo-sample') {
-    audio.cue('echo-lock')
-    hud?.notice('Bearing #1 recorded — move laterally ≥ 350 m')
+  if (ev.kind === 'echo-toggle') {
+    if (!mission.finaleActive) audio.cue('echo-scan', { active: Boolean(ev.payload?.active) })
+  } else if (ev.kind === 'echo-sample') {
+    if (ev.payload?.bearingIndex === 0) {
+      audio.cue('echo-lock')
+      hud?.notice('Bearing #1 recorded — move laterally ≥ 350 m', 3400)
+    }
   } else if (ev.kind === 'echo-fix') {
     audio.cue('echo-fix')
-    hud?.notice('Signal triangulated — fly within 180 m to inspect')
+    hud?.notice('Signal triangulated — fly within 180 m to inspect', 3600)
+    checkpointSave('echo-fix').catch(() => {})
   } else if (ev.kind === 'echo-recorded') {
     audio.cue('echo-recorded')
-    hud?.notice('Echo record captured — return to station to file')
+    hud?.notice(`${ev.payload?.siteName || 'Echo'} record captured — return to station to file`, 3800)
     checkpointSave('echo-recorded').catch(() => {})
   } else if (ev.kind === 'echo-filed') {
-    audio.cue('echo-filed')
-    hud?.notice('Discovery filed — world updated')
-    checkpointSave('echo-filed').catch(() => {})
+    const deltaCopy = ev.payload?.delta ? WORLD_DELTA_COPY[ev.payload.delta] : null
+    const msg = deltaCopy ? `Filed · ${deltaCopy.notice}` : `${ev.payload?.siteName || 'Discovery'} filed — world updated`
+    audio.cue('echo-filed', { caption: msg })
+    hud?.notice(msg, 4800)
   } else if (ev.kind === 'echo-finale') {
     if (ev.payload?.completed) {
-      audio.cue('echo-finale')
+      audio.cue('echo-finale', { tier: ev.payload.tier })
       const msg = ev.payload.tier === 'alternate'
         ? (ev.payload.replay ? 'Full constellation replay projected' : 'All nine paths aligned · Full constellation ribbon projected')
         : (ev.payload.replay ? 'Constellation replay projected' : 'Constellation aligned · Flight ribbon projected')
-      hud?.notice(msg)
+      hud?.notice(msg, 5200)
     } else if (ev.payload?.available) {
-      audio.cue('echo-fix')
+      audio.cue('echo-ready')
       hud?.notice(ev.payload.tier === 'alternate'
         ? 'All nine records filed — return to Meridian for complete constellation'
-        : 'Three critical paths filed — return to Meridian to align receiver')
+        : 'Three critical paths filed — return to Meridian to align receiver', 5200)
     }
   } else if (ev.kind === 'autopilot-resumed') {
-    hud?.notice(`Arrival · ${worlds[flight.sector].name} — continuing to ${ev.payload?.name || 'target'}`)
+    audio.cue('autopilot-resumed')
+    hud?.notice(`Arrival · ${worlds[flight.sector].name} — continuing to ${ev.payload?.name || 'target'}`, 3400)
   } else if (ev.kind === 'dock-cleared') {
     audio.cue('clearance', { caption: ev.payload?.caption || 'Station docking bay cleared.' })
+  } else if (ev.kind === 'dock-assist') {
+    if (ev.payload?.active) {
+      audio.cue('engage', { noVoice: true, caption: 'Docking assist engaged' })
+      hud?.notice('Dock assist engaged — manual input aborts')
+    } else {
+      audio.cue('disengage', { noVoice: true, caption: 'Docking assist disengaged' })
+    }
+  } else if (ev.kind === 'dock-aborted') {
+    audio.cue('disengage', { noVoice: true, caption: 'Docking approach aborted' })
+    hud?.notice('Dock approach aborted — manual flight')
+  } else if (ev.kind === 'dock-rejected') {
+    const caption = ev.payload?.caption || mission.docking.clearanceCaption || 'Docking wave-off'
+    audio.cue('warning', { noVoice: true, caption })
+    hud?.notice(caption, 3600)
   } else if (ev.kind === 'dock-captured') {
     audio.cue('dock')
-    hud?.notice('Docked — press Enter to transmit or undock')
+    hud?.notice('Docked — press Enter to transmit or undock', 3600)
     checkpointSave('docked').catch(() => {})
+  } else if (ev.kind === 'dock-undock-start') {
+    audio.cue('unclamp')
   } else if (ev.kind === 'dock-undocked') {
     audio.cue('undock')
     hud?.notice('Undocked — clear of bay')
   } else if (ev.kind === 'touchdown') {
-    audio.cue('touchdown')
-    hud?.notice(ev.payload?.padId === 'rim-pad' ? 'Rim Observatory · Keep Echo active for 2 s to record' : 'Nacre touchdown locked')
+    audio.cue('touchdown', { sinkRateMps: ev.payload?.sinkRateMps })
+    const rimState = mission.echo.getSiteState('umbra.rim')?.state
+    const needRimScan = ev.payload?.padId === 'rim-pad' && rimState !== 'recorded' && rimState !== 'filed'
+    hud?.notice(needRimScan ? 'Rim Observatory · Keep Echo active for 2 s to record' : 'Nacre touchdown locked', 3600)
     checkpointSave('nacre-touchdown').catch(() => {})
   } else if (ev.kind === 'liftoff') {
     audio.cue('liftoff')
@@ -128,6 +154,8 @@ function restoreCheckpoint(state) {
   clock.simTime = time
   clock.totalTicks = state.worldTick
   clock.snap()
+  audio.setSector(flight.sector)
+  scene?.rig?.reset?.()
   missionSnapshot = null
   saveStatus.revision = voyageStore.getKnownRevision(slot)
 }
@@ -339,7 +367,8 @@ function showMap() {
       initialTab: flight.sectorInfo.id,
       initialSector: flight.sector,
       reducedMotion: settings.state.reducedMotion,
-      initialTargetId: missionSnapshot?.waypoint?.id || flight.gate.id,
+      initialTargetId: mission.pendingAutopilot?.targetId || missionSnapshot?.waypoint?.id || flight.gate.id,
+      onAbortRoute: () => action('cancel-route'),
       onSelect: target => {
         const idx = gates.findIndex(g => g.id === target.id)
         if (idx >= 0) chosen = idx
@@ -361,13 +390,15 @@ function showMap() {
           mission.clearPendingAutopilot()
           chosen = gIdx
           action('go')
+        } else if (target.kind === 'gate' && target.sectorIndex !== flight.sector) {
+          action('jump-sector:' + target.sectorIndex)
         } else {
           const plan = mission.planAutopilot(flight, target.id, clock.simTime)
           menu(null)
           if (plan.ok && plan.mode === 'direct') {
             hud.notice('Autopilot · ' + plan.goal.name)
           } else if (plan.ok && plan.mode === 'cross-sector') {
-            hud.notice(`Autopilot · ${worlds[plan.goal.sectorIndex].name} → ${plan.goal.name}`)
+            hud.notice(`Autopilot · ${worlds[plan.goal.sectorIndex].name} → ${plan.goal.name}`, 3600)
           } else {
             mission.trackEntityById(target.id, clock.simTime)
             hud.notice('Tracking · ' + target.name)
@@ -540,18 +571,32 @@ function action(name) {
     importInput?.click()
     return
   }
+  if (name === 'cancel-route') {
+    mission.clearPendingAutopilot()
+    if (flight.auto) flight.autopilot(false)
+    missionSnapshot = mission.tick(0, flight, {}, DEFAULT_ROCK_CATALOG, clock.simTime, Boolean(tour))
+    if (section === 'journal') showJournal()
+    else if (section === 'map' && activeHolomap) {
+      activeHolomap.update(mission.toHolomapSnapshot(clock.renderPose, clock.simTime))
+    }
+    hud.notice('Route cancelled')
+    return
+  }
   if (name === 'finale') {
     const ready = mission.getContextAction(flight, clock.simTime)?.id === 'finale'
     menu(null)
     if (ready) action('context')
     else if (mission.finaleActive) hud.notice('Constellation replay active')
-    else if (flight.sector !== 0) {
-      const gate = flight.gates.findIndex((_, i) => flight.dest(i) === 0)
-      if (gate >= 0) flight.select(gate)
-      hud.notice('Kepler Gate selected · Dock at Meridian to align')
-    } else {
-      mission.trackEntityById('kepler.meridian', clock.simTime)
-      hud.notice('Meridian selected · Dock and file open recordings')
+    else {
+      const plan = mission.planAutopilot(flight, 'kepler.meridian', clock.simTime)
+      if (plan.ok && plan.mode === 'cross-sector') {
+        hud.notice('Autopilot · Kepler → Meridian Station (dock to align)', 3800)
+      } else if (plan.ok) {
+        hud.notice('Autopilot · Meridian Station (dock to align)', 3600)
+      } else {
+        mission.trackEntityById('kepler.meridian', clock.simTime)
+        hud.notice('Meridian selected · Dock to align constellation', 3600)
+      }
     }
     return
   }
@@ -578,7 +623,7 @@ function action(name) {
       mission.clearPendingAutopilot()
       chosen = routeIdx
       mission.trackEntityById(null)
-      if (flight.auto) flight.autopilot(false)
+      if (flight.auto) flight.autopilot(false, { silent: true })
       flight.select(routeIdx)
       menu(null)
       flight.autopilot(true)
@@ -597,8 +642,11 @@ function action(name) {
     if (section || tour || flight.jump) return
     const res = mission.executeContextAction(flight, clock.simTime)
     missionSnapshot = mission.tick(0, flight, {}, DEFAULT_ROCK_CATALOG, clock.simTime, Boolean(tour))
+    if (res?.id === 'transmit' && res.saveNeeded) checkpointSave('echo-filed').catch(() => {})
     if (res?.id === 'finale' && res.saveNeeded) checkpointSave('finale').catch(() => {})
-    if (res && !res.result?.ok && res.result?.reason) hud.notice(res.result.reason)
+    if (res && res.result && !res.result.ok && (res.result.caption || res.result.reason)) {
+      hud.notice(res.result.caption || res.result.reason)
+    }
     return
   }
   if (name === 'headlight') {
@@ -610,8 +658,14 @@ function action(name) {
   }
   if (name === 'gear') {
     if (section || flight.jump) return
+    const wasDeployed = (mission.lastNacreSnap?.gearDeploy ?? 0) > 0.5
     const on = mission.toggleGear()
-    audio.cue('gear')
+    if (mission.lastNacreSnap?.landed && on && wasDeployed) {
+      audio.cue('click')
+      hud.notice('Landing gear locked on surface')
+      return
+    }
+    audio.cue('gear', { deployed: on })
     audio.announce(on ? 'gear-down' : 'gear-up')
     hud.notice(on ? 'Landing gear  ·  Deployed' : 'Landing gear  ·  Retracted')
     return
@@ -708,7 +762,7 @@ function action(name) {
     if (flight.jump) return
     flight.setAssist(!flight.assist)
     audio.cue('click')
-    audio.announce(flight.assist ? 'assist-on' : 'assist-off')
+    audio.announce(flight.assist ? 'assist-on' : 'assist-off', { force: Boolean(section) })
     if (section === 'pause') showPause()
     else hud.notice(flight.assist ? 'Flight assist  ·  Coupled' : 'Flight assist  ·  Inertial drift')
     return
@@ -746,7 +800,7 @@ function action(name) {
     mission.finaleActive = false
     mission.finaleReplay = null
     flight.reset()
-    mission.docking.abort('reset')
+    mission.docking.reset()
     mission.nacre.reset()
     clock.snap()
     scene.rig.reset()
@@ -769,7 +823,7 @@ function action(name) {
   if (name === 'plot' || name === 'go') {
     mission.clearPendingAutopilot()
     mission.trackEntityById(null)
-    if (flight.auto) flight.autopilot(false)
+    if (flight.auto) flight.autopilot(false, { silent: true })
     flight.select(chosen)
     menu(null)
     if (name === 'go') flight.autopilot(true)
@@ -840,6 +894,7 @@ function frame(now) {
   const input = inputCtrl.sampleControls()
   const wasAuto = flight.auto
   const wasWarp = flight.jump > 0
+  arrivedWaypointThisFrame = false
 
   const stepInfo = clock.advance(
     elapsed,
@@ -852,7 +907,7 @@ function frame(now) {
     missionSnapshot = mission.tick(0, flight, input, DEFAULT_ROCK_CATALOG, stepInfo.simTime, Boolean(tour))
   }
 
-  if (wasAuto && !flight.auto && !flight.jump) {
+  if (wasAuto && !flight.auto && !flight.jump && !arrivedWaypointThisFrame) {
     mission.clearPendingAutopilot()
     hud.notice('Manual flight')
   }
@@ -896,6 +951,10 @@ function frame(now) {
       echoActive: Boolean(missionSnapshot?.echo?.active),
       docked: missionSnapshot?.docking?.state === 'docked',
       landed: Boolean(missionSnapshot?.nacre?.landed),
+      nacreAglM: missionSnapshot?.nacre?.aglM,
+      nacreDust: missionSnapshot?.nacre?.dustIntensity || 0,
+      nacreInWell: Boolean(missionSnapshot?.nacre?.inGravityWell),
+      nacreGearDeploy: missionSnapshot?.nacre?.gearDeploy || 0,
       rcs: pose.rcs
     })
   } catch (err) {
@@ -920,9 +979,9 @@ async function launch() {
     if (!text) return
     const bus = typeof entry === 'object' ? (entry.bus || entry.kind || 'AUDIO') : (meta?.tag || 'AUDIO')
     const isWarn = typeof entry === 'object'
-      ? (entry.priority === 'critical' || entry.bus === 'alerts' || entry.name === 'alert')
+      ? (entry.priority === 'critical' || entry.priority === 'warning' || entry.cue === 'alert' || entry.cue === 'warning')
       : (meta?.kind === 'warn')
-    const dedupeKey = typeof entry === 'object' ? (entry.name || entry.text) : (meta?.key || null)
+    const dedupeKey = typeof entry === 'object' ? (entry.cue || entry.text) : (meta?.key || null)
     captions.push(text, {
       tag: String(bus).toUpperCase(),
       kind: isWarn ? 'warn' : 'info',
@@ -953,7 +1012,9 @@ async function launch() {
           $('#eyebrow').textContent = worlds[flight.sector].name
           notifySave(imported.state.anchor.kind === 'docked'
             ? 'Voyage restored at station'
-            : 'Voyage restored at safe sector entry')
+            : imported.state.anchor.kind === 'surface'
+              ? 'Voyage restored on Nacre landing pad'
+              : 'Voyage restored at safe sector entry')
         })
       } catch (err) {
         notifySave('Import rejected · ' + (err?.message || 'Invalid file'))

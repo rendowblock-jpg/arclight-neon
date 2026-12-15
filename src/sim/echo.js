@@ -19,6 +19,36 @@ const DEG2RAD = Math.PI / 180
 const Y_AXIS = new Vector3(0, 1, 0)
 const BASE_FWD = new Vector3(0, 0, -1)
 
+// Module-scoped scratch math objects for zero-allocation 120 Hz hot loops.
+const _inspSitePos = new Vector3()
+const _inspSiteVel = new Vector3()
+const _inspOffsetWorld = new Vector3()
+const _inspRelVel = new Vector3()
+const _inspOffsetFrame = new Vector3()
+
+const _tickSitePos = new Vector3()
+const _tickToSite = new Vector3()
+const _tickDirToSite = new Vector3()
+const _tickShipFwd = new Vector3()
+const _tickOriginFrame = new Vector3()
+const _tickDirFrame = new Vector3()
+
+const _snapSitePos = new Vector3()
+const _snapSiteVel = new Vector3()
+const _snapToSite = new Vector3()
+const _snapDirWorld = new Vector3()
+const _snapLocalDir = new Vector3()
+const _snapRelVel = new Vector3()
+const _snapOriginFrame = new Vector3()
+const _snapDirFrame = new Vector3()
+const _snapRayOrigin = new Vector3()
+const _snapRayDir = new Vector3()
+const _snapCenter = new Vector3()
+const _snapLateral = new Vector3()
+const _snapFixWorld = new Vector3()
+const _snapSiteWorld = new Vector3()
+const _snapInvQ = new Quaternion()
+
 export const ECHO_HOLD_TICKS = 240
 export const ECHO_CONE_DEG = 6
 export const ECHO_MIN_BASELINE_M = 350
@@ -201,6 +231,7 @@ function createInitialSiteProgress(site) {
     inspection: {
       arcRad: 0,
       lastDir: null,
+      _lastDirVec: new Vector3(),
       inZone: false,
       lastEmittedStep: 0,
       completedTick: null
@@ -266,6 +297,8 @@ export class EchoSystem {
     this.hintText = 'Open Echo to survey the faint signal return.'
     this.lastRejectReason = null
     this._lastOccluded = false
+    this._surfaceReceiverActive = false
+    this._surfaceReceiverReady = false
     this._pendingEvents = []
     this._tickEvents = []
   }
@@ -298,6 +331,7 @@ export class EchoSystem {
     if (!next) {
       this.holdTicks = 0
       this.acquiringSiteId = null
+      this._surfaceReceiverActive = false
     }
     this._emit('echo-toggle', this.selectedSiteId, { active: this.active })
     return this.active
@@ -572,12 +606,12 @@ export class EchoSystem {
   }
 
   _tickInspection(site, progress, flight, sectorRocks, timeSec) {
-    const sitePos = resolveEntityWorldPos(site, timeSec, new Vector3())
-    const siteVel = resolveEntityWorldVelocity(site, timeSec, new Vector3())
-    const offsetWorld = new Vector3().subVectors(flight.pos, sitePos)
-    const dist = offsetWorld.length()
-    const relVel = new Vector3().subVectors(flight.vel, siteVel)
-    const relSpeed = relVel.length()
+    const sitePos = resolveEntityWorldPos(site, timeSec, _inspSitePos)
+    const siteVel = resolveEntityWorldVelocity(site, timeSec, _inspSiteVel)
+    _inspOffsetWorld.subVectors(flight.pos, sitePos)
+    const dist = _inspOffsetWorld.length()
+    _inspRelVel.subVectors(flight.vel, siteVel)
+    const relSpeed = _inspRelVel.length()
     const los = checkLineOfSight(flight.pos, sitePos, sectorRocks)
 
     const inRange = dist > 1e-3 && dist <= this.inspectDistanceM
@@ -585,24 +619,30 @@ export class EchoSystem {
 
     if (inRange && inSpeed && los.clear) {
       // Express radial vector in site's own reference frame so Nacre rotation cannot fabricate orbit arc.
-      const offsetFrame = site.frame === 'nacre'
-        ? rotateDirY(offsetWorld, -timeSec * NACRE_ROT_SPEED, new Vector3()).normalize()
-        : offsetWorld.clone().normalize()
+      if (site.frame === 'nacre') {
+        rotateDirY(_inspOffsetWorld, -timeSec * NACRE_ROT_SPEED, _inspOffsetFrame).normalize()
+      } else {
+        _inspOffsetFrame.copy(_inspOffsetWorld).normalize()
+      }
 
       const wasInZone = progress.inspection.inZone
       progress.inspection.inZone = true
 
       if (progress.inspection.lastDir) {
-        const dot = clamp(offsetFrame.dot(progress.inspection.lastDir), -1, 1)
+        const dot = clamp(_inspOffsetFrame.dot(progress.inspection.lastDir), -1, 1)
         const deltaAng = Math.acos(dot)
         if (Number.isFinite(deltaAng) && deltaAng > 0) {
           progress.inspection.arcRad += deltaAng
         }
       }
-      progress.inspection.lastDir = offsetFrame
+      if (!progress.inspection._lastDirVec) progress.inspection._lastDirVec = new Vector3()
+      progress.inspection._lastDirVec.copy(_inspOffsetFrame)
+      progress.inspection.lastDir = progress.inspection._lastDirVec
 
       const frac = clamp(progress.inspection.arcRad / this.inspectArcRad, 0, 1)
       const pct = Math.round(frac * 100)
+      const arcDeg = Math.round(progress.inspection.arcRad * RAD2DEG)
+      const reqDeg = Math.round(this.inspectArcRad * RAD2DEG)
       const milestone = Math.floor(frac * 4)
 
       if (!wasInZone || milestone > progress.inspection.lastEmittedStep) {
@@ -617,7 +657,7 @@ export class EchoSystem {
         })
       }
 
-      this.hintText = `Inspecting ${site.name} timestamps… ${pct}% (orbit 45° while visible).`
+      this.hintText = `Inspecting ${site.name} · ${pct}% (${arcDeg}°/${reqDeg}° orbit · ${Math.round(dist)} m · ${relSpeed.toFixed(1)} m/s) — strafe U/O/I/K around target.`
 
       if (progress.inspection.arcRad >= this.inspectArcRad - 1e-6) {
         this._recordSite(site, progress, flight, 'orbital-inspection')
@@ -631,9 +671,9 @@ export class EchoSystem {
         if (!los.clear && dist <= this.inspectDistanceM * 2) {
           this.hintText = `Inspection occluded — clear line of sight (progress ${Math.round(clamp(progress.inspection.arcRad / this.inspectArcRad, 0, 1) * 100)}% preserved).`
         } else if (inRange && !inSpeed) {
-          this.hintText = `Reduce relative speed (${relSpeed.toFixed(1)} m/s > ${this.inspectSpeedMps} m/s) to inspect ${site.name}.`
+          this.hintText = `Reduce relative speed (${relSpeed.toFixed(1)} m/s > ${this.inspectSpeedMps} m/s at ${Math.round(dist)} m) then orbit ${site.name} with U/O/I/K.`
         } else {
-          this.hintText = `${site.name} located — move within ${this.inspectDistanceM} m at <= ${this.inspectSpeedMps} m/s.`
+          this.hintText = `${site.name} located (${Math.round(dist)} m) — move within ${this.inspectDistanceM} m at <= ${this.inspectSpeedMps} m/s and orbit 45° (U/O/I/K).`
         }
       }
     }
@@ -645,6 +685,8 @@ export class EchoSystem {
    */
   tick(dt, flight, rockCatalog = null, timeSec = 0, surface = null) {
     this._tickEvents = []
+    this._surfaceReceiverActive = false
+    this._surfaceReceiverReady = false
     if (!flight) return this._tickEvents
 
     this.worldTick = Number.isFinite(flight.tickIndex) && flight.tickIndex > this.worldTick
@@ -669,21 +711,39 @@ export class EchoSystem {
 
     const sectorIndex = flight.sector ?? 0
     const sectorRocks = resolveSectorRocks(rockCatalog, sectorIndex)
-    const selectedSite = this._resolveSelectedSiteForSector(sectorIndex)
 
-    // The fixed receiver on Rim can observe the return directly. Count only
-    // actual simulation ticks on its locked landing pad, never a flyover,
+    // The fixed receiver on Rim can observe the return directly. Resolve umbra.rim
+    // directly so landing on Rim Observatory never soft-locks when another site was selected.
+    // Count only actual simulation ticks on its locked landing pad, never a flyover,
     // menu refresh, or an airborne bearing held just before touchdown.
     const groundId = 'surface:umbra.rim'
-    const atRim = selectedSite?.id === 'umbra.rim' && surface?.landed &&
-      surface.padId === selectedSite.anchor
-    if (!atRim && this.acquiringSiteId === groundId) {
+    const rimSite = getSiteById('umbra.rim')
+    const rimProg = rimSite ? this.sites.get(rimSite.id) : null
+    const landedOnRim = Boolean(
+      rimSite &&
+      rimProg &&
+      surface?.landed &&
+      surface.padId === rimSite.anchor &&
+      rimProg.state !== 'filed' &&
+      rimProg.state !== 'recorded'
+    )
+    if (!landedOnRim && this.acquiringSiteId === groundId) {
       this.holdTicks = 0
       this.acquiringSiteId = null
     }
-    if (atRim && this.active) {
-      const progress = this.sites.get(selectedSite.id)
-      if (progress.state !== 'filed' && progress.state !== 'recorded') {
+    if (landedOnRim) {
+      if (this.selectedSiteId !== rimSite.id) {
+        this.selectedSiteId = rimSite.id
+        if (this.acquiringSiteId !== groundId) {
+          this.holdTicks = 0
+          this.acquiringSiteId = null
+        }
+        this.lastRejectReason = null
+      }
+      this._surfaceReceiverActive = this.active
+      this._surfaceReceiverReady = !this.active
+      this._lastOccluded = false
+      if (this.active) {
         if (this.acquiringSiteId !== groundId) this.holdTicks = 0
         this.acquiringSiteId = groundId
         if (safeDt > 0) this.holdTicks++
@@ -692,24 +752,46 @@ export class EchoSystem {
         if (this.holdTicks >= this.holdTicksRequired) {
           this.holdTicks = 0
           this.acquiringSiteId = null
-          this._recordSite(selectedSite, progress, flight, 'surface-receiver')
+          this._surfaceReceiverActive = false
+          this._surfaceReceiverReady = false
+          this._recordSite(rimSite, rimProg, flight, 'surface-receiver')
         }
         return this._tickEvents
       }
+      this.holdTicks = 0
+      this.acquiringSiteId = null
+      this.hintText = 'Rim Observatory pad locked — press X to keep Echo active 2 s for ground return.'
+      return this._tickEvents
     }
+
+    const selectedSite = this._resolveSelectedSiteForSector(sectorIndex)
 
     // 1. Bearing acquisition while Echo cyberspace layer is active.
     if (selectedSite) {
       const progress = this.sites.get(selectedSite.id)
-      const sitePos = resolveEntityWorldPos(selectedSite, timeSec, new Vector3())
-      const toSite = new Vector3().subVectors(sitePos, flight.pos)
-      const rangeM = toSite.length()
-      const dirToSite = rangeM > 1e-6 ? toSite.clone().divideScalar(rangeM) : new Vector3(0, 0, -1)
-      const shipFwd = BASE_FWD.clone().applyQuaternion(flight.q).normalize()
-      const pointingAngleDeg = Math.acos(clamp(shipFwd.dot(dirToSite), -1, 1)) * RAD2DEG
+      const sitePos = resolveEntityWorldPos(selectedSite, timeSec, _tickSitePos)
+      _tickToSite.subVectors(sitePos, flight.pos)
+      const rangeM = _tickToSite.length()
+      if (rangeM > 1e-6) {
+        _tickDirToSite.copy(_tickToSite).divideScalar(rangeM)
+      } else {
+        _tickDirToSite.set(0, 0, -1)
+      }
+      _tickShipFwd.copy(BASE_FWD).applyQuaternion(flight.q).normalize()
+      const pointingAngleDeg = Math.acos(clamp(_tickShipFwd.dot(_tickDirToSite), -1, 1)) * RAD2DEG
       const inCone = pointingAngleDeg <= this.coneDeg
       const los = checkLineOfSight(flight.pos, sitePos, sectorRocks)
       this._lastOccluded = !los.clear
+
+      let liveBaselineM = null
+      let liveBearingAngleDeg = null
+      if (progress.state === 'one_bearing' && progress.bearings.length > 0) {
+        const b0 = progress.bearings[0]
+        worldToSiteFramePos(flight.pos, selectedSite.frame, timeSec, _tickOriginFrame)
+        worldToSiteFrameDir(_tickDirToSite, selectedSite.frame, timeSec, _tickDirFrame)
+        liveBaselineM = _tickOriginFrame.distanceTo(b0.origin)
+        liveBearingAngleDeg = Math.acos(clamp(_tickDirFrame.dot(b0.dir), -1, 1)) * RAD2DEG
+      }
 
       if (this.active && (progress.state === 'available' || progress.state === 'one_bearing')) {
         if (!los.clear) {
@@ -718,32 +800,59 @@ export class EchoSystem {
           this.lastRejectReason = 'occluded'
           this.hintText = 'Signal occluded by asteroid — reposition for clear sightline.'
         } else if (inCone && rangeM > 1e-3) {
-          if (this.acquiringSiteId !== selectedSite.id) {
-            this.acquiringSiteId = selectedSite.id
-            this.holdTicks = 0
+          let geometryReject = null
+          if (progress.state === 'one_bearing' && progress.bearings.length > 0) {
+            if (liveBaselineM < this.minimumBaselineM) {
+              geometryReject = 'low-baseline'
+              this.hintText = `Baseline too short (${Math.round(liveBaselineM)} m / ${this.minimumBaselineM} m required) — fly laterally for parallax.`
+            } else if (liveBearingAngleDeg < this.minimumAngleDeg) {
+              geometryReject = 'narrow-angle'
+              this.hintText = `Bearing angle too narrow (${liveBearingAngleDeg.toFixed(1)}° / ${this.minimumAngleDeg}° min) — fly across the line of sight.`
+            } else if (liveBearingAngleDeg > this.maximumAngleDeg) {
+              geometryReject = 'wide-angle'
+              this.hintText = `Bearing angle too wide (${liveBearingAngleDeg.toFixed(1)}° > ${this.maximumAngleDeg}° max) — move to a cross-bearing.`
+            }
           }
-          if (safeDt > 0) this.holdTicks++
-          const pct = Math.min(100, Math.round((this.holdTicks / this.holdTicksRequired) * 100))
-          this.hintText = `Acquiring bearing on ${selectedSite.name}… ${pct}%`
 
-          if (this.holdTicks >= this.holdTicksRequired) {
+          if (geometryReject) {
             this.holdTicks = 0
             this.acquiringSiteId = null
-            // Sensor uncertainty scales modestly with off-axis angle and distance.
-            const uncertaintyM = Math.max(12, Math.sin(pointingAngleDeg * DEG2RAD) * rangeM * 0.04 + 12)
-            this.submitBearing(selectedSite.id, flight.pos, dirToSite, {
-              timeSec,
-              tick: this.worldTick,
-              uncertaintyM
-            })
+            this.lastRejectReason = geometryReject
+          } else {
+            this.lastRejectReason = null
+            if (this.acquiringSiteId !== selectedSite.id) {
+              this.acquiringSiteId = selectedSite.id
+              this.holdTicks = 0
+            }
+            if (safeDt > 0) this.holdTicks++
+            const pct = Math.min(100, Math.round((this.holdTicks / this.holdTicksRequired) * 100))
+            this.hintText = `Acquiring bearing on ${selectedSite.name}… ${pct}%`
+
+            if (this.holdTicks >= this.holdTicksRequired) {
+              this.holdTicks = 0
+              this.acquiringSiteId = null
+              // Sensor uncertainty scales modestly with off-axis angle and distance.
+              const uncertaintyM = Math.max(12, Math.sin(pointingAngleDeg * DEG2RAD) * rangeM * 0.04 + 12)
+              this.submitBearing(selectedSite.id, flight.pos, _tickDirToSite, {
+                timeSec,
+                tick: this.worldTick,
+                uncertaintyM
+              })
+            }
           }
         } else {
           this.holdTicks = 0
           this.acquiringSiteId = null
           if (progress.state === 'available') {
             this.hintText = `Align nose within ${this.coneDeg}° of ${selectedSite.name} signal (${pointingAngleDeg.toFixed(1)}° off-axis).`
+          } else if (liveBaselineM !== null && liveBaselineM < this.minimumBaselineM) {
+            this.hintText = `Fly laterally for 2nd bearing (${Math.round(liveBaselineM)} m / ${this.minimumBaselineM} m baseline).`
+          } else if (liveBearingAngleDeg !== null && liveBearingAngleDeg < this.minimumAngleDeg) {
+            this.hintText = `Fly across sightline for 2nd bearing (${liveBearingAngleDeg.toFixed(1)}° / ${this.minimumAngleDeg}° min angle).`
+          } else if (liveBearingAngleDeg !== null && liveBearingAngleDeg > this.maximumAngleDeg) {
+            this.hintText = `Shift to cross-bearing (${liveBearingAngleDeg.toFixed(1)}° > ${this.maximumAngleDeg}° max angle).`
           } else if (!this.lastRejectReason) {
-            this.hintText = `Fly laterally >= ${this.minimumBaselineM} m and align within ${this.coneDeg}° for a second bearing.`
+            this.hintText = `Parallax ready (${Math.round(liveBaselineM || 0)} m · ${(liveBearingAngleDeg || 0).toFixed(1)}°) — align nose within ${this.coneDeg}° (${pointingAngleDeg.toFixed(1)}° off-axis).`
           }
         }
       } else {
@@ -860,10 +969,24 @@ export class EchoSystem {
       this._emit('echo-filed', site.id, {
         stationId: station.id,
         siteId: site.id,
+        siteName: site.name,
         receiptId: site.commitId,
         delta: site.effect,
         hint: site.rewardHint
       })
+    }
+
+    if (this.selectedSiteId && committed.includes(this.selectedSiteId)) {
+      const filedSite = getSiteById(this.selectedSiteId)
+      const secSites = getSitesForSector(filedSite ? filedSite.sectorIndex : station.sectorIndex)
+      const nextMain = secSites.find(s => s.main && this.sites.get(s.id)?.state !== 'filed')
+      const nextAny = secSites.find(s => this.sites.get(s.id)?.state !== 'filed')
+      if (nextMain || nextAny) {
+        this.selectedSiteId = (nextMain || nextAny).id
+        this.holdTicks = 0
+        this.acquiringSiteId = null
+        this.lastRejectReason = null
+      }
     }
 
     this.revision++
@@ -1059,30 +1182,50 @@ export class EchoSystem {
     let inCone = false
     let occluded = this._lastOccluded
     let rangeM = 0
+    let relSpeedMps = 0
+    let baselineM = null
+    let bearingAngleDeg = null
     let uncertaintyEllipsoid = null
 
     if (selectedSite && flight?.pos && flight?.q) {
-      const sitePos = resolveEntityWorldPos(selectedSite, timeSec, new Vector3())
-      const toSite = new Vector3().subVectors(sitePos, flight.pos)
-      rangeM = toSite.length()
-      const dirWorld = rangeM > 1e-6 ? toSite.clone().divideScalar(rangeM) : new Vector3(0, 0, -1)
+      const sitePos = resolveEntityWorldPos(selectedSite, timeSec, _snapSitePos)
+      _snapToSite.subVectors(sitePos, flight.pos)
+      rangeM = _snapToSite.length()
+      if (rangeM > 1e-6) {
+        _snapDirWorld.copy(_snapToSite).divideScalar(rangeM)
+      } else {
+        _snapDirWorld.set(0, 0, -1)
+      }
+
+      if (flight.vel) {
+        const siteVel = resolveEntityWorldVelocity(selectedSite, timeSec, _snapSiteVel)
+        relSpeedMps = _snapRelVel.subVectors(flight.vel, siteVel).length()
+      }
 
       if (rockCatalog) {
         const sectorRocks = resolveSectorRocks(rockCatalog, sectorIndex)
         occluded = !checkLineOfSight(flight.pos, sitePos, sectorRocks).clear
       }
 
-      const invQ = flight.q.clone().invert()
-      const localDir = dirWorld.clone().applyQuaternion(invQ).normalize()
-      stereoPan = clamp(localDir.x, -1, 1)
-      pointingAngleDeg = Math.acos(clamp(-localDir.z, -1, 1)) * RAD2DEG
+      _snapInvQ.copy(flight.q).invert()
+      _snapLocalDir.copy(_snapDirWorld).applyQuaternion(_snapInvQ).normalize()
+      stereoPan = clamp(_snapLocalDir.x, -1, 1)
+      pointingAngleDeg = Math.acos(clamp(-_snapLocalDir.z, -1, 1)) * RAD2DEG
       inCone = pointingAngleDeg <= this.coneDeg
 
-      const alignForward = Math.max(0, -localDir.z)
+      const alignForward = Math.max(0, -_snapLocalDir.z)
       const coneBoost = inCone ? 0.32 * (1 - pointingAngleDeg / this.coneDeg) : 0
       const distFactor = clamp(1 / (1 + rangeM / 18000), 0.15, 1)
       const occFactor = occluded ? 0.12 : 1
       homingStrength = clamp((alignForward * alignForward * 0.72 + coneBoost) * distFactor * occFactor, 0, 1)
+
+      if (selectedProg.state === 'one_bearing' && selectedProg.bearings.length > 0) {
+        const b0 = selectedProg.bearings[0]
+        worldToSiteFramePos(flight.pos, selectedSite.frame, timeSec, _snapOriginFrame)
+        worldToSiteFrameDir(_snapDirWorld, selectedSite.frame, timeSec, _snapDirFrame)
+        baselineM = _snapOriginFrame.distanceTo(b0.origin)
+        bearingAngleDeg = Math.acos(clamp(_snapDirFrame.dot(b0.dir), -1, 1)) * RAD2DEG
+      }
 
       // Uncertainty ellipsoid geometry for cyberspace rendering.
       if (selectedProg.state === 'available') {
@@ -1092,35 +1235,35 @@ export class EchoSystem {
           radiusM,
           semiMajorM: radiusM,
           semiMinorM: radiusM,
-          majorAxis: dirWorld.toArray(),
+          majorAxis: _snapDirWorld.toArray(),
           suggestedMoveDir: null
         }
       } else if (selectedProg.state === 'one_bearing' && selectedProg.bearings.length > 0) {
         const b0 = selectedProg.bearings[0]
-        const rayOrigin = siteFrameToWorldPos(b0.origin, b0.frame, timeSec, new Vector3())
-        const rayDir = siteFrameToWorldDir(b0.dir, b0.frame, timeSec, new Vector3())
+        const rayOrigin = siteFrameToWorldPos(b0.origin, b0.frame, timeSec, _snapRayOrigin)
+        const rayDir = siteFrameToWorldDir(b0.dir, b0.frame, timeSec, _snapRayDir)
         const estDist = Math.max(1500, rayOrigin.distanceTo(sitePos))
-        const center = rayOrigin.clone().addScaledVector(rayDir, estDist)
-        const lateral = new Vector3().crossVectors(rayDir, Y_AXIS)
-        if (lateral.lengthSq() < 1e-4) lateral.set(1, 0, 0)
-        lateral.normalize()
+        _snapCenter.copy(rayOrigin).addScaledVector(rayDir, estDist)
+        _snapLateral.crossVectors(rayDir, Y_AXIS)
+        if (_snapLateral.lengthSq() < 1e-4) _snapLateral.set(1, 0, 0)
+        _snapLateral.normalize()
         uncertaintyEllipsoid = {
-          center: center.toArray(),
+          center: _snapCenter.toArray(),
           radiusM: estDist * 0.45,
           semiMajorM: estDist * 0.55,
           semiMinorM: Math.max(240, b0.uncertaintyM * 6),
           majorAxis: rayDir.toArray(),
-          suggestedMoveDir: lateral.toArray()
+          suggestedMoveDir: _snapLateral.toArray()
         }
       } else if (selectedProg.state === 'located' && selectedProg.fix) {
-        const fixWorld = siteFrameToWorldPos(selectedProg.fix.point, selectedProg.fix.frame, timeSec, new Vector3())
+        const fixWorld = siteFrameToWorldPos(selectedProg.fix.point, selectedProg.fix.frame, timeSec, _snapFixWorld)
         const rad = Math.max(25, selectedProg.fix.uncertaintyM)
         uncertaintyEllipsoid = {
           center: fixWorld.toArray(),
           radiusM: rad,
           semiMajorM: rad * 1.25,
           semiMinorM: rad * 0.75,
-          majorAxis: dirWorld.toArray(),
+          majorAxis: _snapDirWorld.toArray(),
           suggestedMoveDir: null
         }
       } else {
@@ -1135,18 +1278,23 @@ export class EchoSystem {
       }
     }
 
+    if (this._surfaceReceiverActive) {
+      homingStrength = 1
+      occluded = false
+    }
+
     // Active bearing rays for selected site and up to two secondary leads in current sector.
     const bearingRays = []
     for (let i = 0; i < sectorSites.length; i++) {
       const s = sectorSites[i]
       const prog = this.sites.get(s.id)
-      const siteWorld = resolveEntityWorldPos(s, timeSec, new Vector3())
+      const siteWorld = resolveEntityWorldPos(s, timeSec, _snapSiteWorld)
       for (let bi = 0; bi < prog.bearings.length; bi++) {
         const b = prog.bearings[bi]
-        const originWorld = siteFrameToWorldPos(b.origin, b.frame, timeSec, new Vector3())
-        const dirWorld = siteFrameToWorldDir(b.dir, b.frame, timeSec, new Vector3())
+        const originWorld = siteFrameToWorldPos(b.origin, b.frame, timeSec, _snapRayOrigin)
+        const dirWorld = siteFrameToWorldDir(b.dir, b.frame, timeSec, _snapRayDir)
         const lengthM = prog.fix
-          ? originWorld.distanceTo(siteFrameToWorldPos(prog.fix.point, prog.fix.frame, timeSec, new Vector3()))
+          ? originWorld.distanceTo(siteFrameToWorldPos(prog.fix.point, prog.fix.frame, timeSec, _snapFixWorld))
           : Math.max(4000, originWorld.distanceTo(siteWorld) * 1.1)
         bearingRays.push({
           siteId: s.id,
@@ -1163,7 +1311,7 @@ export class EchoSystem {
 
     const summarizeSite = s => {
       const p = this.sites.get(s.id)
-      const wp = resolveEntityWorldPos(s, timeSec, new Vector3())
+      const wp = resolveEntityWorldPos(s, timeSec, _snapSiteWorld)
       return {
         id: s.id,
         name: s.name,
@@ -1191,6 +1339,17 @@ export class EchoSystem {
       holdProgress: clamp(this.holdTicks / this.holdTicksRequired, 0, 1),
       inspectProgress: selectedProg ? clamp(selectedProg.inspection.arcRad / this.inspectArcRad, 0, 1) : 0,
       inspectArcDeg: selectedProg ? selectedProg.inspection.arcRad * RAD2DEG : 0,
+      inspectDistanceM: this.inspectDistanceM,
+      inspectSpeedMps: this.inspectSpeedMps,
+      inspectInZone: Boolean(selectedProg?.inspection?.inZone),
+      baselineM,
+      baselineRequiredM: this.minimumBaselineM,
+      bearingAngleDeg,
+      minAngleDeg: this.minimumAngleDeg,
+      maxAngleDeg: this.maximumAngleDeg,
+      relSpeedMps,
+      surfaceReceiverActive: this._surfaceReceiverActive,
+      surfaceReceiverReady: this._surfaceReceiverReady,
       homingStrength,
       stereoPan,
       pointingAngleDeg,
@@ -1403,6 +1562,7 @@ export class EchoSystem {
           prog.filedAtStation = prog.filedAtStation || site.dockId
           addUnique(nextReceipts, prog.receiptId)
           addUnique(nextDeltas, site.effect)
+          if (site.rewardHint) addUnique(nextHints, site.rewardHint)
         }
       }
     }
@@ -1415,6 +1575,7 @@ export class EchoSystem {
         prog.receiptId = site.commitId
         prog.filedAtStation = prog.filedAtStation || site.dockId
         addUnique(nextDeltas, site.effect)
+        if (site.rewardHint) addUnique(nextHints, site.rewardHint)
       }
     }
 
@@ -1466,6 +1627,8 @@ export class EchoSystem {
     this.holdTicks = 0
     this.acquiringSiteId = null
     this.lastRejectReason = null
+    this._surfaceReceiverActive = false
+    this._surfaceReceiverReady = false
 
     return true
   }

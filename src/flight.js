@@ -173,7 +173,6 @@ export class Flight {
     const next = Boolean(on)
     if (this.assist === next) return
     this.assist = next
-    this.emit('select', next ? 'flight-assist-on' : 'flight-assist-off')
     this.nav = computeNavSolution(this, this.graph)
   }
 
@@ -190,7 +189,7 @@ export class Flight {
     this.nav = computeNavSolution(this, this.graph)
   }
 
-  autopilot(on) {
+  autopilot(on, options = {}) {
     if (this.jump) return
     this.auto = Boolean(on)
     this.stage = null
@@ -205,7 +204,9 @@ export class Flight {
         this.stage = g.pos.clone().addScaledVector(g.axis, sign(perpendicular) * 1800)
       }
     }
-    this.emit(this.auto ? 'engage' : 'disengage', this.gate.id)
+    if (!options?.silent) {
+      this.emit(this.auto ? 'engage' : 'disengage', this.gate.id)
+    }
     this.nav = computeNavSolution(this, this.graph)
   }
 
@@ -213,7 +214,7 @@ export class Flight {
    * Obstacle-aware autopilot to any arbitrary 3D sector destination (station berth staging,
    * Echo anomaly survey perimeter, Nacre orbital entry point, or scenic orbital overlook).
    */
-  autopilotTo(goal) {
+  autopilotTo(goal, options = {}) {
     if (this.jump || !goal || !goal.pos) return
     const p = goal.pos instanceof V ? goal.pos.clone() : new V().fromArray(goal.pos)
     this.auto = true
@@ -226,7 +227,9 @@ export class Flight {
       pos: p,
       stopDistM: Math.max(80, goal.stopDistM ?? 420)
     }
-    this.emit('engage', this.autoGoal.id)
+    if (!options?.silent) {
+      this.emit('engage', this.autoGoal.id)
+    }
     this.nav = computeNavSolution(this, this.graph)
   }
 

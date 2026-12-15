@@ -7,7 +7,7 @@ import { MissionBridge } from '../src/sim/mission-bridge.js'
 import { VoyageStore } from '../src/platform/storage.js'
 import { DEFAULT_ROCK_CATALOG } from '../src/world/rocks.js'
 import { EXPEDITION_DATA, getSiteById, resolveEntityWorldPos } from '../src/world/expedition.js'
-import { NACRE_ANCHORS, nacreLocalToSector } from '../src/world/nacre-terrain.js'
+import { NACRE_ANCHORS, NACRE_SECTOR_INDEX, nacreLocalToSector } from '../src/world/nacre-terrain.js'
 import { TrafficScheduler } from '../src/sim/docking.js'
 
 function forceRecordSite(echo, siteId, sectorIdx, timeSec) {
@@ -253,5 +253,141 @@ test('Filed world deltas persistently reshape traffic lanes and sector Echo ribb
     assert.equal(echoRender.ribbons.length, 3, `Sector ${sec} must project all 3 verified site return ribbons`)
     assert.ok(echoRender.ribbons.every(r => r.style === 'verified' && r.points.length === 3))
   }
+})
+
+test('Rim Observatory auto-locks on rim-pad even when another Umbra site is selected', () => {
+  const events = []
+  const mission = new MissionBridge({ onEvent: ev => events.push(ev) })
+  const flight = new Flight()
+  flight.reset(NACRE_SECTOR_INDEX)
+
+  // Explicitly select a different Umbra site before landing on rim-pad
+  mission.echo.selectSite('umbra.dust-choir')
+  mission.echo.setActive(true)
+
+  let t = 5
+  const padPos = nacreLocalToSector(NACRE_ANCHORS['rim-pad'].localPos, t, new Vector3())
+  flight.pos.copy(padPos)
+  mission.nacre.landed = true
+  mission.nacre.padId = 'rim-pad'
+  mission.nacre.gearDeploy = 1
+  mission.nacre.landedLocalDir.copy(NACRE_ANCHORS['rim-pad'].unitDir)
+  mission.nacre.landedSurfaceRadiusM = NACRE_ANCHORS['rim-pad'].radiusM
+
+  for (let i = 0; i < Math.ceil(2.3 / SIM_DT); i++) {
+    t += SIM_DT
+    mission.tick(SIM_DT, flight, {}, DEFAULT_ROCK_CATALOG, t)
+    if (mission.echo.getSiteState('umbra.rim')?.state === 'recorded') break
+  }
+
+  assert.equal(mission.echo.getSiteState('umbra.rim')?.state, 'recorded', '2 s surface receiver must record umbra.rim regardless of selectedSiteId')
+  assert.ok(events.some(e => e.kind === 'echo-recorded' && e.subjectId === 'umbra.rim'))
+})
+
+test('One-bearing Echo snapshot reports live parallax geometry and blocks false hold loop under 350 m baseline', () => {
+  const mission = new MissionBridge()
+  const flight = new Flight()
+  flight.reset(0)
+  mission.echo.selectSite('kepler.silent-relay')
+  mission.echo.setActive(true)
+
+  const site = getSiteById('kepler.silent-relay')
+  const sitePos = resolveEntityWorldPos(site, 0, new Vector3())
+  // Point ship directly at Silent Relay
+  const dir = sitePos.clone().sub(flight.pos).normalize()
+  flight.q.setFromUnitVectors(new Vector3(0, 0, -1), dir)
+
+  // Sample bearing #1 manually at current position
+  const res1 = mission.echo.submitBearing('kepler.silent-relay', flight.pos, dir, { timeSec: 0, tick: 1 })
+  assert.equal(res1.accepted, true)
+  assert.equal(mission.echo.getSiteState('kepler.silent-relay')?.state, 'one_bearing')
+
+  // Stay at < 50 m baseline (invalid parallax) and tick Echo — holdTicks must stay 0!
+  let t = 0
+  for (let i = 0; i < 60; i++) {
+    t += SIM_DT
+    mission.tick(SIM_DT, flight, {}, DEFAULT_ROCK_CATALOG, t)
+  }
+  const snap = mission.lastEchoSnap
+  assert.equal(snap.selectedState, 'one_bearing')
+  assert.equal(mission.echo.holdTicks, 0, 'invalid <350 m baseline must never accumulate false 0->100% hold progress')
+  assert.ok(Number.isFinite(snap.baselineM) && snap.baselineM < 50, 'snapshot must expose live baselineM')
+  assert.ok(Number.isFinite(snap.bearingAngleDeg) && snap.bearingAngleDeg < 2, 'snapshot must expose live bearingAngleDeg')
+})
+
+test('DockingSystem.reset releases docked ship while abort keeps already-docked contract, and Nacre surface anchor round-trips', async () => {
+  const mission = new MissionBridge()
+  const flight = new Flight()
+  flight.reset(0)
+  mission.docking.stationId = 'kepler.meridian'
+  mission.docking.state = 'docked'
+
+  assert.deepEqual(mission.docking.abort('pilot-abort'), { ok: false, reason: 'already-docked', state: 'docked' })
+  mission.docking.reset()
+  assert.equal(mission.docking.state, 'idle')
+  assert.equal(mission.docking.stationId, null)
+
+  // Land on rim-pad, serialize, export/import, and restore onto rotating surface anchor
+  flight.reset(NACRE_SECTOR_INDEX)
+  const t = 18
+  const anchor = NACRE_ANCHORS['rim-pad']
+  flight.pos.copy(nacreLocalToSector(anchor.localPos, t, new Vector3()))
+  mission.nacre.landed = true
+  mission.nacre.padId = 'rim-pad'
+  mission.nacre.gearDeploy = 1
+  mission.nacre.landedLocalDir.copy(anchor.unitDir)
+  mission.nacre.landedSurfaceRadiusM = anchor.radiusM
+  mission.tick(SIM_DT, flight, {}, DEFAULT_ROCK_CATALOG, t)
+
+  const serialized = mission.serializeVoyage(flight)
+  assert.equal(serialized.anchor.kind, 'surface')
+  assert.equal(serialized.anchor.id, 'rim-pad')
+
+  const store = new VoyageStore({ validSectors: new Set(['kepler', 'vesper', 'umbra']) })
+  await store.init()
+  const exp = await store.exportSnapshot(serialized)
+  const imp = await store.importSave(exp.json, { targetSlot: 'nacre-surface-test' })
+
+  const restored = new MissionBridge()
+  const restoredFlight = new Flight()
+  restored.hydrateVoyage(imp.state, restoredFlight, t)
+  const snap = restored.tick(SIM_DT, restoredFlight, {}, DEFAULT_ROCK_CATALOG, t)
+  assert.equal(restoredFlight.sector, NACRE_SECTOR_INDEX)
+  assert.equal(snap.nacre.landed, true)
+  assert.equal(snap.nacre.padId, 'rim-pad')
+  assert.equal(snap.nacre.gearDeploy, 1)
+})
+
+test('Multi-leg Kepler Finale splits contiguous legs cleanly with zero cross-sector bridge artifact', () => {
+  const mission = new MissionBridge()
+  const flight = new Flight()
+  flight.reset(0)
+
+  // Inject a multi-sector flight ribbon: Kepler leg 1 -> Vesper transit -> Kepler leg 2
+  mission.echo.ribbon = [
+    { tick: 10, sector: 0, pos: [0, 0, 0] },
+    { tick: 20, sector: 0, pos: [1000, 0, -2000] },
+    { tick: 30, sector: 0, pos: [2000, 100, -4000] },
+    { tick: 40, sector: 1, pos: [500, 0, -1000] },
+    { tick: 50, sector: 1, pos: [1500, 0, -3000] },
+    { tick: 60, sector: 0, pos: [-3000, 1200, -7500] },
+    { tick: 70, sector: 0, pos: [-3360, 1460, -7940] }
+  ]
+
+  for (const id of EXPEDITION_DATA.finale.needs) forceRecordSite(mission.echo, id, getSiteById(id).sectorIndex, 10)
+  mission.echo.fileAtStation('kepler.meridian')
+  mission.docking.stationId = 'kepler.meridian'
+  mission.docking.state = 'docked'
+  mission.tick(SIM_DT, flight, {}, DEFAULT_ROCK_CATALOG, 10)
+
+  const res = mission.executeContextAction(flight, 10)
+  assert.equal(res?.id, 'finale')
+  assert.equal(res?.ok, true)
+
+  const render = mission.toEchoRenderSnapshot(flight, 10)
+  assert.equal(render.finaleRibbon?.points.length, 3, 'primary Kepler finale leg must have 3 points')
+  const extraLeg = render.ribbons.find(r => r.id === 'finale-leg-1')
+  assert.ok(extraLeg && extraLeg.style === 'finale' && extraLeg.points.length === 2, 'second Kepler return leg must split cleanly into finale-leg-1')
+  assert.ok(render.beacons.length >= 6, 'Finale snapshot must emit Meridian, gate, and site holographic beacons')
 })
 

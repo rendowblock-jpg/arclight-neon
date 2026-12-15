@@ -35,8 +35,11 @@ const REBOUND_RESTITUTION = 0.42
 const RESTING_GEAR_COMPRESSION = 0.32
 
 const Y_AXIS = Object.freeze(new Vector3(0, 1, 0))
+const RIM_UNIT_DIR = NACRE_ANCHORS['rim-pad'].unitDir
+const BASIN_UNIT_DIR = NACRE_ANCHORS['shadow-basin'].unitDir
 
 // Module-scoped scratch objects to avoid per-tick GC pressure.
+const _surfNormal = new Vector3()
 const _p0 = new Vector3()
 const _p1 = new Vector3()
 const _curP0 = new Vector3()
@@ -87,6 +90,15 @@ const smoothstep = (e0, e1, x) => {
 
 function getClearance(gearDeploy) {
   return MathUtils.lerp(GEAR_CLEARANCE_RETRACTED, GEAR_CLEARANCE_DEPLOYED, clamp01(gearDeploy))
+}
+
+function surfaceArcDistanceM(localDir, anchorUnitDir) {
+  const dot = clamp(
+    localDir.x * anchorUnitDir.x + localDir.y * anchorUnitDir.y + localDir.z * anchorUnitDir.z,
+    -1,
+    1
+  )
+  return Math.acos(dot) * NACRE_RADIUS
 }
 
 /**
@@ -209,6 +221,7 @@ export class NacreFlightController {
     this.landedSurfaceNormalLocal = new Vector3(0, 1, 0)
     this.landedBiome = null
     this.landingAssist = false
+    this._assistPhase = null
     this.targetPadId = 'rim-pad'
     this.dustIntensity = 0
     this._touchdownDustBurst = 0
@@ -241,6 +254,7 @@ export class NacreFlightController {
       landedSurfaceNormalLocal: this.landedSurfaceNormalLocal.toArray(),
       landedBiome: this.landedBiome,
       landingAssist: this.landingAssist,
+      _assistPhase: this._assistPhase,
       targetPadId: this.targetPadId,
       dustIntensity: this.dustIntensity,
       _touchdownDustBurst: this._touchdownDustBurst,
@@ -268,6 +282,7 @@ export class NacreFlightController {
     }
     this.landedBiome = saved.landedBiome ?? null
     this.landingAssist = Boolean(saved.landingAssist)
+    this._assistPhase = this.landingAssist ? (saved._assistPhase ?? null) : null
     this.targetPadId = saved.targetPadId || 'rim-pad'
     this.dustIntensity = saved.dustIntensity ?? 0
     this._touchdownDustBurst = saved._touchdownDustBurst ?? 0
@@ -325,6 +340,7 @@ export class NacreFlightController {
     const enable = Boolean(on)
     if (!enable || this.landed) {
       this.landingAssist = false
+      this._assistPhase = null
       return false
     }
     if (targetPadId === 'rim-pad' || targetPadId === 'shadow-basin') {
@@ -343,11 +359,15 @@ export class NacreFlightController {
   }
 
   _emit(flight, kind, subjectId = null, payload = null) {
-    if (flight && typeof flight.emit === 'function') {
-      flight.emit(kind, subjectId, payload)
-    }
     if (this.onEvent) {
       this.onEvent({ kind, subjectId, payload })
+      if (kind !== 'touchdown' && kind !== 'liftoff' && flight && typeof flight.emit === 'function') {
+        flight.emit(kind, subjectId, payload)
+      }
+      return
+    }
+    if (flight && typeof flight.emit === 'function') {
+      flight.emit(kind, subjectId, payload)
     }
   }
 
@@ -369,10 +389,15 @@ export class NacreFlightController {
       dustIntensity: 0,
       localUp: Object.freeze([0, 1, 0]),
       landingAssist: false,
+      assistPhase: null,
       warning: null,
       slopeWarning: false,
       sinkWarning: false,
       targetPadId: this.targetPadId,
+      recommendedPadId: this.targetPadId,
+      rimPadDistM: Infinity,
+      shadowBasinDistM: Infinity,
+      targetPadDistM: Infinity,
       gravityMps2: 0,
       frameBlend: 0
     })
@@ -427,6 +452,7 @@ export class NacreFlightController {
         this.landed = false
         this.padId = null
         this.landingAssist = false
+        this._assistPhase = null
         this.gearCompression = 0
         this.dustIntensity = 0
         this._touchdownDustBurst = 0
@@ -493,6 +519,7 @@ export class NacreFlightController {
         this.landed = false
         this.padId = null
         this.landingAssist = false
+        this._assistPhase = null
         this._prevPos = null
       } else {
         rotateLocalVecToSector(this.landedLocalDir, safeTime, _localUp).normalize()
@@ -508,6 +535,7 @@ export class NacreFlightController {
           this.landed = false
           this.padId = null
           this.landingAssist = false
+          this._assistPhase = null
           this._liftoffGrace = 0.45
           this._touchdownDustBurst = 0.9
 
@@ -531,6 +559,10 @@ export class NacreFlightController {
           const liftClearance = getClearance(this.gearDeploy)
           const radialDistM = flight.pos.distanceTo(NACRE_CENTER)
           const aglM = Math.max(0, radialDistM - this.landedSurfaceRadiusM - liftClearance)
+          const rimPadDistM = surfaceArcDistanceM(this.landedLocalDir, RIM_UNIT_DIR)
+          const shadowBasinDistM = surfaceArcDistanceM(this.landedLocalDir, BASIN_UNIT_DIR)
+          const recommendedPadId = shadowBasinDistM < rimPadDistM ? 'shadow-basin' : 'rim-pad'
+          const targetPadDistM = this.targetPadId === 'shadow-basin' ? shadowBasinDistM : rimPadDistM
           this.dustIntensity = clamp01(this._touchdownDustBurst)
           this._recordHistory(flight, safeTime, this.landedLocalDir)
           this._lastSnapshot = Object.freeze({
@@ -550,10 +582,15 @@ export class NacreFlightController {
             dustIntensity: this.dustIntensity,
             localUp: Object.freeze([_localUp.x, _localUp.y, _localUp.z]),
             landingAssist: false,
+            assistPhase: null,
             warning: null,
             slopeWarning: false,
             sinkWarning: false,
             targetPadId: this.targetPadId,
+            recommendedPadId,
+            rimPadDistM,
+            shadowBasinDistM,
+            targetPadDistM,
             gravityMps2: NACRE_SURFACE_GRAVITY * (NACRE_RADIUS / radialDistM) * (NACRE_RADIUS / radialDistM),
             frameBlend: 1
           })
@@ -590,6 +627,10 @@ export class NacreFlightController {
 
         this._recordHistory(flight, safeTime, this.landedLocalDir)
         const safeR = Math.max(NACRE_RADIUS * 0.5, finalLandedR)
+        const rimPadDistM = surfaceArcDistanceM(this.landedLocalDir, RIM_UNIT_DIR)
+        const shadowBasinDistM = surfaceArcDistanceM(this.landedLocalDir, BASIN_UNIT_DIR)
+        const recommendedPadId = shadowBasinDistM < rimPadDistM ? 'shadow-basin' : 'rim-pad'
+        const targetPadDistM = this.targetPadId === 'shadow-basin' ? shadowBasinDistM : rimPadDistM
         this._lastSnapshot = Object.freeze({
           active: true,
           inGravityWell: true,
@@ -607,10 +648,15 @@ export class NacreFlightController {
           dustIntensity: clamp01(this.dustIntensity),
           localUp: Object.freeze([_localUp.x, _localUp.y, _localUp.z]),
           landingAssist: false,
+          assistPhase: null,
           warning: null,
           slopeWarning: false,
           sinkWarning: false,
           targetPadId: this.targetPadId,
+          recommendedPadId,
+          rimPadDistM,
+          shadowBasinDistM,
+          targetPadDistM,
           gravityMps2: NACRE_SURFACE_GRAVITY * (NACRE_RADIUS / safeR) * (NACRE_RADIUS / safeR),
           frameBlend: 1
         })
@@ -664,6 +710,7 @@ export class NacreFlightController {
 
     if (this.landingAssist && manualOverride) {
       this.landingAssist = false
+      this._assistPhase = null
       this._emit(flight, 'disengage', 'landing-assist', { reason: abort ? 'abort' : 'manual-override' })
     }
 
@@ -678,7 +725,7 @@ export class NacreFlightController {
     if (localLen0 > 1e-4) _localDir.copy(_localPos).divideScalar(localLen0)
     else _localDir.set(0, 1, 0)
 
-    const surf0 = sampleNacreSurface(_localDir)
+    const surf0 = sampleNacreSurface(_localDir, _surfNormal)
     const altAboveMean0 = radialDist0 - NACRE_RADIUS
     const inGravityWell0 = altAboveMean0 < NACRE_HANDOVER_ALT
     const frameBlend0 = inGravityWell0
@@ -737,21 +784,27 @@ export class NacreFlightController {
       const transitMinAgl = arcDist > 55 ? Math.min(420, 85 + arcDist * 0.22) : 0
       if (arcDist > 55 && agl0 < transitMinAgl) {
         targetSink = -Math.min(35, (transitMinAgl - agl0) * 0.5)
+        this._assistPhase = 'transit'
       } else if (arcDist > 20 && agl0 < 40) {
         targetSink = clamp((agl0 - 34) * 0.25, -8, 1.5)
+        this._assistPhase = 'align'
       } else if (agl0 <= 25) {
         targetSink = MathUtils.lerp(ASSIST_FLARE_MPS, ASSIST_DESCENT_MPS, smoothstep(2, 25, agl0))
+        this._assistPhase = 'flare'
       } else if (agl0 <= GEAR_AUTO_DEPLOY_ALT) {
         targetSink = ASSIST_DESCENT_MPS
+        this._assistPhase = arcDist > 55 ? 'transit' : 'descent'
       } else {
         const d = agl0 - GEAR_AUTO_DEPLOY_ALT
         const ramp = d / (d + 35)
         targetSink = ASSIST_DESCENT_MPS + Math.min(260, Math.sqrt(2 * 9.5 * d)) * ramp
+        this._assistPhase = arcDist > 55 ? 'transit' : 'descent'
       }
 
       // Pause touchdown until landing struts finish extending past safe threshold.
       if (this.gearDeploy < 0.85 && agl0 < 16) {
         targetSink = Math.min(targetSink, 0)
+        this._assistPhase = 'gear-wait'
       }
 
       // Lateral centering speed: aggressively zero out lateral drift before final flare.
@@ -776,6 +829,7 @@ export class NacreFlightController {
       }
       alignUpQuaternion(flight.q, _localUp, 2.0 * safeDt)
     } else if (matchVel && velocityTarget && !berthControlled && safeDt > 0) {
+      if (!this.landingAssist) this._assistPhase = null
       // Flight has damped velocity toward zero. Match the selected body's rotating
       // frame instead and hold against gravity while the pilot commands a match.
       const targetVelocity = surfaceVelocityAt(velocityTarget, _tmp)
@@ -873,7 +927,7 @@ export class NacreFlightController {
         if (hitLen > 1e-4) _hitDirLocal.copy(_hitLocal).divideScalar(hitLen)
         else _hitDirLocal.set(0, 1, 0)
 
-        const hitSurf = sampleNacreSurface(_hitDirLocal)
+        const hitSurf = sampleNacreSurface(_hitDirLocal, _surfNormal)
         const minRadius = hitSurf.radiusM + clearance
 
         // Project strictly onto safe terrain surface + gear clearance (zero clipping).
@@ -901,6 +955,7 @@ export class NacreFlightController {
         if (canLock) {
           this.landed = true
           this.landingAssist = false
+          this._assistPhase = null
           this.padId = hitSurf.padId || 'surface'
           this.landedLocalDir.copy(_hitDirLocal)
           this.landedSurfaceRadiusM = hitSurf.radiusM
@@ -964,6 +1019,7 @@ export class NacreFlightController {
 
         if (this.landingAssist && (sinkReject || slopeReject || gearReject)) {
           this.landingAssist = false
+          this._assistPhase = null
         }
 
         // Place ship strictly outside terrain with contact skin.
@@ -1026,7 +1082,7 @@ export class NacreFlightController {
     if (finalR > 1e-4) _finalLocalDir.copy(_finalLocal).divideScalar(finalR)
     else _finalLocalDir.set(0, 1, 0)
 
-    const finalSurf = sampleNacreSurface(_finalLocalDir)
+    const finalSurf = sampleNacreSurface(_finalLocalDir, _surfNormal)
     const finalClearance = getClearance(this.gearDeploy)
     const minAllowedR = finalSurf.radiusM + finalClearance
 
@@ -1112,6 +1168,12 @@ export class NacreFlightController {
 
     this._recordHistory(flight, safeTime, _finalLocalDir)
 
+    if (!this.landingAssist) this._assistPhase = null
+    const rimPadDistM = surfaceArcDistanceM(_finalLocalDir, RIM_UNIT_DIR)
+    const shadowBasinDistM = surfaceArcDistanceM(_finalLocalDir, BASIN_UNIT_DIR)
+    const recommendedPadId = shadowBasinDistM < rimPadDistM ? 'shadow-basin' : 'rim-pad'
+    const targetPadDistM = this.targetPadId === 'shadow-basin' ? shadowBasinDistM : rimPadDistM
+
     this._lastSnapshot = Object.freeze({
       active: true,
       inGravityWell,
@@ -1129,10 +1191,15 @@ export class NacreFlightController {
       dustIntensity: clamp01(this.dustIntensity),
       localUp: Object.freeze([_localUp.x, _localUp.y, _localUp.z]),
       landingAssist: this.landingAssist,
+      assistPhase: this.landingAssist ? this._assistPhase : null,
       warning,
       slopeWarning,
       sinkWarning,
       targetPadId: this.targetPadId,
+      recommendedPadId,
+      rimPadDistM,
+      shadowBasinDistM,
+      targetPadDistM,
       gravityMps2,
       frameBlend
     })

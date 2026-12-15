@@ -26,7 +26,17 @@ const _planetProxScratch = {
   inAtmosphere: false, atmoIntensity: 0, inRingPlane: false, ringDensity: 0, normalOut: new T.Vector3()
 }
 const _fieldExtras = { lightState: null, headlight: 0, shipPos: null, shipQuat: null, engineGlow: 0 }
-const _rigEnv = { atmoIntensity: 0, dustIntensity: 0 }
+const _rigEnv = { atmoIntensity: 0, dustIntensity: 0, gearCompression: 0 }
+const _stationFrameScratch = {
+  station: null,
+  pos: new T.Vector3(),
+  vel: new T.Vector3(),
+  q: new T.Quaternion(),
+  forward: new T.Vector3(),
+  approachAxis: new T.Vector3(),
+  right: new T.Vector3(),
+  up: new T.Vector3()
+}
 
 function detectSoftwareGl(gl) {
   try {
@@ -173,7 +183,7 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     const activeStation = getStationForSector(sector)
     const stationMesh = activeStation ? stations.byId[activeStation.id] : null
     if (activeStation && stationMesh) {
-      const frame = resolveStationFrame(activeStation, time)
+      const frame = resolveStationFrame(activeStation, time, _stationFrameScratch)
       stationMesh.group.quaternion.copy(frame.q)
       if (stationMesh.dockPortLocal) {
         _tmpPos.copy(stationMesh.dockPortLocal).applyQuaternion(frame.q)
@@ -207,9 +217,10 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
       relay.update(time, dt, repaired)
     }
 
-    // Update camera rig (responds to rock proximity, low-orbit atmosphere skim & Nacre surface wash)
+    // Update camera rig (responds to rock proximity, low-orbit atmosphere skim, Nacre surface wash & touchdown shock)
     _rigEnv.atmoIntensity = planetProx?.atmoIntensity || 0
     _rigEnv.dustIntensity = mission?.nacre?.dustIntensity || 0
+    _rigEnv.gearCompression = mission?.nacre?.gearCompression || 0
     const { fp, bob } = rig.update(pose, time, dt, innerWidth, innerHeight, _rigEnv)
     camera.updateMatrixWorld()
 
@@ -221,13 +232,18 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     field(pose, time, _fieldExtras)
     const motion = rig.reducedMotion ? 0 : 1
 
-    // Update hero Arclight 07 with 2-stage thrust reversers, deceleration kinematics, gear, RCS & searchlight
+    // Update hero Arclight 07 with 2-stage thrust reversers, deceleration kinematics, gear squat, RCS & searchlight
     const brakeOpenNow = pose.airbrake || 0
     const brakeLoad = brakeOpenNow * clamp(speed / 240)
+    const gearCompNow = mission?.nacre?.gearCompression || 0
+    const hoverVentral = mission?.nacre?.inGravityWell && !mission.nacre.landed && (mission.nacre.aglM ?? 9999) < 180
+      ? clamp(1 - (mission.nacre.aglM || 0) / 180) * 0.65
+      : 0
+    const dockAssist = mission?.docking?.state === 'approaching' ? 0.38 : 0
     ship.group.visible = !fp
     ship.group.position.copy(pos)
     ship.group.quaternion.copy(q)
-    ship.group.translateY(bob + motion * Math.sin(time * 47) * 0.028 * brakeLoad)
+    ship.group.translateY(bob - gearCompNow * 0.34 + motion * Math.sin(time * 47) * 0.028 * brakeLoad)
     ship.group.translateZ(motion * brakeLoad * 0.32)
     ship.group.rotateZ(bank + motion * (Math.sin(time * 0.54) * 0.012 + Math.cos(time * 41) * 0.006 * brakeLoad))
     ship.group.rotateX(motion * (Math.sin(time * 0.75) * 0.008 - brakeLoad * 0.048))
@@ -235,9 +251,11 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
       airbrake: brakeOpenNow,
       speed,
       gear: mission?.nacre?.gearDeploy || 0,
-      gearCompression: mission?.nacre?.gearCompression || 0,
+      gearCompression: gearCompNow,
       rcs: pose.rcs,
-      headlight: hlIntensity
+      headlight: hlIntensity,
+      hoverVentral,
+      dockAssist
     })
     for (let i = 0; i < sectorGates.length; i++) {
       gates[i].update(time, dt, 1 - clamp((pos.distanceTo(sectorGates[i].pos) - 400) / 2600))
@@ -269,7 +287,7 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     if (fp) {
       const scale = Math.tan(camera.fov * Math.PI / 360) / Math.tan(26 * Math.PI / 180)
       cockpit.group.scale.set(scale, scale, 1)
-      cockpit.update(time, dt, pose, camera.aspect, mission)
+      cockpit.update(time, dt, pose, camera.aspect, mission, lightState)
     }
 
     sky(sector, time, canvas.height, sector === NACRE_SECTOR_INDEX)

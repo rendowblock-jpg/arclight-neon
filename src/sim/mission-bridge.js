@@ -1,4 +1,4 @@
-import { Vector3 } from 'three'
+import { Vector3, Quaternion } from 'three'
 import { EchoSystem } from './echo.js'
 import { DockingSystem, TrafficScheduler } from './docking.js'
 import { NacreFlightController } from './nacre.js'
@@ -10,6 +10,7 @@ import {
   resolveEntityWorldPos,
   resolveStationFrame
 } from '../world/expedition.js'
+import { WORLD_GRAPH } from '../world/graph.js'
 import { NACRE_ANCHORS, NACRE_SECTOR_INDEX, nacreLocalToSector } from '../world/nacre-terrain.js'
 import { getPlanetProximity, PLANET_BODIES } from '../view/planets.js'
 
@@ -17,6 +18,17 @@ const _wp = new Vector3()
 const _echoMPos = new Vector3()
 const _echoRPos = new Vector3()
 const _echoMid = new Vector3()
+const _gateMid = new Vector3()
+const _stationFrameScratch = {
+  station: null,
+  pos: new Vector3(),
+  vel: new Vector3(),
+  q: new Quaternion(),
+  forward: new Vector3(),
+  approachAxis: new Vector3(),
+  right: new Vector3(),
+  up: new Vector3()
+}
 
 // Stage above the actual pad surface, inside the 1,200 m landing-assist envelope.
 function padEntryPosition(anchor, timeSec, out) {
@@ -43,14 +55,17 @@ export class MissionBridge {
     })
 
     this.customWaypoint = null // { id, name, kind, sectorIndex, pos: Vector3, entity }
-    this.pendingAutopilot = null // { targetId, sectorIndex, name, gateId, phase }
+    this.pendingAutopilot = null // { targetId, sectorIndex, sectorName, gateLabel, name, gateId, phase }
     this.finaleActive = false
     this.finaleReplay = null
+    this._finaleSectorLegs = null
+    this._finaleMeta = null
     this.lastEchoSnap = null
     this.lastDockSnap = null
     this.lastNacreSnap = null
     this.lastTraffic = []
     this.headlight = false
+    this._trafficOpts = { playerDocking: null, shipPos: null }
     this._planetProx = {
       bodyId: null, name: null, altitudeM: 999999, surfaceRadiusM: 0, orbitalFloorM: 0,
       inAtmosphere: false, atmoIntensity: 0, inRingPlane: false, ringDensity: 0, normalOut: new Vector3()
@@ -69,8 +84,7 @@ export class MissionBridge {
 
   toggleGear() {
     const deployed = (this.lastNacreSnap?.gearDeploy ?? 0) > 0.5
-    this.nacre.setGear(!deployed)
-    return !deployed
+    return this.nacre.setGear(!deployed)
   }
 
   trackEntityById(id, timeSec = 0) {
@@ -109,6 +123,7 @@ export class MissionBridge {
     if (id === 'rim-pad' || id === 'shadow-basin') {
       const anchor = NACRE_ANCHORS[id]
       if (anchor) {
+        this.echo.selectSite(id === 'rim-pad' ? 'umbra.rim' : 'umbra.basin')
         const pos = nacreLocalToSector(anchor.localPos, timeSec, new Vector3())
         this.customWaypoint = {
           id,
@@ -159,11 +174,15 @@ export class MissionBridge {
     }
     // Keep HUD focused on the departure gate during transit, then re-resolve live coordinates on arrival.
     this.customWaypoint = null
-    if (flight.auto) flight.autopilot(false)
+    if (flight.auto) flight.autopilot(false, { silent: true })
     flight.select(routeIdx)
+    const destSec = EXPEDITION_DATA.sectors[goal.sectorIndex]
+    const destGraph = WORLD_GRAPH.sectors[goal.sectorIndex]
     this.pendingAutopilot = {
       targetId: goal.id,
       sectorIndex: goal.sectorIndex,
+      sectorName: destSec?.name || destGraph?.name || 'Sector',
+      gateLabel: (destGraph?.gate || destSec?.name || 'Jump') + ' Gate',
       name: goal.name,
       gateId: flight.gate.id,
       phase: 'approaching-gate'
@@ -248,10 +267,10 @@ export class MissionBridge {
 
     // 3. Landed on Nacre
     if (nacre?.landed) {
-      const observing = nacre.padId === 'rim-pad' && echo?.selectedSiteId === 'umbra.rim' &&
-        echo.selectedState !== 'recorded' && echo.selectedState !== 'filed'
+      const rimState = this.echo.getSiteState('umbra.rim')?.state
+      const observing = nacre.padId === 'rim-pad' && rimState !== 'recorded' && rimState !== 'filed'
       const label = observing
-        ? (echo.active ? 'Liftoff · Cancel observation' : 'Liftoff · X to observe Rim')
+        ? (echo?.active ? 'Liftoff · Cancel observation' : 'Liftoff · X to observe Rim')
         : 'Ignite Liftoff Thrusters'
       return { id: 'liftoff', label, key: 'Enter', kind: 'amber' }
     }
@@ -262,7 +281,9 @@ export class MissionBridge {
         return { id: 'land-abort', label: 'Cancel Landing Assist', key: 'Enter', kind: 'amber' }
       }
       if (nacre.aglM < 1200 && this.customWaypoint?.kind !== 'station') {
-        return { id: 'land-assist', label: 'Engage Landing Assist', key: 'Enter', kind: 'cyan' }
+        const padId = this.customWaypoint?.anchor?.id || nacre.recommendedPadId || 'rim-pad'
+        const padName = padId === 'shadow-basin' ? 'Shadow Basin' : 'Rim Observatory'
+        return { id: 'land-assist', label: `Land Assist · ${padName}`, key: 'Enter', kind: 'cyan' }
       }
     }
 
@@ -289,7 +310,7 @@ export class MissionBridge {
     }
     if (ctx.id === 'dock-assist') {
       this.nacre.setLandingAssist(false)
-      if (flight.auto) flight.autopilot(false)
+      if (flight.auto) flight.autopilot(false, { silent: true })
       this.docking.engageAssist(true)
       return { ...ctx, ok: true }
     }
@@ -306,18 +327,48 @@ export class MissionBridge {
       if (!result.ok) return { ...ctx, result }
       this.finaleReplay = result.replay
       this.finaleActive = true
-      this.echo.setActive(true)
+      this._finaleMeta = Object.freeze({
+        tier: result.tier,
+        reconstructed: Boolean(result.replay?.reconstructed),
+        label: result.replay?.label || 'Meridian Constellation Replay',
+        pointCount: result.replay?.points?.length || 0
+      })
+      // Precompute contiguous per-sector legs once so sector jumps never bridge with a straight artifact line.
+      const legsBySector = new Map()
+      let curLeg = null
+      let prevSec = -1
+      const pts = result.replay?.points || []
+      for (let i = 0; i < pts.length; i++) {
+        const pt = pts[i]
+        if (!pt || !Array.isArray(pt.pos)) continue
+        if (pt.sector !== prevSec || !curLeg) {
+          curLeg = []
+          prevSec = pt.sector
+          let arr = legsBySector.get(pt.sector)
+          if (!arr) { arr = []; legsBySector.set(pt.sector, arr) }
+          arr.push(curLeg)
+        }
+        curLeg.push(pt.pos)
+      }
+      for (const [sec, arr] of legsBySector.entries()) {
+        legsBySector.set(sec, arr.filter(leg => leg.length >= 2))
+      }
+      this._finaleSectorLegs = legsBySector
+      // Activate Echo view silently so echo-scan doesn't stomp the finale audio crescendo.
+      this.echo.active = true
       return { ...ctx, ok: true, tier: result.tier, replay: this.finaleReplay, saveNeeded: true }
     }
     if (ctx.id === 'undock') {
       this.finaleActive = false
       this.finaleReplay = null
+      this._finaleSectorLegs = null
+      this._finaleMeta = null
       const res = this.docking.undock(flight, timeSec)
       return { ...ctx, result: res }
     }
     if (ctx.id === 'land-assist') {
-      const pad = this.customWaypoint?.anchor?.id ?? null
-      if (flight.auto) flight.autopilot(false)
+      const pad = this.customWaypoint?.anchor?.id ?? this.lastNacreSnap?.recommendedPadId ?? null
+      if (flight.auto) flight.autopilot(false, { silent: true })
       this.nacre.setLandingAssist(true, pad)
       return { ...ctx, ok: true }
     }
@@ -353,6 +404,8 @@ export class MissionBridge {
     if (this.finaleActive && this.lastDockSnap.state !== 'docked') {
       this.finaleActive = false
       this.finaleReplay = null
+      this._finaleSectorLegs = null
+      this._finaleMeta = null
     }
     if (!isTouring && this.pendingAutopilot) {
       const p = this.pendingAutopilot
@@ -367,7 +420,7 @@ export class MissionBridge {
         if (flight.sector === p.sectorIndex) {
           const resumedGoal = this.buildAutopilotGoal(p.targetId, timeSec)
           if (resumedGoal) {
-            flight.autopilotTo(resumedGoal)
+            flight.autopilotTo(resumedGoal, { silent: true })
             this.onEvent({
               kind: 'autopilot-resumed',
               subjectId: resumedGoal.id,
@@ -383,7 +436,9 @@ export class MissionBridge {
       }
     }
     this.lastEchoSnap = this.echo.getSnapshot(flight, timeSec, rockCatalog)
-    this.lastTraffic = this.traffic.getActors(flight.sector, timeSec, this.lastEchoSnap.worldDeltas)
+    this._trafficOpts.playerDocking = this.lastDockSnap
+    this._trafficOpts.shipPos = flight.pos
+    this.lastTraffic = this.traffic.getActors(flight.sector, timeSec, this.lastEchoSnap.worldDeltas, this._trafficOpts)
 
     // Physical 3D planet proximity + soft orbital thermal-entry floor envelope (prevents clipping into non-landable worlds)
     const planetProx = getPlanetProximity(flight.sector, flight.pos, this._planetProx)
@@ -415,7 +470,7 @@ export class MissionBridge {
     }
     if (flight.auto && flight.autoGoal && this.customWaypoint && flight.autoGoal.id === this.customWaypoint.id) {
       if (this.customWaypoint.kind === 'station' && this.customWaypoint.entity?.frame === 'nacre') {
-        const frame = resolveStationFrame(this.customWaypoint.entity, timeSec)
+        const frame = resolveStationFrame(this.customWaypoint.entity, timeSec, _stationFrameScratch)
         if (frame) flight.autoGoal.pos.copy(frame.pos).addScaledVector(frame.approachAxis, this.customWaypoint.entity.stagingDistM || 420)
       } else if (this.customWaypoint.anchor) {
         padEntryPosition(this.customWaypoint.anchor, timeSec, flight.autoGoal.pos)
@@ -438,6 +493,9 @@ export class MissionBridge {
         ringDensity: planetProx.ringDensity
       } : null,
       waypoint: isTouring ? null : this.customWaypoint,
+      pendingAutopilot: isTouring ? null : this.pendingAutopilot,
+      finaleActive: isTouring ? false : this.finaleActive,
+      finaleReplayMeta: isTouring ? null : this._finaleMeta,
       contextAction: isTouring ? null : this.getContextAction(flight, timeSec)
     }
   }
@@ -452,15 +510,36 @@ export class MissionBridge {
     const solved = e.selectedState === 'located' || e.selectedState === 'recorded' || e.selectedState === 'filed'
     const ribbons = []
 
-    // Project verified/inferred orbital return ribbons for every recorded or filed site in the active sector
+    // Project smooth 16-segment parabolic orbital return ribbons + holographic site spires
     // so returning after a reload visibly weaves your charted discoveries into the station network.
+    const beacons = []
     const sectorStation = getStationForSector(pose.sector)
     if (sectorStation && Array.isArray(e.allSites)) {
       const mPos = resolveEntityWorldPos(sectorStation, timeSec, _echoMPos)
+      if (this.finaleActive && pose.sector === 0) {
+        beacons.push({ pos: [mPos.x, mPos.y, mPos.z], state: 'filed', main: true, color: 0xffc864 })
+        const kGates = WORLD_GRAPH.routes[0] || []
+        for (let g = 0; g < kGates.length; g++) {
+          const gp = kGates[g].pos
+          beacons.push({ pos: [gp.x, gp.y, gp.z], state: 'filed', main: true, color: 0x62f2ff })
+          _gateMid.lerpVectors(mPos, gp, 0.5)
+          _gateMid.y += 950
+          ribbons.push({
+            id: `finale-gate-${kGates[g].id}`,
+            style: 'verified',
+            curve: 'quad',
+            color: 0xffc864,
+            points: [
+              [mPos.x, mPos.y, mPos.z],
+              [_gateMid.x, _gateMid.y, _gateMid.z],
+              [gp.x, gp.y, gp.z]
+            ]
+          })
+        }
+      }
       for (let i = 0; i < e.allSites.length; i++) {
         const siteSnap = e.allSites[i]
         if (siteSnap.sectorIndex !== pose.sector) continue
-        if (siteSnap.state !== 'recorded' && siteSnap.state !== 'filed') continue
         const siteDef = getSiteById(siteSnap.id)
         if (siteDef) {
           resolveEntityWorldPos(siteDef, timeSec, _echoRPos)
@@ -469,12 +548,19 @@ export class MissionBridge {
         } else {
           continue
         }
+        beacons.push({
+          pos: [_echoRPos.x, _echoRPos.y, _echoRPos.z],
+          state: siteSnap.state,
+          main: Boolean(siteDef?.main)
+        })
+        if (siteSnap.state !== 'recorded' && siteSnap.state !== 'filed') continue
         _echoMid.lerpVectors(_echoRPos, mPos, 0.5)
         const span = _echoRPos.distanceTo(mPos)
         _echoMid.y += Math.min(1150, Math.max(360, span * 0.085))
         ribbons.push({
           id: siteSnap.id,
           style: siteSnap.state === 'filed' ? 'verified' : 'inferred',
+          curve: 'quad',
           points: [
             [_echoRPos.x, _echoRPos.y, _echoRPos.z],
             [_echoMid.x, _echoMid.y, _echoMid.z],
@@ -484,9 +570,16 @@ export class MissionBridge {
       }
     }
 
-    const finalePoints = this.finaleActive && this.finaleReplay
-      ? this.finaleReplay.points.filter(p => p.sector === pose.sector).map(p => p.pos)
-      : null
+    let primaryFinaleLeg = null
+    if (this.finaleActive && this._finaleSectorLegs) {
+      const legs = this._finaleSectorLegs.get(pose.sector) || []
+      if (legs.length > 0) {
+        primaryFinaleLeg = legs[0]
+        for (let i = 1; i < legs.length; i++) {
+          ribbons.push({ id: `finale-leg-${i}`, style: 'finale', points: legs[i] })
+        }
+      }
+    }
 
     return {
       active: Boolean(e.active || this.finaleActive),
@@ -496,6 +589,7 @@ export class MissionBridge {
         dir: b.dir,
         length: b.lengthM
       })),
+      beacons,
       uncertainty: unc && unc.radiusM > 0 ? {
         center: unc.center,
         radii: [unc.semiMinorM || unc.radiusM, unc.semiMinorM || unc.radiusM, unc.semiMajorM || unc.radiusM],
@@ -503,7 +597,7 @@ export class MissionBridge {
         solved
       } : null,
       ribbons,
-      finaleRibbon: finalePoints && finalePoints.length >= 2 ? { points: finalePoints, visible: true } : null
+      finaleRibbon: primaryFinaleLeg && primaryFinaleLeg.length >= 2 ? { points: primaryFinaleLeg, visible: true } : null
     }
   }
 
@@ -513,8 +607,22 @@ export class MissionBridge {
   toHolomapSnapshot(pose, simTime) {
     const e = this.lastEchoSnap
     const sitesMap = {}
+    const constellations = []
     for (const s of (e?.allSites || [])) {
       sitesMap[s.id] = { state: s.state, bearingCount: s.bearingCount }
+      if (s.state === 'recorded' || s.state === 'filed') {
+        const siteDef = getSiteById(s.id)
+        const st = getStationForSector(s.sectorIndex)
+        if (siteDef && st) {
+          const sp = resolveEntityWorldPos(siteDef, simTime, _echoRPos)
+          const mp = resolveEntityWorldPos(st, simTime, _echoMPos)
+          constellations.push({
+            sector: s.sectorIndex,
+            verified: s.state === 'filed',
+            points: [[sp.x, sp.y, sp.z], [mp.x, mp.y, mp.z]]
+          })
+        }
+      }
     }
     return {
       simTime,
@@ -525,9 +633,11 @@ export class MissionBridge {
         headingDeg: pose.nav?.headingDeg || 0
       },
       nav: pose.nav,
+      pendingRoute: this.pendingAutopilot,
       echo: {
         bearings: e?.bearingRays || [],
         sites: sitesMap,
+        constellations,
         activeSignalId: e?.selectedSiteId || null
       },
       traffic: this.lastTraffic || []
@@ -548,8 +658,11 @@ export class MissionBridge {
       echoSnapshot: {
         sites: sitesMap,
         receipts: e?.receipts || [],
+        worldDeltas: e?.worldDeltas || [],
+        hints: e?.hints || [],
         finale: e?.finale || null
       },
+      pendingRoute: this.pendingAutopilot,
       saveStatus,
       currentSectorIndex: sectorIndex
     }
@@ -557,9 +670,14 @@ export class MissionBridge {
 
   serializeVoyage(flight) {
     const dock = this.docking.getSnapshot()
+    const landedPad = this.nacre.landed && (this.nacre.padId === 'rim-pad' || this.nacre.padId === 'shadow-basin')
+      ? this.nacre.padId
+      : null
     const anchor = dock.state === 'docked'
       ? { id: dock.stationId, kind: 'docked', sector: flight.sectorInfo.id }
-      : { id: `${flight.sectorInfo.id}.spawn`, kind: 'free', sector: flight.sectorInfo.id }
+      : landedPad && flight.sectorInfo.id === 'umbra'
+        ? { id: landedPad, kind: 'surface', sector: 'umbra' }
+        : { id: `${flight.sectorInfo.id}.spawn`, kind: 'free', sector: flight.sectorInfo.id }
     const saved = this.echo.serialize({
       anchor,
       vessel: {
@@ -585,6 +703,11 @@ export class MissionBridge {
     if (!sector || saved.content !== EXPEDITION_DATA.contentId) throw new Error('Incompatible expedition')
     const docked = saved.anchor.kind === 'docked'
     if (docked && getStationForSector(sector.index)?.id !== saved.anchor.id) throw new Error('Invalid docking station')
+    const landedPad = saved.anchor.kind === 'surface' && sector.id === 'umbra' &&
+      (saved.anchor.id === 'rim-pad' || saved.anchor.id === 'shadow-basin')
+      ? saved.anchor.id
+      : null
+    if (saved.anchor.kind === 'surface' && !landedPad) throw new Error('Invalid Nacre landing pad anchor')
     const signals = {}
     for (const [id, signal] of Object.entries(saved.signals)) {
       const site = getSiteById(id)
@@ -617,6 +740,19 @@ export class MissionBridge {
         restored.docking.stationId = saved.anchor.id
         restored.docking.state = 'docked'
         restored.docking.tick(0, flight, {}, timeSec)
+      } else if (landedPad) {
+        const anchor = NACRE_ANCHORS[landedPad]
+        const hullClear = 3.2
+        _wp.copy(anchor.unitDir).multiplyScalar(anchor.radiusM + hullClear)
+        nacreLocalToSector(_wp, timeSec, flight.pos)
+        restored.nacre.landed = true
+        restored.nacre.padId = landedPad
+        restored.nacre.landedLocalDir.copy(anchor.unitDir)
+        restored.nacre.landedSurfaceRadiusM = anchor.radiusM
+        restored.nacre.gearDeploy = 1
+        restored.nacre.gearDesired = true
+        restored.nacre.gearCompression = 0.25
+        restored.lastNacreSnap = restored.nacre.tick(0, flight, {}, timeSec)
       }
       restored.lastEchoSnap = restored.echo.getSnapshot(flight, timeSec)
     }

@@ -13,6 +13,62 @@ import { WORLD_GRAPH } from '../world/graph.js'
 const RAD2DEG = 180 / Math.PI
 const BASE_FWD = new Vector3(0, 0, -1)
 
+function makeScratchFrame() {
+  return {
+    station: null,
+    pos: new Vector3(),
+    vel: new Vector3(),
+    q: new Quaternion(),
+    forward: new Vector3(),
+    approachAxis: new Vector3(),
+    right: new Vector3(),
+    up: new Vector3()
+  }
+}
+
+// Module-scoped scratch math objects for zero-allocation 120 Hz docking & traffic ticks.
+const _dockFrame = makeScratchFrame()
+const _dockFrameNext = makeScratchFrame()
+const _trafficFrame = makeScratchFrame()
+const _trafficFramePrev = makeScratchFrame()
+const _trafficFrameNext = makeScratchFrame()
+
+const _alignInvBerthQ = new Quaternion()
+const _alignRelPosWorld = new Vector3()
+const _alignRelPosLocal = new Vector3()
+const _alignPointFrameVel = new Vector3()
+const _alignRelVelWorld = new Vector3()
+const _alignRelVelLocal = new Vector3()
+const _alignQRel = new Quaternion()
+const _alignEulerRel = new Euler(0, 0, 0, 'YXZ')
+const _alignShipFwd = new Vector3()
+const _alignOut = {
+  invBerthQ: _alignInvBerthQ,
+  relPosLocal: _alignRelPosLocal,
+  relVelLocal: _alignRelVelLocal,
+  lateralX: 0,
+  lateralY: 0,
+  lateralErr: 0,
+  axialDist: 0,
+  rollErrDeg: 0,
+  facingDot: 0,
+  closureMps: 0,
+  inSpatialBox: false,
+  inAttitude: false,
+  inSpeed: false,
+  inEnvelope: false
+}
+
+const _assistPosL = new Vector3()
+const _assistVelL = new Vector3()
+const _assistErr = new Vector3()
+const _assistDesiredVel = new Vector3()
+const _dockPointVel = new Vector3()
+const _undockPosLocal = new Vector3()
+const _undockVelLocal = new Vector3()
+const _dockSafePosLocal = new Vector3()
+const _dockSafeVelLocal = new Vector3()
+
 export const DOCK_CAPTURE_AXIAL_MAX_M = 18
 export const DOCK_CAPTURE_AXIAL_MIN_M = -6
 export const DOCK_CAPTURE_LATERAL_MAX_M = 8
@@ -58,27 +114,27 @@ function computeFramePointVelocity(frame, worldPos, out = new Vector3()) {
 }
 
 function computeBerthAlignment(flight, frame) {
-  const invBerthQ = frame.q.clone().invert()
-  const relPosWorld = new Vector3().subVectors(flight.pos, frame.pos)
-  const relPosLocal = relPosWorld.clone().applyQuaternion(invBerthQ)
+  _alignInvBerthQ.copy(frame.q).invert()
+  _alignRelPosWorld.subVectors(flight.pos, frame.pos)
+  _alignRelPosLocal.copy(_alignRelPosWorld).applyQuaternion(_alignInvBerthQ)
 
-  const pointFrameVel = computeFramePointVelocity(frame, flight.pos, new Vector3())
-  const relVelWorld = new Vector3().subVectors(flight.vel, pointFrameVel)
-  const relVelLocal = relVelWorld.clone().applyQuaternion(invBerthQ)
+  computeFramePointVelocity(frame, flight.pos, _alignPointFrameVel)
+  _alignRelVelWorld.subVectors(flight.vel, _alignPointFrameVel)
+  _alignRelVelLocal.copy(_alignRelVelWorld).applyQuaternion(_alignInvBerthQ)
 
   // +Z in berth local space extends OUT of the bay entrance; closing reduces axialDist.
-  const lateralX = relPosLocal.x
-  const lateralY = relPosLocal.y
-  const axialDist = relPosLocal.z
+  const lateralX = _alignRelPosLocal.x
+  const lateralY = _alignRelPosLocal.y
+  const axialDist = _alignRelPosLocal.z
   const lateralErr = Math.hypot(lateralX, lateralY)
-  const closureMps = -relVelLocal.z
+  const closureMps = -_alignRelVelLocal.z
 
-  const qRel = invBerthQ.clone().multiply(flight.q).normalize()
-  const eulerRel = new Euler(0, 0, 0, 'YXZ').setFromQuaternion(qRel, 'YXZ')
-  const rollErrDeg = Math.abs(eulerRel.z) * RAD2DEG
+  _alignQRel.copy(_alignInvBerthQ).multiply(flight.q).normalize()
+  _alignEulerRel.setFromQuaternion(_alignQRel, 'YXZ')
+  const rollErrDeg = Math.abs(_alignEulerRel.z) * RAD2DEG
 
-  const shipFwd = BASE_FWD.clone().applyQuaternion(flight.q).normalize()
-  const facingDot = shipFwd.dot(frame.forward)
+  _alignShipFwd.copy(BASE_FWD).applyQuaternion(flight.q).normalize()
+  const facingDot = _alignShipFwd.dot(frame.forward)
 
   const inSpatialBox =
     axialDist > DOCK_CAPTURE_AXIAL_MIN_M &&
@@ -89,22 +145,18 @@ function computeBerthAlignment(flight, frame) {
     closureMps <= DOCK_CAPTURE_CLOSURE_MAX_MPS &&
     closureMps >= DOCK_CAPTURE_CLOSURE_MIN_MPS
 
-  return {
-    invBerthQ,
-    relPosLocal,
-    relVelLocal,
-    lateralX,
-    lateralY,
-    lateralErr,
-    axialDist,
-    rollErrDeg,
-    facingDot,
-    closureMps,
-    inSpatialBox,
-    inAttitude,
-    inSpeed,
-    inEnvelope: inSpatialBox && inAttitude && inSpeed
-  }
+  _alignOut.lateralX = lateralX
+  _alignOut.lateralY = lateralY
+  _alignOut.lateralErr = lateralErr
+  _alignOut.axialDist = axialDist
+  _alignOut.rollErrDeg = rollErrDeg
+  _alignOut.facingDot = facingDot
+  _alignOut.closureMps = closureMps
+  _alignOut.inSpatialBox = inSpatialBox
+  _alignOut.inAttitude = inAttitude
+  _alignOut.inSpeed = inSpeed
+  _alignOut.inEnvelope = inSpatialBox && inAttitude && inSpeed
+  return _alignOut
 }
 
 /**
@@ -137,6 +189,7 @@ export class DockingSystem {
     this._assistStaging = false
     this._undockElapsed = 0
     this._undockSpeed = 0
+    this._rejectCooldown = 0
     this._eventSeq = 0
   }
 
@@ -174,6 +227,7 @@ export class DockingSystem {
     this._assistAccLocal.set(0, 0, 0)
     this._assistInitialized = false
     this._assistStaging = false
+    this._rejectCooldown = 0
 
     flight.pos.copy(frame.pos)
     flight.vel.copy(frame.vel)
@@ -211,7 +265,7 @@ export class DockingSystem {
       return { ok: false, reason: 'no-station' }
     }
 
-    const frame = resolveStationFrame(station, timeSec)
+    const frame = resolveStationFrame(station, timeSec, _dockFrame)
     const rangeM = flight.pos.distanceTo(frame.pos)
     const maxRange = options.maxRangeM ?? Math.min(this.clearanceRangeM, station.clearanceRangeM)
     if (rangeM > maxRange) {
@@ -227,6 +281,7 @@ export class DockingSystem {
     this._assistAccLocal.set(0, 0, 0)
     this._assistInitialized = false
     this._assistStaging = false
+    this._rejectCooldown = 0
 
     const align = computeBerthAlignment(flight, frame)
     this._applyAlignment(align)
@@ -296,9 +351,30 @@ export class DockingSystem {
     this._assistAccLocal.set(0, 0, 0)
     this._assistInitialized = false
     this._assistStaging = false
+    this._rejectCooldown = 0
     this.clearanceCaption = `Docking approach aborted (${reason}) — manual control restored.`
     this._emit('dock-aborted', prevStation, { stationId: prevStation, reason })
     return { ok: true, state: this.state, reason }
+  }
+
+  reset() {
+    this.state = 'idle'
+    this.stationId = null
+    this.assisted = false
+    this.lateralX = 0
+    this.lateralY = 0
+    this.axialDist = 0
+    this.rollErrDeg = 0
+    this.closureMps = 0
+    this.inEnvelope = false
+    this.abortReason = null
+    this.clearanceCaption = null
+    this._assistAccLocal.set(0, 0, 0)
+    this._assistInitialized = false
+    this._assistStaging = false
+    this._undockElapsed = 0
+    this._undockSpeed = 0
+    this._rejectCooldown = 0
   }
 
   undock(flight, timeSec = 0) {
@@ -312,13 +388,14 @@ export class DockingSystem {
       return { ok: false, reason: 'unknown-station', state: this.state }
     }
 
-    const frame = resolveStationFrame(station, timeSec)
+    const frame = resolveStationFrame(station, timeSec, _dockFrame)
     this.state = 'undocking'
     this.assisted = false
     this.abortReason = null
     this.inEnvelope = false
     this._undockElapsed = 0
     this._undockSpeed = 0
+    this._rejectCooldown = 0
 
     if (flight) {
       flight.pos.copy(frame.pos).addScaledVector(frame.approachAxis, 1.0)
@@ -337,8 +414,8 @@ export class DockingSystem {
   }
 
   _stepAssistedSpline(dt, flight, frame, frameNext, align) {
-    const posL = align.relPosLocal.clone()
-    const velL = align.relVelLocal.clone()
+    const posL = _assistPosL.copy(align.relPosLocal)
+    const velL = _assistVelL.copy(align.relVelLocal)
 
     if (!this._assistInitialized) {
       this._assistAccLocal.set(0, 0, 0)
@@ -385,10 +462,10 @@ export class DockingSystem {
       else maxSpeed = clamp(posL.z * 0.14 + 2.4, 2.4, 8.0)
     }
 
-    const err = new Vector3(targetX - posL.x, targetY - posL.y, targetZ - posL.z)
+    const err = _assistErr.set(targetX - posL.x, targetY - posL.y, targetZ - posL.z)
     const errDist = err.length()
 
-    const desiredVelLocal = new Vector3()
+    const desiredVelLocal = _assistDesiredVel.set(0, 0, 0)
     if (errDist > 1e-4) {
       const latGain = posL.z < 120 ? 0.65 : 0.45
       const desiredVx = clamp(err.x * latGain, -45, 45)
@@ -428,7 +505,7 @@ export class DockingSystem {
     posL.addScaledVector(velL, dt)
 
     flight.pos.copy(posL).applyQuaternion(frameNext.q).add(frameNext.pos)
-    const pointVelNext = computeFramePointVelocity(frameNext, flight.pos, new Vector3())
+    const pointVelNext = computeFramePointVelocity(frameNext, flight.pos, _dockPointVel)
     flight.vel.copy(velL).applyQuaternion(frameNext.q).add(pointVelNext)
     flight.speed = flight.vel.length()
 
@@ -444,11 +521,14 @@ export class DockingSystem {
   tick(dt, flight, input = {}, timeSec = 0) {
     if (!flight) return this.getSnapshot()
     const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0
+    if (this._rejectCooldown > 0) {
+      this._rejectCooldown = Math.max(0, this._rejectCooldown - safeDt)
+    }
 
     if (this.state === 'idle') {
       const station = getStationForSector(flight.sector)
       if (station) {
-        const frame = resolveStationFrame(station, timeSec)
+        const frame = resolveStationFrame(station, timeSec, _dockFrame)
         const align = computeBerthAlignment(flight, frame)
         this._applyAlignment(align)
         this.inEnvelope = false
@@ -462,7 +542,7 @@ export class DockingSystem {
       return this.getSnapshot()
     }
 
-    const frame = resolveStationFrame(station, timeSec)
+    const frame = resolveStationFrame(station, timeSec, _dockFrame)
 
     if (this.state === 'docked') {
       flight.pos.copy(frame.pos)
@@ -487,7 +567,7 @@ export class DockingSystem {
       this._undockElapsed += safeDt
       const align = computeBerthAlignment(flight, frame)
       const frameNext = station.frame === 'nacre'
-        ? resolveStationFrame(station, timeSec + safeDt)
+        ? resolveStationFrame(station, timeSec + safeDt, _dockFrameNext)
         : frame
       const currentAxial = Math.max(0, align.axialDist)
       const rampUp = smoothstep(0, 0.75, this._undockElapsed)
@@ -496,16 +576,16 @@ export class DockingSystem {
       this._undockSpeed = MathUtils.damp(this._undockSpeed, targetSpeed, 6, safeDt)
 
       const nextAxial = currentAxial + this._undockSpeed * safeDt
-      const nextPosLocal = new Vector3(
+      _undockPosLocal.set(
         MathUtils.damp(align.lateralX, 0, 8, safeDt),
         MathUtils.damp(align.lateralY, 0, 8, safeDt),
         nextAxial
       )
-      const nextVelLocal = new Vector3(0, 0, this._undockSpeed)
+      _undockVelLocal.set(0, 0, this._undockSpeed)
 
-      flight.pos.copy(nextPosLocal).applyQuaternion(frameNext.q).add(frameNext.pos)
-      const pointVelNext = computeFramePointVelocity(frameNext, flight.pos, new Vector3())
-      flight.vel.copy(nextVelLocal).applyQuaternion(frameNext.q).add(pointVelNext)
+      flight.pos.copy(_undockPosLocal).applyQuaternion(frameNext.q).add(frameNext.pos)
+      const pointVelNext = computeFramePointVelocity(frameNext, flight.pos, _dockPointVel)
+      flight.vel.copy(_undockVelLocal).applyQuaternion(frameNext.q).add(pointVelNext)
       flight.q.rotateTowards(frameNext.q, 3.0 * safeDt).normalize()
       flight.rate.set(0, 0, 0)
       flight.throttle = 0
@@ -543,7 +623,7 @@ export class DockingSystem {
 
       const preAlign = computeBerthAlignment(flight, frame)
       const frameNext = station.frame === 'nacre'
-        ? resolveStationFrame(station, timeSec + safeDt)
+        ? resolveStationFrame(station, timeSec + safeDt, _dockFrameNext)
         : frame
       this._stepAssistedSpline(safeDt, flight, frame, frameNext, preAlign)
       const postAlign = computeBerthAlignment(flight, frameNext)
@@ -576,17 +656,21 @@ export class DockingSystem {
         this.inEnvelope = false
         this.clearanceCaption = `Wave-off: closure ${align.closureMps.toFixed(1)} m/s exceeds ${DOCK_CAPTURE_CLOSURE_MAX_MPS} m/s limit.`
         if (align.axialDist < 10) {
-          const safePosLocal = new Vector3(align.lateralX, align.lateralY, 18)
-          const safeVelLocal = new Vector3(align.relVelLocal.x * 0.3, align.relVelLocal.y * 0.3, 10)
-          flight.pos.copy(safePosLocal).applyQuaternion(frame.q).add(frame.pos)
-          flight.vel.copy(safeVelLocal).applyQuaternion(frame.q).add(frame.vel)
+          _dockSafePosLocal.set(align.lateralX, align.lateralY, 18)
+          _dockSafeVelLocal.set(align.relVelLocal.x * 0.3, align.relVelLocal.y * 0.3, 10)
+          flight.pos.copy(_dockSafePosLocal).applyQuaternion(frame.q).add(frame.pos)
+          computeFramePointVelocity(frame, flight.pos, _dockPointVel)
+          flight.vel.copy(_dockSafeVelLocal).applyQuaternion(frame.q).add(_dockPointVel)
           flight.speed = flight.vel.length()
         }
-        this._emit('dock-rejected', station.id, {
-          stationId: station.id,
-          reason: 'overspeed',
-          closureMps: align.closureMps
-        })
+        if (this._rejectCooldown <= 0) {
+          this._rejectCooldown = 0.6
+          this._emit('dock-rejected', station.id, {
+            stationId: station.id,
+            reason: 'overspeed',
+            closureMps: align.closureMps
+          })
+        }
         return this.getSnapshot()
       }
 
@@ -600,17 +684,21 @@ export class DockingSystem {
           ? `Align roll within ${DOCK_CAPTURE_ROLL_MAX_DEG}° of berth axis (current ${align.rollErrDeg.toFixed(1)}°).`
           : 'Align ship nose with berth approach axis.'
         if (align.axialDist < 6) {
-          const safePosLocal = new Vector3(align.lateralX, align.lateralY, 8)
-          const safeVelLocal = new Vector3(align.relVelLocal.x * 0.4, align.relVelLocal.y * 0.4, Math.max(4, align.relVelLocal.z))
-          flight.pos.copy(safePosLocal).applyQuaternion(frame.q).add(frame.pos)
-          flight.vel.copy(safeVelLocal).applyQuaternion(frame.q).add(frame.vel)
+          _dockSafePosLocal.set(align.lateralX, align.lateralY, 8)
+          _dockSafeVelLocal.set(align.relVelLocal.x * 0.4, align.relVelLocal.y * 0.4, Math.max(4, align.relVelLocal.z))
+          flight.pos.copy(_dockSafePosLocal).applyQuaternion(frame.q).add(frame.pos)
+          computeFramePointVelocity(frame, flight.pos, _dockPointVel)
+          flight.vel.copy(_dockSafeVelLocal).applyQuaternion(frame.q).add(_dockPointVel)
           flight.speed = flight.vel.length()
         }
-        this._emit('dock-rejected', station.id, {
-          stationId: station.id,
-          reason,
-          rollErrDeg: align.rollErrDeg
-        })
+        if (this._rejectCooldown <= 0) {
+          this._rejectCooldown = 0.6
+          this._emit('dock-rejected', station.id, {
+            stationId: station.id,
+            reason,
+            rollErrDeg: align.rollErrDeg
+          })
+        }
         return this.getSnapshot()
       }
 
@@ -950,7 +1038,7 @@ export class TrafficScheduler {
       (def.sectorId === 'umbra' && surfaceGuideActive)
 
     const station = getStationById(def.stationId)
-    const frame = resolveStationFrame(station, t)
+    const frame = resolveStationFrame(station, t, _trafficFrame)
     const courierGate = findGateById(def.sectorIndex, def.courier.destGateId)
     const tenderGate = findGateById(def.sectorIndex, def.tender.fromGateId)
 
@@ -973,8 +1061,8 @@ export class TrafficScheduler {
     const uC = normalizedCycle(t, def.courier.phaseOffsetSec, courierPeriod)
     const uCPrev = normalizedCycle(t - h, def.courier.phaseOffsetSec, courierPeriod)
     const uCNext = normalizedCycle(t + h, def.courier.phaseOffsetSec, courierPeriod)
-    const framePrev = resolveStationFrame(station, t - h)
-    const frameNext = resolveStationFrame(station, t + h)
+    const framePrev = resolveStationFrame(station, t - h, _trafficFramePrev)
+    const frameNext = resolveStationFrame(station, t + h, _trafficFrameNext)
 
     const cNow = this._evalCourierPos(def, frame, courierGate, uC, courierLaneActive, t)
     const cPrev = this._evalCourierPos(def, framePrev, courierGate, uCPrev, courierLaneActive, t - h)

@@ -128,12 +128,16 @@ const _t2 = new Vector3()
 const _p0 = new Vector3()
 const _p1 = new Vector3()
 const _p2 = new Vector3()
+const _uVec = new Vector3()
+const _e1 = new Vector3()
+const _e2 = new Vector3()
 
 /**
  * Full analytical surface query at unit direction u (in Nacre body-fixed frame).
  * Returns { heightM, radiusM, normal: Vector3, slopeDeg, biome, padId }.
+ * Pass an optional `outNormal` Vector3 to avoid allocating a new normal vector.
  */
-export function sampleNacreSurface(unitDir) {
+export function sampleNacreSurface(unitDir, outNormal = null) {
   const len = unitDir.length() || 1
   const ux = unitDir.x / len
   const uy = unitDir.y / len
@@ -144,7 +148,8 @@ export function sampleNacreSurface(unitDir) {
   // Finite-difference tangent plane normal in body-fixed coordinates.
   if (Math.abs(uy) < 0.9) _t1.set(-uz, 0, ux).normalize()
   else _t1.set(1, 0, 0)
-  _t2.crossVectors(new Vector3(ux, uy, uz), _t1).normalize()
+  _uVec.set(ux, uy, uz)
+  _t2.crossVectors(_uVec, _t1).normalize()
 
   const eps = 0.0008 // ~1.28 m angular step on 1600 m moon
   const u1x = ux + _t1.x * eps, u1y = uy + _t1.y * eps, u1z = uz + _t1.z * eps
@@ -159,7 +164,9 @@ export function sampleNacreSurface(unitDir) {
   _p1.set((u1x / l1) * r1, (u1y / l1) * r1, (u1z / l1) * r1)
   _p2.set((u2x / l2) * r2, (u2y / l2) * r2, (u2z / l2) * r2)
 
-  const normal = new Vector3().subVectors(_p1, _p0).cross(new Vector3().subVectors(_p2, _p0)).normalize()
+  _e1.subVectors(_p1, _p0)
+  _e2.subVectors(_p2, _p0)
+  const normal = (outNormal || new Vector3()).crossVectors(_e1, _e2).normalize()
   if (normal.x * ux + normal.y * uy + normal.z * uz < 0) normal.negate()
 
   const cosSlope = Math.max(-1, Math.min(1, normal.x * ux + normal.y * uy + normal.z * uz))

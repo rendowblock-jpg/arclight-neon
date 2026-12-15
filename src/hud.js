@@ -191,7 +191,7 @@ function projectToScreen(worldPos, camera, W, H) {
   return _projOut
 }
 
-function drawTracker(pose, camera) {
+function drawTracker(pose, camera, pending = null) {
   const nav = pose.nav
   const distance = nav.rangeM
   const W = innerWidth, H = innerHeight
@@ -230,7 +230,10 @@ function drawTracker(pose, camera) {
   dom.tag.style.alignItems = left ? 'flex-end' : 'flex-start'
   dom.tag.hidden = center || (W < 475 && x < W * 0.32)
   dom.line.setAttribute('d', dom.tag.hidden ? '' : 'M ' + (dx * 15) + ' 0 h ' + (dx * (length - 49)) + ' l ' + (dx * 34) + ' ' + dy)
-  text(dom.targetName, nav.targetName)
+  const targetLabel = pending && nav.targetKind === 'gate'
+    ? `${nav.targetName} → ${pending.name}`
+    : nav.targetName
+  text(dom.targetName, targetLabel)
   const etaStr = nav.etaSec !== null && nav.etaSec < 600
     ? ` · ETA ${Math.max(1, Math.round(nav.etaSec))}s`
     : ''
@@ -245,9 +248,9 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
   }
   resize()
 
-  function notice(msg) {
+  function notice(msg, durationMs = 2400) {
     text(dom.notice, msg)
-    until = performance.now() + 2400
+    until = performance.now() + Math.max(1200, durationMs)
     dom.notice.style.opacity = 1
   }
 
@@ -258,7 +261,9 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
     dom.hud.style.opacity = jump ? 0 : 1
     dom.hud.inert = Boolean(jump) || document.body.classList.contains('touring') || scene.photoMode
     document.body.classList.toggle('cockpit-view', scene.view === 2)
-    text(dom.warpTitle, jump && warp < 0.85 ? (jump > 1.32 ? nav.sectorName : 'In transit') : '')
+    const pending = mission?.pendingAutopilot || null
+    const warpDestLabel = pending ? `${nav.sectorName} → ${pending.name}` : nav.sectorName
+    text(dom.warpTitle, jump && warp < 0.85 ? (jump > 1.32 ? warpDestLabel : 'In transit') : '')
     if (jump) {
       if (dom.prograde) dom.prograde.hidden = true
       if (dom.echoMarker) dom.echoMarker.hidden = true
@@ -276,7 +281,7 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
       drawRadar(radar, pose, graph, mission, now)
       last = now
     }
-    drawTracker(pose, scene.camera)
+    drawTracker(pose, scene.camera, pending)
 
     // Boresight reticle
     forward.set(0, 0, -1).applyQuaternion(q)
@@ -304,28 +309,65 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
 
     // Echo cyberspace telemetry bar + 3D spatial signal marker
     const echo = mission?.echo
-    const showEcho = Boolean(echo?.active)
-    document.body.classList.toggle('echo-active', showEcho)
-    if (labels.echoBtn) labels.echoBtn.classList.toggle('on', showEcho)
+    const showEchoBar = Boolean(echo?.active || echo?.surfaceReceiverReady || (echo?.selectedState === 'located' && (echo.rangeM ?? Infinity) <= 360))
+    document.body.classList.toggle('echo-active', Boolean(echo?.active))
+    if (labels.echoBtn) labels.echoBtn.classList.toggle('on', Boolean(echo?.active))
     if (dom.echoBar) {
-      dom.echoBar.hidden = !showEcho
-      if (showEcho) {
+      dom.echoBar.hidden = !showEchoBar
+      if (showEchoBar) {
         text(dom.echoSiteLabel, echo.selectedSiteName || 'Scanning sector')
-        const stText = echo.occluded
-          ? 'OCCLUDED'
-          : echo.selectedState === 'located'
-            ? `INSPECT ${Math.round((echo.inspectProgress || 0) * 100)}%`
-            : echo.inCone
-              ? `LOCKING ${Math.round((echo.holdProgress || 0) * 100)}%`
-              : (echo.selectedState || 'SCAN').toUpperCase().replace('_', ' ')
+        let stText = (echo.selectedState || 'SCAN').toUpperCase().replace('_', ' ')
+        let holdLabel = 'LOCK'
+        let holdFill = echo.holdProgress || 0
+        if (echo.surfaceReceiverActive) {
+          const rem = Math.max(0, ((echo.holdRequired || 240) - (echo.holdTicks || 0)) / 120)
+          stText = `RX ${Math.round(holdFill * 100)}% (${rem.toFixed(1)}s)`
+          holdLabel = 'RX 2s'
+        } else if (echo.surfaceReceiverReady) {
+          stText = 'PAD READY'
+          holdLabel = 'PRESS X'
+          holdFill = 0
+        } else if (echo.occluded) {
+          stText = 'OCCLUDED'
+        } else if (echo.selectedState === 'located') {
+          holdLabel = 'ARC'
+          holdFill = echo.inspectProgress || 0
+          if (echo.inspectInZone) {
+            stText = `INSPECT ${Math.round(holdFill * 100)}% · ${Math.round(echo.inspectArcDeg || 0)}°/45°`
+          } else if ((echo.rangeM ?? Infinity) <= (echo.inspectDistanceM || 180)) {
+            stText = `SLOW ${(echo.relSpeedMps || 0).toFixed(1)}/${echo.inspectSpeedMps || 12} m/s`
+          } else {
+            stText = `CLOSE ${Math.round(echo.rangeM || 0)}/${echo.inspectDistanceM || 180}m`
+          }
+        } else if (echo.selectedState === 'one_bearing') {
+          const baseM = Math.round(echo.baselineM || 0)
+          const reqM = echo.baselineRequiredM || 350
+          const ang = echo.bearingAngleDeg || 0
+          if (baseM < reqM) {
+            stText = `BASE ${baseM}/${reqM}m`
+          } else if (ang < (echo.minAngleDeg || 12) || ang > (echo.maxAngleDeg || 155)) {
+            stText = `ANG ${ang.toFixed(0)}° (12–155°)`
+          } else if (echo.inCone) {
+            stText = `LOCK #2 ${Math.round(holdFill * 100)}%`
+          } else {
+            stText = `READY · ${(echo.pointingAngleDeg || 0).toFixed(0)}°`
+          }
+        } else if (echo.selectedState === 'available') {
+          stText = echo.inCone
+            ? `LOCK #1 ${Math.round(holdFill * 100)}%`
+            : `AIM ${(echo.pointingAngleDeg || 0).toFixed(0)}°`
+        }
         text(dom.echoStateLabel, stText)
+        text(dom.echoHoldLabel, holdLabel)
         if (dom.echoSigBar) dom.echoSigBar.style.transform = `scaleX(${echo.homingStrength || 0})`
-        if (dom.echoHoldBar) dom.echoHoldBar.style.transform = `scaleX(${echo.selectedState === 'located' ? (echo.inspectProgress || 0) : (echo.holdProgress || 0)})`
+        if (dom.echoHoldBar) dom.echoHoldBar.style.transform = `scaleX(${holdFill})`
         text(dom.echoHint, echo.hintText || 'Aim at signal trace to acquire first bearing.')
       }
     }
     if (dom.echoMarker) {
-      const cp = echo?.active && echo.uncertaintyEllipsoid?.center
+      const unc = echo?.uncertaintyEllipsoid
+      const suppressMarker = echo?.selectedState === 'filed' || (echo?.selectedState === 'recorded' && (unc?.radiusM ?? 0) <= 0)
+      const cp = echo?.active && !suppressMarker && unc?.center
       const scr = cp ? projectToScreen(_echoPos.set(cp[0], cp[1], cp[2]), scene.camera, W, H) : null
       dom.echoMarker.hidden = !scr
       if (scr) {
@@ -336,11 +378,11 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
     }
 
     // Tracked Expedition Waypoint reticle (Station / Site / Nacre Pad)
-    // Auto-declutter inside 140 m or while docked/landed so the marker never overlaps Arclight 07.
+    // Auto-declutter inside 140 m, when docked/landed, or when #tracker already displays this exact autopilot target.
     if (dom.waypointMarker) {
       const wp = mission?.waypoint
       const wpDist = wp ? pose.pos.distanceTo(wp.pos) : Infinity
-      const hideClose = wpDist < 140 || Boolean(mission?.nacre?.landed) || mission?.docking?.state === 'docked'
+      const hideClose = wpDist < 140 || Boolean(mission?.nacre?.landed) || mission?.docking?.state === 'docked' || (auto && nav?.targetId === wp?.id)
       const scr = wp && !hideClose ? projectToScreen(wp.pos, scene.camera, W, H) : null
       dom.waypointMarker.hidden = !scr
       if (scr) {
@@ -377,7 +419,16 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
       const dock = mission?.docking
       const nacre = mission?.nacre
       let nextHtml = ''
-      if (dock && (dock.state === 'cleared' || dock.state === 'approaching' || dock.state === 'docked')) {
+      if (dock && dock.state === 'docked' && mission?.finaleActive) {
+        const meta = mission.finaleReplayMeta
+        const tierTxt = meta?.tier === 'alternate' ? '9/9 COMPLETE CONSTELLATION' : '3/3 CRITICAL CONSTELLATION'
+        const srcTxt = meta?.reconstructed ? 'RECONSTRUCTED SURVEY PATH' : `RECORDED 5 Hz · ${meta?.pointCount || 0} PTS`
+        nextHtml =
+          `<b>MERIDIAN FINALE · ALIGNED</b>` +
+          `<div class="ok">${tierTxt}</div>` +
+          `<div>${srcTxt}</div>` +
+          `<div>PRESS [ENTER] TO UNDOCK</div>`
+      } else if (dock && (dock.state === 'cleared' || dock.state === 'approaching' || dock.state === 'docked')) {
         const envCls = dock.inEnvelope || dock.state === 'docked' ? 'ok' : ''
         nextHtml =
           `<b>DOCKING · ${dock.state.toUpperCase()}</b>` +
@@ -386,20 +437,30 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
           `<div>${dock.clearanceCaption || 'Align with bay chevrons'}</div>`
       } else if (nacre && nacre.inGravityWell) {
         const slpCls = nacre.safeSlope ? 'ok' : 'warn'
+        const velWarn = !nacre.landed && nacre.aglM < 120 && (nacre.sinkRateMps > 8 || (nacre.lateralSpeedMps || 0) > 6)
         const hasSlopePreview = Boolean(mission?.echo?.worldDeltas?.includes('reveal-slope-preview'))
         const hasSurfaceGuide = Boolean(mission?.echo?.worldDeltas?.includes('activate-surface-guide'))
+        const padTarget = nacre.landingAssist ? nacre.targetPadId : (mission?.waypoint?.anchor?.id || nacre.recommendedPadId || 'rim-pad')
+        const padShort = padTarget === 'shadow-basin' ? 'BASIN' : 'RIM'
+        const padDist = Number.isFinite(nacre.targetPadDistM) ? distanceText(nacre.targetPadDistM) : ''
         const nacreHint = nacre.landed
-          ? 'TOUCHDOWN LOCKED'
+          ? (echo?.surfaceReceiverActive
+            ? `RIM PAD LOCKED · GROUND RX ${Math.round((echo.holdProgress || 0) * 100)}%`
+            : echo?.surfaceReceiverReady
+              ? 'RIM PAD LOCKED · PRESS [X] ECHO 2s'
+              : 'TOUCHDOWN LOCKED')
           : nacre.warning || (nacre.landingAssist
-            ? 'LANDING ASSIST ACTIVE'
-            : hasSurfaceGuide && nacre.padId === 'rim-pad'
-              ? 'SURFACE GUIDE LOCKED · [ENTER] ASSIST'
-              : hasSlopePreview
-                ? 'SLOPE PREVIEW ACTIVE · [ENTER] ASSIST'
-                : 'PRESS [Y] GEAR · [ENTER] ASSIST')
+            ? `ASSIST ${(nacre.assistPhase || 'GUIDE').toUpperCase()} · ${padShort} ${padDist}`
+            : nacre.aglM >= 1200
+              ? `${padShort} ${padDist} · DESCEND < 1.2 km FOR ASSIST`
+              : hasSurfaceGuide && padTarget === 'rim-pad'
+                ? `SURFACE GUIDE · ${padShort} ${padDist} · [ENTER]`
+                : hasSlopePreview
+                  ? `SLOPE PREVIEW · ${padShort} ${padDist} · [ENTER]`
+                  : `${padShort} ${padDist} · [ENTER] ASSIST`)
         nextHtml =
           `<b>NACRE SURFACE · ${(nacre.padId || nacre.biome || 'ORBIT').toUpperCase()}</b>` +
-          `<div>AGL ${Math.max(0, Math.round(nacre.aglM))} m · SINK ${nacre.sinkRateMps.toFixed(1)} m/s</div>` +
+          `<div class="${velWarn ? 'warn' : ''}">AGL ${Math.max(0, Math.round(nacre.aglM))} m · SINK ${nacre.sinkRateMps.toFixed(1)} · LAT ${(nacre.lateralSpeedMps || 0).toFixed(1)} m/s</div>` +
           `<div class="${slpCls}">SLOPE ${nacre.slopeDeg.toFixed(1)}° · GEAR ${Math.round(nacre.gearDeploy * 100)}%</div>` +
           `<div>${nacreHint}</div>`
       } else if (mission?.planet && (mission.planet.altitudeM < 3250 || mission.planet.inRingPlane)) {
@@ -435,7 +496,7 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
       : mission?.docking?.state === 'docked'
         ? 'Docked'
         : auto
-          ? 'Autopilot'
+          ? (pending ? `Autopilot → ${pending.name}` : 'Autopilot')
           : brakingNow
             ? 'Retro brake'
             : boost > 0.2

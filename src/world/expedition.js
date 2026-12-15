@@ -14,6 +14,50 @@ const BASE_RIGHT = new Vector3(1, 0, 0)
 const BASE_UP = new Vector3(0, 1, 0)
 
 const _nacreRotQ = new Quaternion()
+const _velWorldPos = new Vector3()
+
+/**
+ * Player-facing world-change copy for all 9 expedition discoveries.
+ * Describes the concrete persistent world change and unlocked destination lead.
+ */
+export const WORLD_DELTA_COPY = Object.freeze({
+  'repair-relay': Object.freeze({
+    notice: 'Silent Relay repaired · Kepler courier restored to direct lane · Lead: Shepherd Gap',
+    journal: 'Kepler courier restored to direct relay lane · Lead unlocked: Shepherd Gap (Vesper)'
+  }),
+  'open-mirror-lane': Object.freeze({
+    notice: 'Mirror Orchard charted · Kepler tender rerouted through mirror lane · Lead: Nightline Array',
+    journal: 'Kepler tender rerouted onto Mirror Orchard lane · Lead unlocked: Nightline Array'
+  }),
+  'unlock-night-record': Object.freeze({
+    notice: 'Nightline Array verified · Meridian shadow archive unlocked',
+    journal: 'Nightline Array shadow return archived in Meridian ledger'
+  }),
+  'predict-gaps': Object.freeze({
+    notice: 'Shepherd Gap timed · Vesper courier & ring HUD gap predictor online · Lead: Rim Observatory',
+    journal: 'Vesper courier & ring HUD gap predictor active · Lead unlocked: Rim Observatory (Nacre)'
+  }),
+  'unlock-tender-line': Object.freeze({
+    notice: 'Glass Wake traced · Vesper tender line unlocked · Lead: Long Shadow',
+    journal: 'Vesper tender rerouted along Glass Wake line · Lead unlocked: Long Shadow'
+  }),
+  'reveal-shadow-track': Object.freeze({
+    notice: 'Long Shadow verified · Quiet receiver track archived at Spindle',
+    journal: 'Long Shadow rotating-lee receiver track archived at Spindle'
+  }),
+  'reveal-slope-preview': Object.freeze({
+    notice: 'Dust Choir separated · Nacre descent slope preview active · Lead: Shadow Basin',
+    journal: 'Nacre descent HUD slope preview enabled · Lead unlocked: Shadow Basin (Nacre)'
+  }),
+  'activate-surface-guide': Object.freeze({
+    notice: 'Rim Observatory uplink live · Umbra Cairn-Rim surface guide active · Lead: Meridian',
+    journal: 'Nacre Rim surface guide & Umbra uplink traffic live · Lead unlocked: Meridian Return'
+  }),
+  'record-basin-return': Object.freeze({
+    notice: 'Shadow Basin verified · Canyon reflection return archived at Cairn',
+    journal: 'Shadow Basin canyon reflection archived at Cairn'
+  })
+})
 
 /**
  * Authored expedition catalog matching handoff/expedition.json with resolved
@@ -523,7 +567,7 @@ export function resolveEntityWorldVelocity(entity, timeSec = 0, out = new Vector
     return out.set(0, 0, 0)
   }
 
-  const worldPos = resolveEntityWorldPos(target, timeSec, new Vector3())
+  const worldPos = resolveEntityWorldPos(target, timeSec, _velWorldPos)
   const rx = worldPos.x - NACRE_CENTER.x
   const rz = worldPos.z - NACRE_CENTER.z
   // Derivative of nacreLocalToSector rotation around +Y by ang = +NACRE_ROT_SPEED * t.
@@ -535,15 +579,35 @@ export function resolveEntityWorldVelocity(entity, timeSec = 0, out = new Vector
  * - `forward` (-Z local): ideal nose direction into the bay
  * - `approachAxis` (+Z local): outward corridor axis pointing from berth toward approach
  * - `right` (+X local), `up` (+Y local)
+ *
+ * Pass an optional preallocated `outFrame` to eliminate per-tick heap allocations.
  */
-export function resolveStationFrame(stationOrId, timeSec = 0) {
+export function resolveStationFrame(stationOrId, timeSec = 0, outFrame = null) {
   const station = typeof stationOrId === 'string' ? getStationById(stationOrId) : stationOrId
   if (!station) return null
 
   const t = Number.isFinite(timeSec) ? timeSec : 0
-  const pos = resolveEntityWorldPos(station, t, new Vector3())
-  const vel = resolveEntityWorldVelocity(station, t, new Vector3())
-  const q = new Quaternion()
+  const frame = outFrame || {
+    station,
+    pos: new Vector3(),
+    vel: new Vector3(),
+    q: new Quaternion(),
+    forward: new Vector3(),
+    approachAxis: new Vector3(),
+    right: new Vector3(),
+    up: new Vector3()
+  }
+  frame.station = station
+  const pos = frame.pos || (frame.pos = new Vector3())
+  const vel = frame.vel || (frame.vel = new Vector3())
+  const q = frame.q || (frame.q = new Quaternion())
+  const forward = frame.forward || (frame.forward = new Vector3())
+  const approachAxis = frame.approachAxis || (frame.approachAxis = new Vector3())
+  const right = frame.right || (frame.right = new Vector3())
+  const up = frame.up || (frame.up = new Vector3())
+
+  resolveEntityWorldPos(station, t, pos)
+  resolveEntityWorldVelocity(station, t, vel)
 
   if (station.frame === 'nacre') {
     _nacreRotQ.setFromAxisAngle(Y_AXIS, t * NACRE_ROT_SPEED)
@@ -553,14 +617,10 @@ export function resolveStationFrame(stationOrId, timeSec = 0) {
   }
   q.normalize()
 
-  return {
-    station,
-    pos,
-    vel,
-    q,
-    forward: BASE_FWD.clone().applyQuaternion(q).normalize(),
-    approachAxis: BASE_OUT.clone().applyQuaternion(q).normalize(),
-    right: BASE_RIGHT.clone().applyQuaternion(q).normalize(),
-    up: BASE_UP.clone().applyQuaternion(q).normalize()
-  }
+  forward.copy(BASE_FWD).applyQuaternion(q).normalize()
+  approachAxis.copy(BASE_OUT).applyQuaternion(q).normalize()
+  right.copy(BASE_RIGHT).applyQuaternion(q).normalize()
+  up.copy(BASE_UP).applyQuaternion(q).normalize()
+
+  return frame
 }

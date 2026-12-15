@@ -588,7 +588,8 @@ export function createHolomap(containerEl, options = {}) {
       activeSignalId: null
     },
     traffic: [],
-    blockedRoute: null
+    blockedRoute: null,
+    pendingRoute: null
   }
 
   let catalog = buildExpeditionCatalog(graph, simTime, state.echo.sites)
@@ -897,6 +898,24 @@ export function createHolomap(containerEl, options = {}) {
     return best
   }
 
+  function getPendingRouteInfo() {
+    const pr = state.pendingRoute
+    if (!pr) return null
+    const destSec = pr.sectorId
+      ? catalog.sectors.get(pr.sectorId)
+      : (typeof pr.sectorIndex === 'number'
+          ? Array.from(catalog.sectors.values()).find(s => s.index === pr.sectorIndex)
+          : null)
+    const gateTarget = pr.gateId ? catalog.allTargets.get(pr.gateId) : null
+    const gateLabel = pr.gateLabel || destSec?.gateLabel || gateTarget?.name?.replace(/\s+Gate$/i, '') || 'Jump'
+    return {
+      ...pr,
+      gateLabel,
+      destSectorId: pr.sectorId || destSec?.id || gateTarget?.toSectorId || null,
+      name: pr.name || catalog.allTargets.get(pr.targetId)?.name || pr.targetId || 'Destination'
+    }
+  }
+
   function updateInspector() {
     const target = getSelectedTarget()
     if (!target) {
@@ -910,10 +929,13 @@ export function createHolomap(containerEl, options = {}) {
 
     const sec = catalog.sectors.get(target.sectorId)
     const tel = computeTargetTelemetry(state.ship, target, state.nav)
-    autoBtn.textContent = tel.remoteSector ? 'Jump to ' + sec.name.split(' ')[0] : 'Engage Autopilot'
+    autoBtn.textContent = tel.remoteSector
+      ? 'Route via ' + (sec?.gateLabel || sec?.name?.split(' ')[0] || 'Jump') + ' Gate'
+      : 'Engage Autopilot'
     const blocked = state.blockedRoute && (!state.blockedRoute.targetId || state.blockedRoute.targetId === target.id)
       ? state.blockedRoute
       : null
+    const pendingRoute = getPendingRouteInfo()
 
     nameEl.textContent = `${target.name} · ${sec ? sec.code : target.sectorId.toUpperCase()}`
     kindBadge.textContent = target.kind === 'gate'
@@ -922,7 +944,7 @@ export function createHolomap(containerEl, options = {}) {
         ? 'DOCKABLE STATION'
         : target.kind === 'pad'
           ? 'LANDABLE PAD'
-          : `ECHO · ${(target.signalState || 'available').toUpperCase()}`
+          : `ECHO · ${(target.signalState || 'available').replace('_', ' ').toUpperCase()}`
 
     if (target.landable || target.sectorId === 'umbra' && target.nacreAnchor) {
       bodyBadge.hidden = false
@@ -940,9 +962,15 @@ export function createHolomap(containerEl, options = {}) {
       blockedBadge.hidden = false
       blockedBadge.textContent = `BLOCKED · ${blocked.reason}`
       abortBtn.hidden = false
+      abortBtn.textContent = pendingRoute ? 'Cancel Route' : 'Abort Route'
+    } else if (pendingRoute) {
+      blockedBadge.hidden = true
+      abortBtn.hidden = false
+      abortBtn.textContent = 'Cancel Route'
     } else {
       blockedBadge.hidden = true
       abortBtn.hidden = true
+      abortBtn.textContent = 'Abort Route'
     }
 
     metricsEl.textContent = ''
@@ -964,6 +992,9 @@ export function createHolomap(containerEl, options = {}) {
       addMetric('RANGE', formatted.text)
       addMetric('CLOSURE', `${sign}${Math.round(tel.closureMps)} m/s`)
       addMetric('ETA', formatEta(tel.etaSec))
+    }
+    if (pendingRoute) {
+      addMetric('QUEUED', `${pendingRoute.gateLabel} → ${pendingRoute.name}`)
     }
     if (target.uncertaintyM > 0) {
       const u = formatRangeWithHysteresis(target.uncertaintyM, 'km')
@@ -1403,15 +1434,24 @@ export function createHolomap(containerEl, options = {}) {
     }
     ctx.restore()
 
+    const sigState = target.signalState || 'available'
+    const echoSub = sigState === 'filed'
+      ? 'ECHO · FILED'
+      : sigState === 'recorded'
+        ? 'ECHO · RECORDED'
+        : sigState === 'located'
+          ? 'ECHO · LOCATED'
+          : (sigState === 'one_bearing' || sigState === 'one-bearing')
+            ? 'ECHO · 1 BEARING'
+            : 'ECHO LEAD'
+
     const sub = target.kind === 'gate'
       ? 'GATE'
       : target.kind === 'station'
         ? 'STATION · DOCK'
         : target.kind === 'pad'
           ? 'SURFACE PAD'
-          : target.signalState === 'filed'
-            ? 'ECHO · FILED'
-            : 'ECHO LEAD'
+          : echoSub
 
     drawLabel(p.x, p.y, target.name, sub, col, selected)
   }
@@ -1469,6 +1509,38 @@ export function createHolomap(containerEl, options = {}) {
     const pShip = projectHolomapPoint(shipPos, cam, width, height)
     const target = getSelectedTarget()
 
+    const pendingRoute = getPendingRouteInfo()
+    let activePendingGate = null
+    if (pendingRoute && pendingRoute.destSectorId && pendingRoute.destSectorId !== sectorId && pShip.visible) {
+      const sec = catalog.sectors.get(sectorId)
+      activePendingGate = sec?.targets.find(t =>
+        t.kind === 'gate' && (t.id === pendingRoute.gateId || t.toSectorId === pendingRoute.destSectorId)
+      ) || null
+      if (activePendingGate) {
+        const pGate = projectHolomapPoint(activePendingGate.pos, cam, width, height)
+        if (pGate.visible) {
+          ctx.save()
+          const grad = ctx.createLinearGradient(pShip.x, pShip.y, pGate.x, pGate.y)
+          grad.addColorStop(0, '#73e7ff')
+          grad.addColorStop(1, '#ffb357')
+          ctx.strokeStyle = grad
+          ctx.lineWidth = 2.6
+          ctx.setLineDash([])
+          ctx.beginPath()
+          ctx.moveTo(pShip.x, pShip.y)
+          ctx.lineTo(pGate.x, pGate.y)
+          ctx.stroke()
+          ctx.restore()
+
+          drawPill((pShip.x + pGate.x) * 0.5, (pShip.y + pGate.y) * 0.5, `NEXT → ${pendingRoute.name}`, {
+            bg: 'rgba(18, 28, 42, 0.92)',
+            border: 'rgba(255, 179, 87, 0.78)',
+            fg: '#ffb357'
+          })
+        }
+      }
+    }
+
     // Route ribbon to selected target (or to outbound gate if target is in another sector)
     if (target) {
       let routeTarget = target
@@ -1476,7 +1548,7 @@ export function createHolomap(containerEl, options = {}) {
         const sec = catalog.sectors.get(sectorId)
         routeTarget = sec?.targets.find(t => t.kind === 'gate' && t.toSectorId === target.sectorId) || null
       }
-      if (routeTarget && pShip.visible) {
+      if (routeTarget && routeTarget !== activePendingGate && pShip.visible) {
         const pTgt = projectHolomapPoint(routeTarget.pos, cam, width, height)
         if (pTgt.visible) {
           const isBlocked = Boolean(state.blockedRoute && (!state.blockedRoute.targetId || state.blockedRoute.targetId === target.id))
@@ -1578,6 +1650,8 @@ export function createHolomap(containerEl, options = {}) {
 
     // Draw all 6 directed inter-sector jump corridors
     const selectedTarget = getSelectedTarget()
+    const pendingRoute = getPendingRouteInfo()
+    let pendingMidPill = null
     ctx.save()
     for (const sec of secList) {
       const pFrom = projected.get(sec.id)
@@ -1586,20 +1660,39 @@ export function createHolomap(containerEl, options = {}) {
         if (t.kind !== 'gate') continue
         const pTo = projected.get(t.toSectorId)
         if (!pTo?.visible) continue
+        const isPendingCorridor = Boolean(
+          pendingRoute &&
+          sec.id === state.ship.sectorId &&
+          (t.id === pendingRoute.gateId || t.toSectorId === pendingRoute.destSectorId)
+        )
         const isSelectedGate = selectedTarget && selectedTarget.id === t.id
         const mx = (pFrom.x + pTo.x) * 0.5 + (pTo.y - pFrom.y) * 0.08
         const my = (pFrom.y + pTo.y) * 0.5 - (pTo.x - pFrom.x) * 0.08
-        ctx.strokeStyle = isSelectedGate ? '#ffb357' : 'rgba(115, 231, 255, 0.34)'
-        ctx.lineWidth = isSelectedGate ? 2.4 : 1.3
-        ctx.setLineDash(isSelectedGate ? [] : [5, 5])
+        ctx.strokeStyle = (isPendingCorridor || isSelectedGate) ? '#ffb357' : 'rgba(115, 231, 255, 0.34)'
+        ctx.lineWidth = isPendingCorridor ? 2.8 : isSelectedGate ? 2.4 : 1.3
+        ctx.setLineDash((isPendingCorridor || isSelectedGate) ? [] : [5, 5])
         ctx.beginPath()
         ctx.moveTo(pFrom.x, pFrom.y)
         ctx.quadraticCurveTo(mx, my, pTo.x, pTo.y)
         ctx.stroke()
+        if (isPendingCorridor) {
+          pendingMidPill = {
+            x: 0.25 * pFrom.x + 0.5 * mx + 0.25 * pTo.x,
+            y: 0.25 * pFrom.y + 0.5 * my + 0.25 * pTo.y,
+            text: `NEXT → ${pendingRoute.name}`
+          }
+        }
       }
     }
     ctx.setLineDash([])
     ctx.restore()
+    if (pendingMidPill) {
+      drawPill(pendingMidPill.x, pendingMidPill.y, pendingMidPill.text, {
+        bg: 'rgba(18, 28, 42, 0.92)',
+        border: 'rgba(255, 179, 87, 0.78)',
+        fg: '#ffb357'
+      })
+    }
 
     // Draw sector hubs (clickable to enter local chart or pick sector gate)
     const sorted = secList
@@ -1962,6 +2055,7 @@ export function createHolomap(containerEl, options = {}) {
     }
     if (Array.isArray(snapshot.traffic)) state.traffic = snapshot.traffic
     if (snapshot.blockedRoute !== undefined) state.blockedRoute = snapshot.blockedRoute
+    if (snapshot.pendingRoute !== undefined) state.pendingRoute = snapshot.pendingRoute
 
     // Refresh rotating Nacre pads & live Echo site states
     catalog = buildExpeditionCatalog(graph, simTime, state.echo.sites)
