@@ -1,0 +1,275 @@
+import * as T from 'three'
+import { createSky } from './sky.js'
+import { loadPBRTextures } from './view/pbr-textures.js'
+import { PBR_URLS } from './view/pbr-assets.js'
+import { createPlanets } from './view/planets.js'
+import { createGate } from './gate.js'
+import { createField } from './field.js'
+import { createShip } from './ship.js'
+import { createCockpit } from './cockpit.js'
+import { createCameraRig } from './view/camera.js'
+import { createLightingRig } from './view/lighting.js'
+import { createPostPipeline } from './view/postfx.js'
+import { createStationSet, createRelayBeacon, createTrafficPool } from './view/stations.js'
+import { createEchoLayer } from './view/echo-fx.js'
+import { createNacreWorld } from './view/nacre-mesh.js'
+import { createAtmosphereFX } from './view/atmosphere-fx.js'
+import { getStationForSector, getSiteById, resolveEntityWorldPos, resolveStationFrame } from './world/expedition.js'
+import { NACRE_SECTOR_INDEX } from './world/nacre-terrain.js'
+import { WORLD_GRAPH, clamp } from './flight.js'
+
+const _tmpPos = new T.Vector3()
+const _shipFwd = new T.Vector3()
+const _nacreDrawState = { aglM: 9999, dustIntensity: 0, headlight: 0 }
+const _planetProxScratch = {
+  bodyId: null, name: null, altitudeM: 999999, surfaceRadiusM: 0, orbitalFloorM: 0,
+  inAtmosphere: false, atmoIntensity: 0, inRingPlane: false, ringDensity: 0, normalOut: new T.Vector3()
+}
+const _fieldExtras = { lightState: null, headlight: 0, shipPos: null, shipQuat: null, engineGlow: 0 }
+const _rigEnv = { atmoIntensity: 0, dustIntensity: 0 }
+
+export async function createScene(canvas, flight, graph = WORLD_GRAPH, options = {}) {
+  const renderer = new T.WebGLRenderer({ canvas, alpha: false, antialias: true, powerPreference: 'high-performance' })
+  const scene = new T.Scene()
+  const camera = new T.PerspectiveCamera(52, 1, 1, 450000)
+
+  const lighting = createLightingRig(scene, renderer)
+  await loadPBRTextures(renderer, PBR_URLS)
+  const sky = await createSky(scene)
+  const planets = createPlanets(scene, sky.textures)
+  const field = createField(scene)
+  const rig = createCameraRig(camera)
+  const postfx = createPostPipeline(renderer, scene, camera, { tier: options.tier || 'compat' })
+  const atmosphere = createAtmosphereFX(scene)
+
+  // Authoritative orbital gates
+  const maxGates = Math.max(...graph.sectors.map(s => s.gates.length))
+  const gates = Array.from({ length: maxGates }, () => {
+    const gate = createGate()
+    scene.add(gate.group)
+    return gate
+  })
+
+  // Monumental sector stations (Meridian, Spindle, Cairn), Silent Relay, and living traffic
+  const stations = createStationSet()
+  scene.add(stations.meridian.group, stations.spindle.group, stations.cairn.group)
+  const relay = createRelayBeacon()
+  const relayDef = getSiteById('kepler.silent-relay')
+  if (relayDef) {
+    resolveEntityWorldPos(relayDef, 0, relay.group.position)
+  }
+  scene.add(relay.group)
+
+  const trafficPool = createTrafficPool(4)
+  scene.add(trafficPool.group)
+
+  // Depth-tested Echo cyberspace layer & continuous Nacre spherical terrain world
+  const echoLayer = createEchoLayer(scene)
+  const nacreWorld = createNacreWorld(scene)
+
+  let prevSector = -1
+  const ship = createShip()
+  const cockpit = createCockpit()
+  camera.add(cockpit.group)
+  scene.add(ship.group, camera)
+
+  const state = {
+    camera,
+    renderer,
+    rig,
+    lighting,
+    postfx,
+    quality: 1,
+    ratio: 1,
+    tier: options.tier || 'compat',
+    get view() { return rig.view },
+    set view(v) { rig.view = v },
+    get orbitX() { return rig.orbitX },
+    set orbitX(v) { rig.orbitX = v },
+    get orbitY() { return rig.orbitY },
+    set orbitY(v) { rig.orbitY = v },
+    get reducedMotion() { return rig.reducedMotion },
+    set reducedMotion(v) { rig.reducedMotion = Boolean(v) },
+    get photoMode() { return rig.photoMode },
+    set photoMode(v) { rig.photoMode = Boolean(v) }
+  }
+
+  state.setTier = nextTier => {
+    state.tier = nextTier
+    postfx.setTier(nextTier)
+    state.resize()
+  }
+
+  state.resize = () => {
+    const w = innerWidth, h = innerHeight
+    camera.aspect = w / h
+    camera.updateProjectionMatrix()
+    const maxPixels = state.tier === 'ultra' ? 4200000 : state.tier === 'balanced' ? 2400000 : 2100000
+    const maxDpr = state.tier === 'compat' ? 1.25 : 1.65
+    state.ratio = Math.min(devicePixelRatio, maxDpr, Math.sqrt(maxPixels / (w * h))) * state.quality
+    renderer.setPixelRatio(state.ratio)
+    renderer.setSize(w, h, false)
+    postfx.resize(w, h, state.ratio)
+    planets.setDetail(state.tier !== 'compat')
+  }
+  state.resize()
+
+  // Strictly read-only render pass driven by interpolated pose & mission state.
+  state.draw = (time, dt, pose = flight, mission = null) => {
+    const { pos, q, sector, speed, boost, bank, warp } = pose
+    const sectorObj = graph.sectors[sector] || graph.sectors[0]
+    const sectorGates = sectorObj.gates
+
+    if (sector !== prevSector) {
+      gates.forEach((gateObj, i) => {
+        const g = sectorGates[i]
+        gateObj.group.visible = Boolean(g)
+        if (!g) return
+        gateObj.group.scale.setScalar(g.scale)
+        gateObj.group.position.copy(g.pos)
+        gateObj.group.rotation.y = g.yaw
+      })
+      lighting.setSector(sectorObj)
+      planets.setSector(sector)
+      stations.setActiveSector(sector)
+      relay.group.visible = sector === 0
+      nacreWorld.setVisible(sector === NACRE_SECTOR_INDEX)
+      if (sector === NACRE_SECTOR_INDEX) {
+        nacreWorld.setLighting(lighting.getState())
+      }
+      prevSector = sector
+    }
+
+    const inShadowBasin = sector === NACRE_SECTOR_INDEX && mission?.nacre?.biome === 'shadow-basin' && (mission?.nacre?.aglM ?? 9999) < 350
+    lighting.setEclipse(inShadowBasin ? 0.85 : 0)
+    const lightState = lighting.getState()
+    const autoLight = Boolean(mission?.headlight || inShadowBasin || (mission?.docking?.state === 'approaching' && (mission.docking.axialDist ?? 999) < 180))
+    const hlIntensity = autoLight ? 1 : 0
+    _shipFwd.set(0, -0.052, -1).normalize().applyQuaternion(q)
+
+    _fieldExtras.lightState = lightState
+    _fieldExtras.headlight = hlIntensity
+    _fieldExtras.shipPos = pos
+    _fieldExtras.shipQuat = q
+    _fieldExtras.engineGlow = Math.min(1, clamp(speed / 680) * 0.55 + Math.max(boost, warp) * 0.95)
+
+
+    planets.update(time, dt, pose, lightState)
+    const planetProx = mission?.planet || planets.getProximity(sector, pos, _planetProxScratch)
+
+    // Update active sector station world transform so visual docking bay aligns 1:1 with DockingSystem berth frame
+    const activeStation = getStationForSector(sector)
+    const stationMesh = activeStation ? stations.byId[activeStation.id] : null
+    if (activeStation && stationMesh) {
+      const frame = resolveStationFrame(activeStation, time)
+      stationMesh.group.quaternion.copy(frame.q)
+      if (stationMesh.dockPortLocal) {
+        _tmpPos.copy(stationMesh.dockPortLocal).applyQuaternion(frame.q)
+        stationMesh.group.position.copy(frame.pos).sub(_tmpPos)
+      } else {
+        stationMesh.group.position.copy(frame.pos)
+      }
+      if (typeof stations.setSearchlight === 'function') {
+        stations.setSearchlight(pos, _shipFwd, hlIntensity)
+      }
+      const dockActive = mission?.docking?.stationId === activeStation.id &&
+        (mission.docking.state === 'cleared' || mission.docking.state === 'approaching')
+      stations.update(time, dt, {
+        [activeStation.id]: {
+          docking: dockActive,
+          approachGlow: dockActive ? 1.42 : 0.95,
+          distance: pos.distanceTo(frame.pos)
+        }
+      })
+    }
+
+    // Update Silent Relay derelict vs repaired beacon state
+    if (relay.group.visible) {
+      const repaired = Boolean(mission?.echo?.worldDeltas?.includes('repair-relay'))
+      relay.update(time, dt, repaired)
+    }
+
+    // Update living scheduled orbital traffic
+    if (mission?.traffic) {
+      trafficPool.update(time, dt, mission.traffic, camera)
+    }
+
+    // Update camera rig (responds to rock proximity, low-orbit atmosphere skim & Nacre surface wash)
+    _rigEnv.atmoIntensity = planetProx?.atmoIntensity || 0
+    _rigEnv.dustIntensity = mission?.nacre?.dustIntensity || 0
+    const { fp, bob } = rig.update(pose, time, dt, innerWidth, innerHeight, _rigEnv)
+    camera.updateMatrixWorld()
+    _fieldExtras.camera = camera
+    field(pose, time, _fieldExtras)
+    const motion = rig.reducedMotion ? 0 : 1
+
+    // Update hero Arclight 07 with articulated airbrakes, gear, RCS, and searchlight
+    ship.group.visible = !fp
+    ship.group.position.copy(pos)
+    ship.group.quaternion.copy(q)
+    ship.group.translateY(bob)
+    ship.group.rotateZ(bank + motion * Math.sin(time * 0.54) * 0.012)
+    ship.group.rotateX(motion * Math.sin(time * 0.75) * 0.008)
+    ship.update(time, dt, clamp(speed / 680), Math.max(boost, warp), {
+      airbrake: pose.airbrake || 0,
+      gear: mission?.nacre?.gearDeploy || 0,
+      gearCompression: mission?.nacre?.gearCompression || 0,
+      rcs: pose.rcs,
+      headlight: hlIntensity
+    })
+
+    for (let i = 0; i < sectorGates.length; i++) {
+      gates[i].update(time, dt, 1 - clamp((pos.distanceTo(sectorGates[i].pos) - 400) / 2600))
+    }
+
+    // Update depth-tested Echo cyberspace shaders & continuous Nacre terrain
+    const echoRender = mission?.echoRender || { active: false }
+    echoLayer.update(time, dt, echoRender, rig.reducedMotion)
+    const wave = echoLayer.getScanUniforms()
+    stations.setScanWave(wave)
+    field.setScanWave(wave)
+
+    if (sector === NACRE_SECTOR_INDEX) {
+      nacreWorld.setLighting(lightState)
+      nacreWorld.setScanWave(echoLayer.getScanUniforms())
+      _nacreDrawState.aglM = mission?.nacre?.aglM ?? 9999
+      _nacreDrawState.dustIntensity = mission?.nacre?.dustIntensity ?? 0
+      _nacreDrawState.headlight = hlIntensity
+      nacreWorld.update(time, dt, pose, _nacreDrawState, Boolean(echoRender.active))
+    }
+
+    atmosphere.update(time, pose, camera, rig.reducedMotion, planetProx)
+
+    cockpit.group.visible = fp
+    if (fp) {
+      const scale = Math.tan(camera.fov * Math.PI / 360) / Math.tan(26 * Math.PI / 180)
+      cockpit.group.scale.set(scale, scale, 1)
+      cockpit.update(time, dt, pose, camera.aspect, mission)
+    }
+
+    sky(sector, time, canvas.height, sector === NACRE_SECTOR_INDEX)
+    postfx.render()
+  }
+
+  state.stats = () => {
+    const sc = postfx.getLastSceneStats()
+    const actual = postfx.getSceneTargetSize()
+    return {
+      calls: sc.calls || renderer.info.render.calls,
+      triangles: sc.triangles || renderer.info.render.triangles,
+      width: actual?.[0] ?? canvas.width,
+      height: actual?.[1] ?? canvas.height,
+      tier: state.tier
+    }
+  }
+
+  if (typeof renderer.compileAsync === 'function') {
+    try {
+      await renderer.compileAsync(scene, camera)
+    } catch {
+      // Safe fallback when headless ANGLE declines async compile.
+    }
+  }
+
+  return state
+}

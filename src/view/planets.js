@@ -1,0 +1,1726 @@
+import * as THREE from 'three'
+
+// ---------------------------------------------------------------------------
+// Authoritative Physical 3D Planet & Moon Data Table
+// Shared across rendering, flight/orbital-floor physics, HUD telemetry, and atmosphere.
+// NOTE: Umbra's landable moon Nacre is authored separately in src/world/nacre-terrain.js
+//       and rendered by src/view/nacre-mesh.js at (-4200, 1450, -9600).
+// ---------------------------------------------------------------------------
+
+function makeDir(x, y, z) {
+  return Object.freeze(new THREE.Vector3(x, y, z).normalize())
+}
+
+function makeCenter(dir, distanceM) {
+  return Object.freeze(dir.clone().multiplyScalar(distanceM))
+}
+
+const KEPLER_DIR = makeDir(-0.63, -0.68, -0.38)
+const TIDE_DIR = makeDir(-0.124, 0.175, -1.0)
+const VESPER_DIR = makeDir(-0.42, 0.125, -0.95)
+const RIME_DIR = makeDir(0.54, -0.185, -1.0)
+const UMBRA_DIR = makeDir(0.62, -0.49, -0.73)
+
+const VESPER_RING_AXIS = makeDir(-0.32, 0.90, 0.52)
+
+const KEPLER_BODY = Object.freeze({
+  id: 'kepler',
+  name: 'Kepler',
+  kind: 'planet',
+  sectorIndex: 0,
+  sectorId: 'kepler',
+  direction: KEPLER_DIR,
+  distanceM: 30770,
+  center: makeCenter(KEPLER_DIR, 30770),
+  surfaceRadiusM: 26000,
+  cloudRadiusM: 26240,
+  atmosphereRadiusM: 27400,
+  orbitalFloorM: 950,
+  orbitalFloorRadiusM: 26950,
+  hasAtmosphere: true,
+  atmosphereHeightM: 1400,
+  atmosphereColor: 0x3ba8ff,
+  sunDir: makeDir(0.09, 0.41, -0.91),
+  skySunDir: makeDir(-0.351, 0.085, -1.0),
+  rings: null
+})
+
+const TIDE_BODY = Object.freeze({
+  id: 'tide',
+  name: 'Tide',
+  kind: 'moon',
+  sectorIndex: 0,
+  sectorId: 'kepler',
+  direction: TIDE_DIR,
+  distanceM: 20200,
+  center: makeCenter(TIDE_DIR, 20200),
+  surfaceRadiusM: 950,
+  cloudRadiusM: null,
+  atmosphereRadiusM: 950,
+  orbitalFloorM: 140,
+  orbitalFloorRadiusM: 1090,
+  hasAtmosphere: false,
+  atmosphereHeightM: 0,
+  atmosphereColor: 0x000000,
+  sunDir: makeDir(-0.93, 0.12, -0.23),
+  skySunDir: makeDir(-0.351, 0.085, -1.0),
+  rings: null
+})
+
+const VESPER_BODY = Object.freeze({
+  id: 'vesper',
+  name: 'Vesper',
+  kind: 'planet',
+  sectorIndex: 1,
+  sectorId: 'vesper',
+  direction: VESPER_DIR,
+  distanceM: 60280,
+  center: makeCenter(VESPER_DIR, 60280),
+  surfaceRadiusM: 22000,
+  cloudRadiusM: null,
+  atmosphereRadiusM: 23200,
+  orbitalFloorM: 1400,
+  orbitalFloorRadiusM: 23400,
+  hasAtmosphere: true,
+  atmosphereHeightM: 1200,
+  atmosphereColor: 0xf79b42,
+  sunDir: makeDir(0.86, 0.38, 0.055),
+  skySunDir: makeDir(0.61, 0.21, -1.0),
+  rings: Object.freeze({
+    innerRadiusM: 23500,
+    outerRadiusM: 44500,
+    halfThicknessM: 480,
+    normal: VESPER_RING_AXIS,
+    cassiniInnerRatio: 1.48,
+    cassiniOuterRatio: 1.545,
+    cassiniInnerM: 22000 * 1.48,
+    cassiniOuterM: 22000 * 1.545
+  })
+})
+
+const RIME_BODY = Object.freeze({
+  id: 'rime',
+  name: 'Rime',
+  kind: 'moon',
+  sectorIndex: 1,
+  sectorId: 'vesper',
+  direction: RIME_DIR,
+  distanceM: 22140,
+  center: makeCenter(RIME_DIR, 22140),
+  surfaceRadiusM: 1400,
+  cloudRadiusM: null,
+  atmosphereRadiusM: 1400,
+  orbitalFloorM: 160,
+  orbitalFloorRadiusM: 1560,
+  hasAtmosphere: false,
+  atmosphereHeightM: 0,
+  atmosphereColor: 0x000000,
+  sunDir: makeDir(-0.84, 0.22, -0.49),
+  skySunDir: makeDir(0.61, 0.21, -1.0),
+  rings: null
+})
+
+const UMBRA_BODY = Object.freeze({
+  id: 'umbra',
+  name: 'Umbra',
+  kind: 'planet',
+  sectorIndex: 2,
+  sectorId: 'umbra',
+  direction: UMBRA_DIR,
+  distanceM: 36930,
+  center: makeCenter(UMBRA_DIR, 36930),
+  surfaceRadiusM: 24000,
+  cloudRadiusM: null,
+  atmosphereRadiusM: 25250,
+  orbitalFloorM: 900,
+  orbitalFloorRadiusM: 24900,
+  hasAtmosphere: true,
+  atmosphereHeightM: 1250,
+  atmosphereColor: 0xe64528,
+  sunDir: makeDir(-0.96, 0.29, -0.30),
+  skySunDir: makeDir(-0.59, -0.044, -1.0),
+  rings: null
+})
+
+const SECTOR_0_BODIES = Object.freeze([KEPLER_BODY, TIDE_BODY])
+const SECTOR_1_BODIES = Object.freeze([VESPER_BODY, RIME_BODY])
+const SECTOR_2_BODIES = Object.freeze([UMBRA_BODY])
+
+export const PLANET_BODIES = Object.freeze({
+  0: SECTOR_0_BODIES,
+  1: SECTOR_1_BODIES,
+  2: SECTOR_2_BODIES,
+  kepler: SECTOR_0_BODIES,
+  vesper: SECTOR_1_BODIES,
+  umbra: SECTOR_2_BODIES,
+  all: Object.freeze([KEPLER_BODY, TIDE_BODY, VESPER_BODY, RIME_BODY, UMBRA_BODY]),
+  byId: Object.freeze({
+    kepler: KEPLER_BODY,
+    tide: TIDE_BODY,
+    vesper: VESPER_BODY,
+    rime: RIME_BODY,
+    umbra: UMBRA_BODY
+  })
+})
+
+function clamp01(x) {
+  return x < 0 ? 0 : x > 1 ? 1 : x
+}
+
+function smoothstep(e0, e1, x) {
+  const t = clamp01((x - e0) / (e1 - e0))
+  return t * t * (3 - 2 * t)
+}
+
+function resolveSectorBodies(sectorIndex) {
+  if (typeof sectorIndex === 'number') {
+    return PLANET_BODIES[sectorIndex] || SECTOR_0_BODIES
+  }
+  if (typeof sectorIndex === 'string') {
+    return PLANET_BODIES[sectorIndex] || SECTOR_0_BODIES
+  }
+  if (sectorIndex && typeof sectorIndex.index === 'number') {
+    return PLANET_BODIES[sectorIndex.index] || SECTOR_0_BODIES
+  }
+  return SECTOR_0_BODIES
+}
+
+function resolveSectorIndex(sectorIndex) {
+  if (typeof sectorIndex === 'number') return sectorIndex === 1 ? 1 : sectorIndex === 2 ? 2 : 0
+  if (sectorIndex === 'vesper') return 1
+  if (sectorIndex === 'umbra') return 2
+  if (sectorIndex && typeof sectorIndex.index === 'number') {
+    return sectorIndex.index === 1 ? 1 : sectorIndex.index === 2 ? 2 : 0
+  }
+  return 0
+}
+
+/**
+ * Analytic Vesper ring radial optical density matching GLSL vesperRingDensity() 1:1.
+ * @param {number} rNorm - Radial distance divided by Vesper's surface radius (22000 m).
+ */
+export function sampleVesperRingDensity(rNorm) {
+  if (rNorm <= 1.068 || rNorm >= 2.023) return 0
+  const wave =
+    Math.sin(rNorm * 74.0) * 0.07 +
+    Math.sin(rNorm * 346.0) * 0.068 +
+    Math.sin(rNorm * 890.0) * 0.042
+  let rings = 0.56 + wave + 0.16 * Math.sin(rNorm * 29.0) + 0.13 * Math.sin(rNorm * 15.0)
+  // Cassini Division (crisp navigable gap around 1.48..1.545 R).
+  const cassini = smoothstep(1.472, 1.486, rNorm) * (1 - smoothstep(1.539, 1.553, rNorm))
+  rings *= 1 - 0.945 * cassini
+  // Encke Gap inside the outer A-ring.
+  const encke = smoothstep(1.742, 1.748, rNorm) * (1 - smoothstep(1.758, 1.765, rNorm))
+  rings *= 1 - 0.82 * encke
+  // Subtle optical density step between dense B-ring, medium A-ring, and gossamer inner C-ring.
+  if (rNorm > 1.66) rings *= 0.42
+  if (rNorm < 1.20) rings *= 0.36
+  // Delicate outer F-ring filament.
+  const fDist = (rNorm - 1.935) / 0.016
+  const fRing = Math.exp(-(fDist * fDist)) * 0.44
+  const env = smoothstep(1.068, 1.155, rNorm) * (1 - smoothstep(1.88, 2.015, rNorm))
+  return clamp01(rings * env + fRing)
+}
+
+/**
+ * Computes exact 3D proximity to the nearest planet/moon and Vesper's 3D ring plane.
+ * Pass optional preallocated `out` object (with `normalOut: Vector3`) for zero per-frame allocations.
+ */
+export function getPlanetProximity(sectorIndex, shipPos, out = null) {
+  const bodies = resolveSectorBodies(sectorIndex)
+  let px = 0, py = 0, pz = 0
+  if (shipPos) {
+    if (Array.isArray(shipPos)) {
+      px = shipPos[0] || 0
+      py = shipPos[1] || 0
+      pz = shipPos[2] || 0
+    } else {
+      px = shipPos.x || 0
+      py = shipPos.y || 0
+      pz = shipPos.z || 0
+    }
+  }
+
+  let bestBody = bodies[0]
+  let bestAlt = Infinity
+  let bestDx = 0, bestDy = 1, bestDz = 0
+  let bestDist = 1
+
+  let inRingPlane = false
+  let ringDensity = 0
+
+  for (let i = 0; i < bodies.length; i++) {
+    const body = bodies[i]
+    const dx = px - body.center.x
+    const dy = py - body.center.y
+    const dz = pz - body.center.z
+    const distSq = dx * dx + dy * dy + dz * dz
+    const dist = Math.sqrt(distSq)
+    const alt = dist - body.surfaceRadiusM
+
+    if (alt < bestAlt) {
+      bestAlt = alt
+      bestBody = body
+      bestDx = dx
+      bestDy = dy
+      bestDz = dz
+      bestDist = dist
+    }
+
+    if (body.rings) {
+      const rn = body.rings.normal
+      const planeSigned = dx * rn.x + dy * rn.y + dz * rn.z
+      const planeH = Math.abs(planeSigned)
+      if (planeH < body.rings.halfThicknessM) {
+        const rPlane = Math.sqrt(Math.max(0, distSq - planeSigned * planeSigned))
+        if (rPlane >= body.rings.innerRadiusM && rPlane <= body.rings.outerRadiusM) {
+          const radialDensity = sampleVesperRingDensity(rPlane / body.surfaceRadiusM)
+          const verticalFade = 1 - smoothstep(body.rings.halfThicknessM * 0.18, body.rings.halfThicknessM, planeH)
+          const dVal = radialDensity * verticalFade
+          inRingPlane = true
+          if (dVal > ringDensity) ringDensity = dVal
+        }
+      }
+    }
+  }
+
+  const atmoReach = bestBody.hasAtmosphere ? bestBody.atmosphereHeightM * 1.35 : 0
+  const inAtmosphere = bestBody.hasAtmosphere && bestAlt < atmoReach
+  let atmoIntensity = 0
+  if (inAtmosphere && atmoReach > 1) {
+    const t = clamp01(1 - bestAlt / atmoReach)
+    atmoIntensity = t * t * (3 - 2 * t)
+  }
+
+  const target = out || {
+    bodyId: '',
+    name: '',
+    altitudeM: 0,
+    surfaceRadiusM: 0,
+    orbitalFloorM: 0,
+    inAtmosphere: false,
+    atmoIntensity: 0,
+    inRingPlane: false,
+    ringDensity: 0,
+    normalOut: new THREE.Vector3()
+  }
+
+  if (!target.normalOut) target.normalOut = new THREE.Vector3()
+  if (bestDist > 1e-4) {
+    target.normalOut.set(bestDx / bestDist, bestDy / bestDist, bestDz / bestDist)
+  } else {
+    target.normalOut.set(0, 1, 0)
+  }
+
+  target.bodyId = bestBody.id
+  target.name = bestBody.name
+  target.altitudeM = bestAlt
+  target.surfaceRadiusM = bestBody.surfaceRadiusM
+  target.orbitalFloorM = bestBody.orbitalFloorM
+  target.inAtmosphere = inAtmosphere
+  target.atmoIntensity = atmoIntensity
+  target.inRingPlane = inRingPlane
+  target.ringDensity = ringDensity
+
+  return target
+}
+
+// ---------------------------------------------------------------------------
+// Shared Seam-Free Geometry & GLSL Procedural Math Chunks
+// ---------------------------------------------------------------------------
+
+/**
+ * Creates a SphereGeometry with horizontally flipped U (`u = 1 - u`) while preserving
+ * Three.js's duplicated longitude seam vertices so equirectangular planetary textures
+ * align identically to latlon(t) with ZERO atan mipmap seam line.
+ */
+function createPlanetSphereGeometry(radius, widthSegs, heightSegs) {
+  const geo = new THREE.SphereGeometry(radius, widthSegs, heightSegs)
+  const uv = geo.getAttribute('uv')
+  for (let i = 0; i < uv.count; i++) {
+    uv.setX(i, 1 - uv.getX(i))
+  }
+  uv.needsUpdate = true
+  return geo
+}
+
+// Exact world->local orientation aligning flipped-U SphereGeometry to guide/kepler.png & guide/umbra.png.
+const KEPLER_ORIENT_Q = new THREE.Quaternion()
+  .setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.083)
+  .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -(1.79 - Math.PI * 0.5)))
+
+// Exact world->local orientation aligning flipped-U SphereGeometry to latlon(n) for moons.
+const MOON_ORIENT_Q = new THREE.Quaternion()
+  .setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI * 0.5)
+
+// Exact orientation aligning Vesper's local +Y polar axis to VESPER_RING_AXIS.
+const VESPER_SPHERE_Q = new THREE.Quaternion()
+  .setFromUnitVectors(new THREE.Vector3(0, 1, 0), VESPER_RING_AXIS)
+
+// Exact orientation aligning RingGeometry (XY plane, +Z normal) to VESPER_RING_AXIS.
+const VESPER_RING_Q = new THREE.Quaternion()
+  .setFromUnitVectors(new THREE.Vector3(0, 0, 1), VESPER_RING_AXIS)
+
+// Shared D3D11/ANGLE NaN-safe GLSL math, smooth multi-octave 3D noise, ridged fBm,
+// smooth spherical Voronoi craters, and Mikkelsen dFdx/dFdy surface-gradient bump mapping.
+const GLSL_NOISE_AND_BUMP = `
+const float PI = 3.14159265359;
+
+float safePow(float x, float e) {
+  return x > 1e-4 ? pow(x, e) : 0.0;
+}
+
+float hash31(vec3 p) {
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+
+vec3 hash33(vec3 p) {
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.xxy + p.yxx) * p.zyx);
+}
+
+// A filtered, repeating 3D lattice. The same noise is attached to the local
+// surface at every orbit, with hardware mip filtering at grazing angles.
+uniform highp sampler3D uLattice;
+uniform bool uDetail;
+float noise3(vec3 p) {
+  return texture(uLattice, (p + 0.5) / 64.0).r;
+}
+
+// Orthogonal octave rotation matrix eliminates axis-aligned lattice bias.
+const mat3 OCT_ROT = mat3(
+   0.80,  0.60,  0.00,
+  -0.60,  0.80,  0.00,
+   0.00,  0.00,  1.00
+) * mat3(
+   1.00,  0.00,  0.00,
+   0.00,  0.80,  0.60,
+   0.00, -0.60,  0.80
+);
+
+float fbm3(vec3 p) {
+  if (!uDetail) return noise3(p);
+  float sum = 0.0;
+  float amp = 0.57;
+  for (int i = 0; i < 3; i++) {
+    sum += amp * noise3(p);
+    p = OCT_ROT * p * 2.07 + vec3(13.1, 7.7, 19.3);
+    amp *= 0.5;
+  }
+  return sum;
+}
+
+float ridged3(vec3 p) {
+  if (!uDetail) return 0.78 - abs(noise3(p) - 0.5) * 1.45;
+  float sum = 0.0;
+  float amp = 0.52;
+  float weight = 1.0;
+  for (int i = 0; i < 3; i++) {
+    float n = 1.0 - abs(noise3(p) * 2.0 - 1.0);
+    n = n * n * weight;
+    weight = clamp(n * 1.6, 0.25, 1.0);
+    sum += n * amp;
+    p = OCT_ROT * p * 2.18 + vec3(5.3, 11.7, 3.9);
+    amp *= 0.48;
+  }
+  return sum;
+}
+
+// Smooth circular 3D jittered Voronoi crater profile (bowl depression + subtle uplifted rim).
+float microCraterField(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  float bestD = 2.0;
+  for (int z = -1; z <= 1; z++) {
+    for (int y = -1; y <= 1; y++) {
+      for (int x = -1; x <= 1; x++) {
+        vec3 g = vec3(float(x), float(y), float(z));
+        vec3 rnd = hash33(i + g);
+        vec3 diff = g + (0.18 + 0.64 * rnd) - f;
+        float d = length(diff);
+        if (d < bestD) bestD = d;
+      }
+    }
+  }
+  // Smooth circular impact profile: depressed bowl for r < 0.46, subtle raised lip around 0.52.
+  float bowl = -smoothstep(0.46, 0.04, bestD) * 0.72;
+  float rimAxis = (bestD - 0.48) / 0.11;
+  float rim = exp(-(rimAxis * rimAxis)) * 0.24;
+  return bowl + rim;
+}
+
+// Mikkelsen (2010) tangent-free screen-space surface-gradient normal perturbation with NaN/spike guards.
+vec3 perturbNormal(vec3 N, vec3 pos, float h, float strength) {
+  vec3 dpdx = dFdx(pos);
+  vec3 dpdy = dFdy(pos);
+  float dhdx = dFdx(h);
+  float dhdy = dFdy(h);
+  vec3 r1 = cross(dpdy, N);
+  vec3 r2 = cross(N, dpdx);
+  float det = dot(dpdx, r1);
+  float absDet = max(abs(det), 1e-6);
+  vec3 surfGrad = sign(det) * (dhdx * r1 + dhdy * r2) / absDet;
+  float gLen = length(surfGrad);
+  if (gLen > 3.5) surfGrad *= 3.5 / gLen;
+  return normalize(N - surfGrad * strength);
+}
+`
+
+const GLSL_VESPER_RING_DENSITY = `
+float vesperRingDensity(float rNorm) {
+  float wave = sin(rNorm * 74.0) * 0.07 + sin(rNorm * 346.0) * 0.068 + sin(rNorm * 890.0) * 0.042;
+  float rings = 0.56 + wave + 0.16 * sin(rNorm * 29.0) + 0.13 * sin(rNorm * 15.0);
+  // Crisp Cassini Division gap (1.48..1.545 R).
+  float cassini = smoothstep(1.472, 1.486, rNorm) * (1.0 - smoothstep(1.539, 1.553, rNorm));
+  rings *= (1.0 - 0.945 * cassini);
+  // Encke Gap inside outer A-ring.
+  float encke = smoothstep(1.742, 1.748, rNorm) * (1.0 - smoothstep(1.758, 1.765, rNorm));
+  rings *= (1.0 - 0.82 * encke);
+  if (rNorm > 1.66) rings *= 0.42;
+  if (rNorm < 1.20) rings *= 0.36;
+  // Delicate outer F-ring filament.
+  float fAxis = (rNorm - 1.935) / 0.016;
+  float fRing = exp(-(fAxis * fAxis)) * 0.44;
+  float env = smoothstep(1.068, 1.155, rNorm) * (1.0 - smoothstep(1.88, 2.015, rNorm));
+  return clamp(rings * env + fRing, 0.0, 1.0);
+}
+`
+
+// ---------------------------------------------------------------------------
+// Shared Analytic Rayleigh + Mie BackSide Outer Atmosphere Shell Shader
+// Works seamlessly from deep space AND when flying inside the upper atmosphere!
+// ---------------------------------------------------------------------------
+
+const ATMO_VERT = `
+varying vec3 vWorldPos;
+void main() {
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vWorldPos = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`
+
+const ATMO_FRAG = `
+uniform vec3 uCenter;
+uniform vec3 uSunDir;
+uniform vec3 uSkySunDir;
+uniform vec3 uRayleighColor;
+uniform vec3 uHorizonColor;
+uniform vec3 uSunsetColor;
+uniform float uSurfRadius;
+uniform float uAtmoRadius;
+uniform float uScaleHeight;
+uniform float uIntensity;
+uniform float uMieStrength;
+uniform float uNightAirglow;
+
+varying vec3 vWorldPos;
+
+float safePow(float x, float e) {
+  return x > 1e-4 ? pow(x, e) : 0.0;
+}
+
+void main() {
+  vec3 O = cameraPosition - uCenter;
+  vec3 toBack = vWorldPos - cameraPosition;
+  float distBack = length(toBack);
+  vec3 D = toBack / max(distBack, 1e-4);
+
+  // Exact ray-sphere entry/exit along outer atmosphere shell (continuous when inside or outside!).
+  float b = dot(O, D);
+  float c = dot(O, O) - uAtmoRadius * uAtmoRadius;
+  float disc = max(0.0, b * b - c);
+  float sq = sqrt(disc);
+  float tStart = max(0.0, -b - sq);
+  float tEnd = max(tStart, -b + sq);
+  float segLen = tEnd - tStart;
+  if (segLen < 1.0) discard;
+
+  float atmoThick = max(uAtmoRadius - uSurfRadius, 1.0);
+
+  // 4-sample analytic optical depth integration (zero textures, super fast on Intel UHD 620).
+  float stepLen = segLen / 4.0;
+  float optRayleigh = 0.0;
+  float optInner = 0.0;
+  float optSunset = 0.0;
+  float sunAccum = 0.0;
+
+  for (int i = 0; i < 4; i++) {
+    float t = tStart + (float(i) + 0.5) * stepLen;
+    vec3 p = O + D * t;
+    float rLen = length(p);
+    float alt = max(0.0, rLen - uSurfRadius);
+    float altNorm = clamp(alt / atmoThick, 0.0, 1.0);
+    float edgeFade = 1.0 - altNorm;
+
+    // Exponential atmospheric density profile with crisp inner horizon concentration.
+    float dOuter = exp(-altNorm * uScaleHeight) * edgeFade;
+    float dInner = exp(-altNorm * (uScaleHeight * 3.4)) * edgeFade;
+
+    vec3 pNorm = p / max(rLen, 1.0);
+    float sunDot = dot(pNorm, uSunDir);
+    float dayLit = smoothstep(-0.36, 0.42, sunDot);
+    float termAxis = (sunDot + 0.03) / 0.28;
+    float termBand = exp(-(termAxis * termAxis));
+
+    float sampleWeight = stepLen / atmoThick;
+    optRayleigh += dOuter * (uNightAirglow + (1.0 - uNightAirglow) * dayLit) * sampleWeight;
+    optInner += dInner * (uNightAirglow * 0.85 + (1.0 - uNightAirglow * 0.85) * dayLit) * sampleWeight;
+    optSunset += dOuter * termBand * sampleWeight;
+    sunAccum += dOuter * dayLit * sampleWeight;
+  }
+
+  // Soft exponential transmittance prevents harsh white clipping while preserving rich electric hue.
+  float rayleighT = 1.0 - exp(-optRayleigh * 0.38);
+  float innerT = 1.0 - exp(-optInner * 0.82);
+  float sunsetT = 1.0 - exp(-optSunset * 0.42);
+
+  // Tightly focused forward-scattered Mie sunrise glow peaking directly beneath the visible sky sun!
+  float cosSun = dot(D, uSkySunDir);
+  float mieCore = safePow(max(cosSun, 0.0), 16.0) * 0.85 + safePow(max(cosSun, 0.0), 48.0) * 1.10;
+  float miePhase = mieCore * uMieStrength * 0.58;
+
+  // Blend smoothly toward sunrise gold right under the sun (prevents red+blue=magenta mixing on blue limbs).
+  float sunAlign = clamp(miePhase * (0.45 + 0.55 * clamp(sunAccum, 0.0, 1.0)), 0.0, 0.85);
+  vec3 scatterBase = mix(uRayleighColor, uSunsetColor, sunAlign * 0.65);
+  vec3 col = scatterBase * rayleighT * 0.92;
+  col += mix(uHorizonColor, uSunsetColor, sunAlign * 0.45) * innerT * 0.68;
+  col += uSunsetColor * (sunsetT * 0.14 * mieCore + rayleighT * miePhase * 0.55);
+  col *= uIntensity;
+
+  gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
+}
+`
+
+function createAtmosphereShellMesh(config) {
+  const geo = new THREE.SphereGeometry(config.atmoRadius, config.widthSegs, config.heightSegs)
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+    toneMapped: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uCenter: { value: config.center.clone() },
+      uSunDir: { value: config.sunDir.clone() },
+      uSkySunDir: { value: config.skySunDir.clone() },
+      uRayleighColor: { value: new THREE.Color(config.rayleighColor) },
+      uHorizonColor: { value: new THREE.Color(config.horizonColor) },
+      uSunsetColor: { value: new THREE.Color(config.sunsetColor) },
+      uSurfRadius: { value: config.surfRadius },
+      uAtmoRadius: { value: config.atmoRadius },
+      uScaleHeight: { value: config.scaleHeight },
+      uIntensity: { value: config.intensity },
+      uMieStrength: { value: config.mieStrength },
+      uNightAirglow: { value: config.nightAirglow }
+    },
+    vertexShader: ATMO_VERT,
+    fragmentShader: ATMO_FRAG
+  })
+  const mesh = new THREE.Mesh(geo, mat)
+  mesh.name = config.name
+  mesh.position.copy(config.center)
+  mesh.renderOrder = 2
+  return { mesh, geo, mat }
+}
+
+// ---------------------------------------------------------------------------
+// SECTOR 0 — KEPLER (Surface Sphere + Elevated Cloud Deck + Atmosphere) & TIDE
+// ---------------------------------------------------------------------------
+
+const PLANET_BASE_VERT = `
+varying vec2 vUv;
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
+varying vec3 vLocalDir;
+
+void main() {
+  vUv = uv;
+  vLocalDir = normalize(position);
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vWorldPos = wp.xyz;
+  vWorldNormal = normalize(mat3(modelMatrix) * normal);
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`
+
+const KEPLER_SURFACE_FRAG = `
+uniform sampler2D uTerrain;
+uniform sampler2D uLights;
+uniform sampler2D uWeather;
+uniform vec3 uCenter;
+uniform vec3 uSunDir;
+uniform vec3 uSunLocalDir;
+uniform vec3 uSkySunDir;
+uniform float uTime;
+
+varying vec2 vUv;
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
+varying vec3 vLocalDir;
+
+${GLSL_NOISE_AND_BUMP}
+
+// Let the measured city mask control the distribution. Resolve individual
+// night lights near the camera without a per-pixel Voronoi neighbourhood.
+float organicCityClusters(vec3 dir, float mask, float approach) {
+  float district = noise3(dir * 760.0);
+  float streets = noise3(dir * 4680.0);
+  float arteries = 1.0 - smoothstep(0.0, 0.075, abs(district - 0.54));
+  float lights = smoothstep(0.61, 0.83, streets);
+  float lanes = smoothstep(0.62, 0.96, arteries);
+  return mask * mix(0.72, 0.06 + lanes * 0.83 + lights * 3.2, approach);
+}
+
+void main() {
+  vec3 N = normalize(vWorldNormal);
+  vec3 lDir = normalize(vLocalDir);
+  vec3 toCam = cameraPosition - vWorldPos;
+  float camDist = length(toCam);
+  vec3 V = toCam / max(camDist, 1e-4);
+
+  // True camera altitude + fragment distance LOD (zero horizon moire, razor-sharp below 9 km altitude!).
+  float camAlt = max(0.0, length(cameraPosition - uCenter) - 26000.0);
+  float closeFactor = 1.0 - smoothstep(2200.0, 26000.0, camDist);
+  float altLow = 1.0 - smoothstep(1100.0, 9000.0, camAlt);
+  float lowOrbit = altLow * (1.0 - smoothstep(1200.0, 13000.0, camDist));
+  float ultraClose = (1.0 - smoothstep(950.0, 5200.0, camAlt)) * (1.0 - smoothstep(950.0, 6200.0, camDist));
+
+  // Subtle planetary rotation matching original Kepler drift.
+  vec2 uv = vec2(vUv.x + uTime * 0.000024, vUv.y);
+  vec3 landTex = texture2D(uTerrain, uv).rgb;
+
+  // Accurate linear-space ocean vs continent mask with fractal coastline sharpening at low orbit!
+  float seaRed = 1.0 - smoothstep(0.009, 0.029, landTex.r);
+  float seaBlueDom = smoothstep(0.004, 0.026, landTex.b - landTex.r);
+  float seaRaw = clamp(seaRed * seaBlueDom, 0.0, 1.0);
+
+  // Multi-octave 3D fractal coastline perturbation eliminates blurry 2K shore edges below 9 km!
+  float coastNoiseA = fbm3(lDir * 175.0) - 0.5;
+  float coastNoiseB = fbm3(lDir * 640.0 + vec3(3.7, 8.1, 2.3)) - 0.5;
+  float coastWarp = (coastNoiseA * 0.44 + coastNoiseB * 0.24 * (0.4 + 0.6 * ultraClose)) * lowOrbit;
+  float edgeHalf = mix(0.45, 0.065, lowOrbit);
+  float sea = smoothstep(0.5 - edgeHalf, 0.5 + edgeHalf, seaRaw + coastWarp);
+  float shoalBand = smoothstep(0.18, 0.54, seaRaw + coastWarp * 0.65) * (1.0 - smoothstep(0.58, 0.94, seaRaw + coastWarp * 0.45));
+  float surfLine = smoothstep(0.36, 0.50, sea) * (1.0 - smoothstep(0.50, 0.68, sea)) * lowOrbit;
+
+  // Physically offset cloud-shadow projection cast from the 240 m elevated cloud deck onto surface.
+  vec3 eastT = vec3(-lDir.z, 0.0, lDir.x);
+  float xzLen = length(eastT);
+  eastT = xzLen > 1e-4 ? eastT / xzLen : vec3(1.0, 0.0, 0.0);
+  vec3 northT = normalize(cross(eastT, lDir));
+  float sinTheta = max(sqrt(max(0.0, 1.0 - lDir.y * lDir.y)), 0.16);
+  float sunElev = max(dot(lDir, uSunLocalDir), 0.24);
+  float parallaxArc = (240.0 / 26000.0) / sunElev;
+  vec2 shadowShift = vec2(
+    (dot(uSunLocalDir, eastT) * parallaxArc) / (2.0 * PI * sinTheta),
+    (dot(uSunLocalDir, northT) * parallaxArc) / PI
+  );
+  vec2 cloudUv = uv * vec2(2.0, 1.6) + vec2(0.07 + uTime * 0.000046, 0.015);
+  vec2 shUv = cloudUv + shadowShift * vec2(2.0, 1.6);
+  float cSh1 = texture2D(uWeather, shUv).r;
+  float cSh2 = texture2D(uWeather, shUv * 2.6 + vec2(0.633, 0.35)).r;
+  float cloudShadow = clamp(cSh1 * (0.89 + 0.37 * cSh2) + cSh2 * 0.19, 0.0, 1.0);
+  float cAbove = clamp(texture2D(uWeather, cloudUv).r * 1.15, 0.0, 1.0);
+
+  // Multi-scale physical-meter procedural heightfield (true meters -> physically accurate dFdx/dFdy slopes on R=26000 m!).
+  vec3 waveCoord1 = lDir * 420.0 + vec3(uTime * 0.06, -uTime * 0.04, uTime * 0.05);
+  vec3 waveCoord2 = lDir * 1150.0 + vec3(-uTime * 0.11, uTime * 0.08, -uTime * 0.09);
+  vec3 waveCoord3 = lDir * 2100.0 + vec3(uTime * 0.17, uTime * 0.12, -uTime * 0.14);
+  float oceanWave = fbm3(waveCoord1) * 0.58 + noise3(waveCoord2) * 0.30 + noise3(waveCoord3) * 0.12 * ultraClose;
+  float oceanHeightM = oceanWave * (1.5 + 3.6 * lowOrbit + 1.6 * ultraClose);
+
+  // Sharp multi-octave continental mountain chains, rocky crags, watershed valleys & biome grain.
+  float ridgeMacro = ridged3(lDir * 115.0);
+  float ridgeMid = ridged3(lDir * 390.0 + vec3(ridgeMacro * 0.85));
+  float ridgeFine = ridged3(lDir * 980.0);
+  float canopyGrain = fbm3(lDir * 1850.0);
+  float inland = smoothstep(0.0, 0.42, 1.0 - seaRaw);
+  float landHeightM =
+      ridgeMacro * (30.0 + 64.0 * lowOrbit) * (0.45 + 0.55 * inland)
+    + ridgeMid * (10.0 + 26.0 * lowOrbit)
+    + ridgeFine * (7.2 * lowOrbit + 3.8 * ultraClose)
+    + canopyGrain * (2.2 * ultraClose);
+
+  float surfHeightM = mix(landHeightM, oceanHeightM, sea);
+  vec3 Np = perturbNormal(N, vWorldPos, surfHeightM, 0.64);
+
+  // Rich oceanic sapphire + turquoise reef shelf + crisp fractal surf foam at low orbit.
+  vec3 deepOcean = vec3(0.0035, 0.026, 0.098);
+  vec3 shoalWater = vec3(0.008, 0.088, 0.154);
+  vec3 oceanCol = mix(deepOcean, shoalWater, clamp(shoalBand * 0.92, 0.0, 1.0));
+  oceanCol *= (0.88 + 0.24 * oceanWave);
+  oceanCol = mix(oceanCol, vec3(0.42, 0.64, 0.72), surfLine * (0.45 + 0.55 * canopyGrain) * 0.52);
+
+  // Crisp biome-aware continental micro-albedo synthesis (eliminates 2K texture softness below 9 km!).
+  float lushness = clamp((landTex.g - landTex.r * 0.82) * 6.0, 0.0, 1.0);
+  float aridness = clamp((landTex.r - landTex.g * 0.92) * 4.5, 0.0, 1.0);
+  vec3 baseLand = landTex * vec3(0.56, 0.70, 0.76);
+  vec3 forestDeep = vec3(0.028, 0.088, 0.044) * (0.72 + 0.56 * canopyGrain);
+  vec3 graniteCrag = vec3(0.24, 0.21, 0.18) * (0.68 + 0.64 * ridgeFine);
+  vec3 sandShore = vec3(0.38, 0.33, 0.24) * (0.82 + 0.36 * canopyGrain);
+  vec3 alpineSnow = vec3(0.68, 0.75, 0.82) * (0.88 + 0.24 * ridgeFine);
+
+  float mountainMask = smoothstep(0.36, 0.82, ridgeMacro * 0.68 + ridgeMid * 0.32) * (0.35 + 0.65 * inland);
+  float peakSnow = smoothstep(0.64, 0.88, ridgeMacro * 0.72 + ridgeMid * 0.28 + abs(N.y) * 0.18) * inland;
+  float beachBand = (1.0 - smoothstep(0.0, 0.22, 1.0 - sea)) * (1.0 - sea);
+
+  vec3 procLand = mix(baseLand * (0.68 + 0.64 * ridgeMid), forestDeep, lushness * 0.58 * (1.0 - mountainMask));
+  procLand = mix(procLand, graniteCrag, mountainMask * (0.55 + 0.30 * aridness));
+  procLand = mix(procLand, sandShore, beachBand * 0.62);
+  procLand = mix(procLand, alpineSnow, peakSnow * 0.58);
+  // Subtle micro-valley ambient occlusion between ridges.
+  float landAO = 0.72 + 0.28 * smoothstep(0.08, 0.58, ridgeMacro * 0.6 + ridgeMid * 0.4);
+  vec3 landMicro = mix(
+    baseLand * (0.74 + 0.48 * ridgeMacro),
+    procLand * landAO,
+    clamp(0.24 + 0.76 * lowOrbit, 0.0, 1.0)
+  );
+  vec3 albedo = mix(landMicro, oceanCol, sea);
+
+  // Sunrise terminator & direct solar illumination (stronger relief shading on landmass slopes!).
+  float ndlGeom = dot(N, uSunDir);
+  float ndlBump = max(0.0, dot(Np, uSunDir));
+  float day = smoothstep(-0.09, 0.24, ndlGeom);
+  float reliefWeight = mix(0.62, 0.88, lowOrbit * (1.0 - sea));
+  float sunLight = mix(ndlGeom > 0.0 ? ndlGeom : 0.0, ndlBump, reliefWeight) * smoothstep(-0.06, 0.14, ndlGeom);
+  float shadowAtten = 1.0 - cloudShadow * 0.60 * smoothstep(0.0, 0.22, ndlGeom);
+
+  // Clean sunlit ivory-gold solar tint near sunrise terminator.
+  float termAxis = (ndlGeom - 0.03) / 0.15;
+  float termGlow = exp(-(termAxis * termAxis));
+  vec3 sunColor = mix(vec3(1.0, 0.98, 0.96), vec3(1.0, 0.78, 0.56), termGlow * 0.38);
+
+  // Shimmering dual-lobe ocean specular sun-glint (crisp waves up close + iconic orbital glint).
+  vec3 H = normalize(uSunDir + V);
+  float ndh = max(0.0, dot(Np, H));
+  float ndv = clamp(dot(N, V), 0.0, 1.0);
+  float fresnelWater = 0.03 + 0.97 * safePow(1.0 - max(0.0, dot(Np, V)), 5.0);
+  float specSharp = safePow(ndh, mix(46.0, 135.0, closeFactor)) * 1.55;
+  float specBroad = safePow(ndh, 16.0) * 0.34;
+  vec3 oceanGlint = mix(vec3(0.62, 0.88, 1.0), vec3(1.0, 0.84, 0.62), termGlow * 0.45)
+                  * (specSharp + specBroad) * (0.35 + 0.65 * fresnelWater)
+                  * sea * shadowAtten * smoothstep(-0.04, 0.18, ndlGeom);
+
+  // Ambient orbital fill & earthshine.
+  vec3 ambient = mix(vec3(0.004, 0.011, 0.030), vec3(0.042, 0.108, 0.215), day);
+  vec3 lit = albedo * (sunColor * (0.28 + 2.65 * sunLight) * shadowAtten * day + ambient) + oceanGlint;
+
+  // Photorealistic golden nocturnal city lights (8K lights.webp warped organically + smooth circular clusters).
+  vec2 cityWarp = vec2(fbm3(lDir * 420.0) - 0.5, fbm3(lDir * 420.0 + vec3(7.1, 3.3, 5.9)) - 0.5) * 0.00055 * closeFactor;
+  float nightTex = texture2D(uLights, uv + cityWarp).r;
+  float cityMask = smoothstep(0.12, 0.91, nightTex) * nightTex;
+  float cityEnergy = organicCityClusters(lDir, cityMask, closeFactor) * (1.0 - 0.72 * cAbove) * (1.0 - day);
+  vec3 cityColor = mix(vec3(1.75, 0.78, 0.22), vec3(2.40, 1.62, 0.84), clamp(cityEnergy * 0.55, 0.0, 1.0));
+  lit += cityColor * cityEnergy * mix(1.12, 0.63, lowOrbit);
+
+  // Polar emerald-cyan twilight aurora ribbon along high-latitude night limb.
+  float lat = abs(N.y);
+  float auroraBand = smoothstep(0.64, 0.82, lat) * (1.0 - smoothstep(0.85, 0.96, lat));
+  float curtain = 0.5 + 0.5 * sin(uv.x * 48.0 + uTime * 0.22 + sin(uv.x * 19.0 - uTime * 0.08) * 2.2);
+  float curtainFine = 0.5 + 0.5 * sin(uv.x * 112.0 - uTime * 0.34);
+  float auroraMask = 0.25 * auroraBand * (curtain * curtain * 0.75 + curtainFine * 0.25) * (1.0 - day);
+  lit += vec3(0.05, 0.88, 0.66) * auroraMask * 0.55 * exp(-ndv * 2.2);
+
+  // Pure luminous Rayleigh sapphire-cyan aerial perspective & horizon blend (zero magenta fringe!).
+  float scatter = safePow(1.0 - ndv, 2.5);
+  float limbEdge = exp(-ndv * 8.8);
+  float sunViewCos = max(0.0, dot(-V, uSkySunDir));
+  float mieRim = safePow(sunViewCos, 16.0) * 0.65;
+  vec3 atmoDay = vec3(0.032, 0.26, 0.72) * scatter * (0.34 + 0.96 * day);
+  lit += atmoDay;
+  float aerial = (1.0 - exp(-camDist * 0.000051)) * (0.08 + 0.51 * day);
+  lit = mix(lit, vec3(0.05, 0.20, 0.51), aerial);
+  vec3 horizonHaze = mix(vec3(0.06, 0.44, 0.98), vec3(0.32, 0.80, 1.0), 0.42 + 0.58 * day);
+  horizonHaze = mix(horizonHaze, vec3(1.0, 0.86, 0.64), clamp(mieRim * 0.65, 0.0, 0.75));
+  lit = mix(lit, horizonHaze, limbEdge * (0.42 + 0.46 * day));
+
+  gl_FragColor = vec4(max(lit, vec3(0.0)), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`
+
+const KEPLER_CLOUDS_FRAG = `
+uniform sampler2D uWeather;
+uniform vec3 uCenter;
+uniform vec3 uSunDir;
+uniform vec3 uSunLocalDir;
+uniform float uTime;
+
+varying vec2 vUv;
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
+varying vec3 vLocalDir;
+
+${GLSL_NOISE_AND_BUMP}
+
+void main() {
+  vec3 N = normalize(vWorldNormal);
+  vec3 lDir = normalize(vLocalDir);
+  vec3 toCam = cameraPosition - vWorldPos;
+  float camDist = length(toCam);
+  vec3 V = toCam / max(camDist, 1e-4);
+  float ndv = clamp(dot(N, V), 0.0, 1.0);
+
+  float camAlt = max(0.0, length(cameraPosition - uCenter) - 26240.0);
+  float closeFactor = 1.0 - smoothstep(1800.0, 24000.0, camDist);
+  float cloudClose = (1.0 - smoothstep(700.0, 6000.0, camAlt)) * (1.0 - smoothstep(900.0, 7500.0, camDist));
+
+  // Drifting multi-octave 4K cloud deck + domain-warped cumulus micro-billows below 6 km!
+  vec2 uv = vec2(vUv.x + uTime * 0.000024, vUv.y);
+  vec2 st = uv * vec2(2.0, 1.6) + vec2(0.07 + uTime * 0.000046, 0.015);
+
+  float billow = fbm3(lDir * 320.0 + vec3(uTime * 0.012, 0.0, -uTime * 0.009));
+  float wispMid = fbm3(lDir * 980.0 - vec3(billow * 1.4, uTime * 0.018, uTime * 0.014));
+  float wispFine = fbm3(lDir * 2450.0 + vec3(wispMid * 1.6));
+
+  vec2 uvWarp = vec2(billow - 0.5, wispMid - 0.5) * 0.0038 * cloudClose;
+  float cBase = texture2D(uWeather, st + uvWarp).r;
+  float cFine = texture2D(uWeather, (st + uvWarp) * 2.6 + vec2(0.633, 0.35)).r;
+  float cRaw = clamp(cBase * (0.89 + 0.37 * cFine) + cFine * 0.19, 0.0, 1.0);
+
+  // Carve razor-sharp billowing cauliflower cumulus edges below 6 km altitude!
+  float cumulusField = billow * 0.52 + wispMid * 0.32 + wispFine * 0.16;
+  float eroded = cRaw * mix(1.0, 0.72 + 0.54 * billow + 0.16 * wispMid, closeFactor * 0.75)
+               + (cumulusField - 0.52) * 0.52 * cloudClose;
+  float loEdge = mix(0.027, 0.085, cloudClose);
+  float hiEdge = mix(0.88, 0.80, cloudClose);
+  float density = smoothstep(loEdge, hiEdge, eroded);
+  // Translucent cirrus connects isolated puffs into much larger weather fronts.
+  density = max(density, (0.12 + 0.17 * wispMid) * smoothstep(0.025, 0.43, cBase + cFine * 0.22));
+  if (density < 0.015) discard;
+
+  // Sculpted volumetric cloud-top micro-normals (physical meters) + directional sun-tap relief!
+  float cloudHeightM = (density * 24.0 + cumulusField * 30.0 + wispFine * 7.5) * cloudClose;
+  vec3 Nc = perturbNormal(N, vWorldPos, cloudHeightM, 0.85);
+
+  vec3 eastT = vec3(-lDir.z, 0.0, lDir.x);
+  float xzLen = length(eastT);
+  eastT = xzLen > 1e-4 ? eastT / xzLen : vec3(1.0, 0.0, 0.0);
+  vec3 northT = normalize(cross(eastT, lDir));
+  vec2 sunTap = vec2(dot(uSunLocalDir, eastT), dot(uSunLocalDir, northT)) * 0.0022;
+  float cSun = texture2D(uWeather, st + uvWarp + sunTap).r;
+  float relief = clamp((cBase - cSun) * 2.2 + (cumulusField - 0.5) * (0.45 + 0.65 * cloudClose), -0.40, 0.75);
+
+  float ndlGeom = dot(N, uSunDir);
+  float ndlCloud = mix(max(0.0, ndlGeom), max(0.0, dot(Nc, uSunDir)), 0.55 * cloudClose);
+  float day = smoothstep(-0.04, 0.28, ndlGeom);
+  float termAxis = (ndlGeom - 0.02) / 0.15;
+  float termGlow = exp(-(termAxis * termAxis));
+
+  // Luminous silver-white cumulus crests, cool shaded undersides & subtle sunrise terminator rims.
+  vec3 cloudShade = mix(vec3(0.26, 0.38, 0.58), vec3(0.88, 0.97, 1.08), smoothstep(-0.25, 0.55, relief));
+  vec3 dayTop = cloudShade * (0.80 + 0.34 * smoothstep(0.05, 0.95, density) + 0.26 * relief);
+  vec3 sunsetTint = vec3(0.96, 0.74, 0.52) * termGlow * (0.50 + 0.50 * max(0.0, relief));
+  vec3 nightCloud = vec3(0.016, 0.036, 0.072) * (0.65 + 0.35 * density);
+
+  vec3 col = mix(nightCloud, dayTop * (0.41 + 1.08 * ndlCloud), day) + sunsetTint * 0.10;
+  // Crisp sapphire-cyan atmospheric scatter tint at grazing horizon angles.
+  col = mix(col, vec3(0.20, 0.66, 1.0) * (0.24 + 0.76 * day), exp(-ndv * 7.2) * 0.62);
+
+  // Soft horizon feathering eliminates hard geometric cloud-shell edge.
+  float path = 1.0 - exp(-camDist * 0.000075);
+  col = mix(col, vec3(0.095, 0.31, 0.68) * (0.28 + 0.72 * day), path * 0.58);
+  float alpha = clamp(density * smoothstep(0.0, 0.15, ndv) * 0.95, 0.0, 0.96);
+
+  gl_FragColor = vec4(max(col, vec3(0.0)), alpha);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`
+
+const TIDE_MOON_FRAG = `
+uniform sampler2D uRock;
+uniform vec3 uSunDir;
+uniform vec3 uPlanetBounceDir;
+
+varying vec2 vUv;
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
+varying vec3 vLocalDir;
+
+${GLSL_NOISE_AND_BUMP}
+
+void main() {
+  vec3 N = normalize(vWorldNormal);
+  vec3 lDir = normalize(vLocalDir);
+  vec3 toCam = cameraPosition - vWorldPos;
+  float camDist = length(toCam);
+  vec3 V = toCam / max(camDist, 1e-4);
+
+  float closeFactor = 1.0 - smoothstep(500.0, 9500.0, camDist);
+
+  vec3 rockTex = texture2D(uRock, vUv).rgb;
+
+  // Continuous triplanar-free 3D lunar micro-craters & dusty regolith grit (razor-sharp up close).
+  float cratersMacro = microCraterField(lDir * 22.0);
+  float cratersMicro = microCraterField(lDir * 72.0);
+  float regolith = fbm3(lDir * 145.0);
+  float heightField = cratersMacro * 0.52 + cratersMicro * 0.26 * (0.30 + 0.70 * closeFactor) + regolith * 0.22;
+
+  vec3 Np = perturbNormal(N, vWorldPos, heightField, 0.30 + 0.44 * closeFactor);
+
+  // Albedo modulation from craters (slightly darker basalt crater floors, brighter ejecta rims).
+  vec3 albedo = rockTex * vec3(0.96, 0.93, 0.89) * (0.82 + 0.34 * regolith + 0.20 * cratersMacro);
+
+  // Airless lunar terminator with powdery Oren-Nayar backscatter.
+  float horizonVis = smoothstep(-0.08, 0.12, dot(N, uSunDir));
+  float ndl = max(0.0, dot(Np, uSunDir)) * horizonVis;
+  float ndv = clamp(dot(N, V), 0.0, 1.0);
+  float powder = safePow(ndl, 0.66) * (0.90 + 0.24 * (1.0 - ndv));
+
+  // Cool sapphire planetshine from Kepler illuminating Tide's night hemisphere.
+  float bounce = smoothstep(-0.25, 0.85, dot(Np, uPlanetBounceDir));
+  vec3 nightFill = vec3(0.008, 0.019, 0.038) * (0.42 + 0.88 * bounce);
+
+  vec3 lit = albedo * (vec3(1.0, 0.95, 0.88) * powder * 2.15 + nightFill);
+  // Crisp grazing sunlit dust rim.
+  lit += vec3(0.26, 0.44, 0.62) * safePow(1.0 - ndv, 4.6) * ndl * 0.65;
+
+  gl_FragColor = vec4(max(lit, vec3(0.0)), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`
+
+// ---------------------------------------------------------------------------
+// SECTOR 1 — VESPER (Gas Giant + 3D Fly-Through Rings + Atmosphere) & RIME
+// ---------------------------------------------------------------------------
+
+const VESPER_SURFACE_FRAG = `
+uniform sampler2D uSaturn;
+uniform sampler2D uWeather;
+uniform vec3 uSunDir;
+uniform vec3 uRingAxis;
+uniform float uTime;
+
+varying vec2 vUv;
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
+varying vec3 vLocalDir;
+
+${GLSL_NOISE_AND_BUMP}
+${GLSL_VESPER_RING_DENSITY}
+
+void main() {
+  vec3 N = normalize(vWorldNormal);
+  vec3 lDir = normalize(vLocalDir);
+  vec3 toCam = cameraPosition - vWorldPos;
+  float camDist = length(toCam);
+  vec3 V = toCam / max(camDist, 1e-4);
+  float ndv = clamp(dot(N, V), 0.0, 1.0);
+
+  float closeFactor = 1.0 - smoothstep(3000.0, 38000.0, camDist);
+
+  // Vesper sphere's local +Y IS the ring/polar axis, so vUv.y is true axial latitude!
+  float lat = vUv.y;
+
+  // Differential zonal jet-stream wind shearing (equator rotates faster than polar belts).
+  float jetShear = sin(lat * 26.0) * 0.012 + cos(lat * 11.0) * 0.007;
+  float windDrift = uTime * (0.00018 + 0.00024 * cos((lat - 0.5) * PI));
+
+  // Domain-warped 3D turbulent eddies & Kelvin-Helmholtz cloud filaments (zero blurry close-up pixels!).
+  vec3 bandPos = vec3(lDir.x * 8.0, lDir.y * 38.0, lDir.z * 8.0) + vec3(windDrift * 14.0, 0.0, -windDrift * 10.0);
+  float warpA = fbm3(bandPos);
+  float warpB = fbm3(bandPos * 2.4 + vec3(warpA * 2.2, warpA * 0.6, -warpA * 1.8));
+  float fineFilaments = fbm3(vec3(lDir.x * 26.0, lDir.y * 120.0, lDir.z * 26.0) + vec3(warpB * 3.1, 0.0, warpA * 2.5));
+
+  vec2 guv = vec2(vUv.x + windDrift + jetShear + (warpA - 0.5) * 0.025, clamp(lat + (warpB - 0.5) * 0.014, 0.004, 0.996));
+  vec3 atmTex = texture2D(uSaturn, guv).rgb;
+  float gasStreak = texture2D(uWeather, vec2(guv.x * 1.4, guv.y * 5.2)).r;
+
+  // Subtle convective cloud-deck relief near terminator & up close.
+  float stormH = warpB * 0.55 + fineFilaments * 0.45;
+  vec3 Np = perturbNormal(N, vWorldPos, stormH, 0.08 + 0.22 * closeFactor);
+
+  // Rich mahogany-ochre / golden-butterscotch / warm cream gas bands matching guide/vesper.png!
+  vec3 bands = atmTex * vec3(0.68, 0.44, 0.28) * (0.84 + 0.32 * fineFilaments)
+             + vec3(0.075, 0.045, 0.022) * gasStreak * (0.65 + 0.70 * warpB);
+
+  // Analytic ring-on-planet shadow projection (lets golden sunlight slice through Cassini & Encke gaps!).
+  float ringShadow = 1.0;
+  float denom = dot(uSunDir, uRingAxis);
+  if (abs(denom) > 0.005) {
+    float k = -dot(N, uRingAxis) / denom;
+    if (k > 0.0) {
+      float rHit = length(N + uSunDir * k);
+      if (rHit > 1.068 && rHit < 2.023) {
+        ringShadow = 1.0 - 0.84 * vesperRingDensity(rHit);
+      }
+    }
+  }
+
+  float ndl = dot(Np, uSunDir);
+  float litDay = safePow(max(0.0, ndl * 0.85 + 0.15), 1.35);
+  float softTerm = smoothstep(-0.22, 0.24, dot(N, uSunDir));
+
+  vec3 nightAmbient = vec3(0.014, 0.008, 0.006);
+  vec3 lit = bands * (0.032 + 1.68 * litDay * ringShadow * softTerm) + nightAmbient;
+
+  // Luminous golden-amber atmospheric Mie limb glow uniting sphere with outer golden shell.
+  float limb = exp(-ndv * 5.6);
+  lit += vec3(1.15, 0.58, 0.18) * limb * (0.28 + 0.72 * softTerm) * 0.96;
+
+  gl_FragColor = vec4(max(lit, vec3(0.0)), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`
+
+const VESPER_RING_VERT = `
+varying vec3 vLocalPos;
+varying vec3 vWorldPos;
+
+void main() {
+  vLocalPos = position;
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vWorldPos = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`
+
+const VESPER_RING_FRAG = `
+uniform vec3 uCenter;
+uniform vec3 uSunDir;
+uniform vec3 uSkySunDir;
+uniform vec3 uRingAxis;
+uniform float uPlanetRadius;
+uniform float uTime;
+
+varying vec3 vLocalPos;
+varying vec3 vWorldPos;
+
+${GLSL_NOISE_AND_BUMP}
+${GLSL_VESPER_RING_DENSITY}
+
+void main() {
+  // Exact radial distance in Vesper radii from interpolated 3D ring plane coordinates.
+  float rWorld = length(vLocalPos.xy);
+  float rNorm = rWorld / uPlanetRadius;
+  if (rNorm <= 1.068 || rNorm >= 2.023) discard;
+
+  float baseDensity = vesperRingDensity(rNorm);
+  if (baseDensity < 0.006) discard;
+
+  vec3 toFrag = vWorldPos - cameraPosition;
+  float camDist = length(toFrag);
+  vec3 viewDir = toFrag / max(camDist, 1e-4);
+  float closeFactor = 1.0 - smoothstep(2500.0, 26000.0, camDist);
+
+  // Keplerian azimuthal orbital swirl + sparkling ice-crystal micro-glints when flying close!
+  float theta = atan(vLocalPos.y, vLocalPos.x + 1e-5);
+  float keplerOmega = 0.018 / safePow(rNorm, 1.5);
+  float swirlAngle = theta + uTime * keplerOmega;
+
+  // Fine radial micro-ringlets + orbital ice dust clumping (seamless circular coordinates!).
+  vec3 ringCoord = vec3(cos(swirlAngle) * rNorm * 14.0, sin(swirlAngle) * rNorm * 14.0, rNorm * 42.0);
+  float microBands = 0.84 + 0.16 * sin(rNorm * 1650.0 + noise3(ringCoord) * 2.5);
+  float iceClumps = fbm3(ringCoord * 2.2);
+  float iceSparkle = safePow(noise3(vec3(cos(swirlAngle * 3.0), sin(swirlAngle * 3.0), rNorm * 8.0) * 85.0), 10.0)
+                   * closeFactor * 2.6;
+
+  float alpha = clamp(baseDensity * mix(1.0, microBands * (0.76 + 0.44 * iceClumps), 0.55 + 0.45 * closeFactor), 0.0, 0.94);
+
+  // Analytic planet-on-ring eclipse shadow (Vesper's sphere casting curved umbra across rings).
+  vec3 relP = (vWorldPos - uCenter) / uPlanetRadius;
+  float proj = dot(relP, uSunDir);
+  float perp = length(relP - uSunDir * proj);
+  float umbra = proj < 0.0 ? smoothstep(0.955, 1.045, perp) : 1.0;
+  // Subtle copper-amber atmospheric refraction rim right along the eclipse penumbra edge.
+  float penumbraAxis = (perp - 1.0) / 0.055;
+  float penumbraRim = proj < 0.0 ? exp(-(penumbraAxis * penumbraAxis)) * 0.45 : 0.0;
+
+  // Rich warm champagne-gold / toasted-amber linear ice palette (preserves golden chroma through ACES!).
+  vec3 colC = vec3(0.36, 0.23, 0.15);
+  vec3 colB = vec3(0.84, 0.54, 0.26);
+  vec3 colA = vec3(0.66, 0.41, 0.20);
+  vec3 ringAlbedo = mix(colC, colB, smoothstep(1.14, 1.24, rNorm));
+  ringAlbedo = mix(ringAlbedo, colA, smoothstep(1.50, 1.56, rNorm));
+  ringAlbedo *= (0.84 + 0.24 * sin(rNorm * 92.0) * 0.5 + 0.18 * iceClumps);
+
+  // Forward-scattered golden backlit glow when viewing rings toward the sun.
+  float forwardDot = max(0.0, dot(viewDir, uSkySunDir));
+  float forwardScatter = safePow(forwardDot, 5.0) * 0.62 + safePow(forwardDot, 16.0) * 0.52;
+  float backScatter = 0.18 * safePow(max(0.0, -dot(viewDir, uSunDir)), 3.0);
+
+  vec3 sunLit = ringAlbedo * (0.045 + (1.02 + forwardScatter + backScatter) * umbra)
+              + vec3(0.95, 0.42, 0.14) * penumbraRim * ringAlbedo
+              + vec3(1.0, 0.84, 0.58) * iceSparkle * umbra;
+
+  // Softly feather grazing knife-edge fade right inside ±90 m of the geometric ring plane so fly-through feels volumetric.
+  float camPlaneDist = abs(dot(cameraPosition - uCenter, uRingAxis));
+  float grazingFade = smoothstep(0.008, 0.085, abs(dot(viewDir, uRingAxis)) + clamp(camPlaneDist / 450.0, 0.0, 1.0));
+  alpha *= (0.28 + 0.72 * grazingFade);
+
+  gl_FragColor = vec4(max(sunLit, vec3(0.0)), alpha);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`
+
+const RIME_MOON_FRAG = `
+uniform sampler2D uRock;
+uniform vec3 uSunDir;
+uniform vec3 uPlanetBounceDir;
+
+varying vec2 vUv;
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
+varying vec3 vLocalDir;
+
+${GLSL_NOISE_AND_BUMP}
+
+void main() {
+  vec3 N = normalize(vWorldNormal);
+  vec3 lDir = normalize(vLocalDir);
+  vec3 toCam = cameraPosition - vWorldPos;
+  float camDist = length(toCam);
+  vec3 V = toCam / max(camDist, 1e-4);
+  float ndv = clamp(dot(N, V), 0.0, 1.0);
+
+  float closeFactor = 1.0 - smoothstep(600.0, 11000.0, camDist);
+
+  vec3 rockTex = texture2D(uRock, vUv).rgb;
+
+  // Photorealistic Europa/Enceladus tectonic ice lineae + frosted impact craters (zero fake neon night glow!).
+  float warp = fbm3(lDir * 4.5);
+  float plateMask = smoothstep(0.32, 0.74, fbm3(lDir * 2.8 + vec3(3.2, 1.7, 8.4)));
+  float crackA = 1.0 - abs(noise3(lDir * 9.5 + vec3(warp * 1.1)) * 2.0 - 1.0);
+  float crackB = 1.0 - abs(noise3(lDir * 23.0 - vec3(warp * 1.4)) * 2.0 - 1.0);
+  float fissure = clamp((safePow(crackA, 26.0) * 1.15 + safePow(crackB, 30.0) * 0.85) * (0.35 + 0.65 * plateMask), 0.0, 1.0);
+  float craters = microCraterField(lDir * 24.0) * 0.44 + microCraterField(lDir * 78.0) * 0.22 * closeFactor;
+  float frostGrain = fbm3(lDir * 150.0);
+
+  float heightField = craters - fissure * 0.42 + frostGrain * 0.16;
+  vec3 Np = perturbNormal(N, vWorldPos, heightField, 0.28 + 0.46 * closeFactor);
+
+  // Glacial frost-ivory crust with delicate cyan-mineral tectonic stress trenches (strictly lit by sun & planetshine).
+  vec3 frostCrust = rockTex * vec3(0.86, 0.92, 0.98) * (0.86 + 0.28 * frostGrain);
+  vec3 cryoTrench = vec3(0.24, 0.56, 0.76);
+  vec3 albedo = mix(frostCrust, cryoTrench, fissure * 0.72);
+
+  float horizonVis = smoothstep(-0.08, 0.14, dot(N, uSunDir));
+  float ndl = max(0.0, dot(Np, uSunDir)) * horizonVis;
+
+  // Crystalline ice specular sheen on sunlit frost facets.
+  vec3 H = normalize(uSunDir + V);
+  float specFrost = safePow(max(0.0, dot(Np, H)), 42.0) * (0.45 + 0.55 * (1.0 - fissure)) * horizonVis;
+
+  // Subtle warm honey-gold planetshine bounce from Vesper on the planet-facing hemisphere.
+  float vesperBounce = smoothstep(-0.22, 0.88, dot(Np, uPlanetBounceDir));
+  vec3 planetFill = vec3(0.042, 0.028, 0.018) * (0.28 + 0.78 * vesperBounce);
+
+  vec3 lit = albedo * (vec3(1.0, 0.95, 0.88) * safePow(ndl, 0.68) * 1.85 + planetFill)
+           + vec3(0.76, 0.92, 1.0) * specFrost * 0.48;
+
+  // Crisp icy grazing rim scatter on sunlit limb.
+  lit += vec3(0.46, 0.72, 0.90) * safePow(1.0 - ndv, 4.4) * (0.08 + 0.92 * horizonVis) * 0.45;
+
+  gl_FragColor = vec4(max(lit, vec3(0.0)), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`
+
+// ---------------------------------------------------------------------------
+// SECTOR 2 — UMBRA (Iron Desert World + Crimson Dust-Scatter Atmosphere)
+// ---------------------------------------------------------------------------
+
+const UMBRA_SURFACE_FRAG = `
+uniform sampler2D uMars;
+uniform sampler2D uWeather;
+uniform vec3 uCenter;
+uniform vec3 uSunDir;
+uniform float uTime;
+
+varying vec2 vUv;
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
+varying vec3 vLocalDir;
+
+${GLSL_NOISE_AND_BUMP}
+
+void main() {
+  vec3 N = normalize(vWorldNormal);
+  vec3 lDir = normalize(vLocalDir);
+  vec3 toCam = cameraPosition - vWorldPos;
+  float camDist = length(toCam);
+  vec3 V = toCam / max(camDist, 1e-4);
+  float ndv = clamp(dot(N, V), 0.0, 1.0);
+
+  // Altitude + distance-aware low-orbit geology blend (razor-sharp iron canyons & mesas below 9 km!).
+  float camAlt = max(0.0, length(cameraPosition - uCenter) - 24000.0);
+  float closeFactor = 1.0 - smoothstep(2400.0, 28000.0, camDist);
+  float lowOrbit = (1.0 - smoothstep(1100.0, 9000.0, camAlt)) * (1.0 - smoothstep(1200.0, 13000.0, camDist));
+  float ultraClose = (1.0 - smoothstep(950.0, 5000.0, camAlt)) * (1.0 - smoothstep(950.0, 6200.0, camDist));
+
+  // Seam-free Mars/Umbra UV framing (strictly clamped V prevents any polar wrap stripe across the disk!).
+  vec2 baseUv = vec2(vUv.x + uTime * 0.000018, vUv.y);
+  vec2 marsUv = vec2(baseUv.x * 1.18 - 0.08, clamp(baseUv.y * 0.92 + 0.04, 0.012, 0.988));
+  vec3 marsTex = texture2D(uMars, marsUv).rgb;
+
+  // Multi-scale Martian geology: Valles-Marineris rifts, smooth terraced mesa benches, jagged rock crags & dunes!
+  vec3 warpV = vec3(fbm3(lDir * 14.0), fbm3(lDir * 14.0 + vec3(5.2, 2.7, 9.1)), fbm3(lDir * 14.0 - vec3(3.8, 7.4, 1.9)));
+  float canyons = ridged3(lDir * 26.0 + warpV * 1.65);
+  float escarpments = ridged3(lDir * 120.0 + warpV * 2.0);
+  float rockCrags = ridged3(lDir * 360.0 + vec3(escarpments * 0.9));
+  float windRipples = fbm3(lDir * 920.0 + vec3(warpV.x * 2.2, warpV.y * 0.8, warpV.z * 2.2));
+
+  // Smooth continuous sedimentary mesa terracing (floor-free analytic stairstep: x - sin(2*PI*x)/(2*PI)).
+  float benchPhase = canyons * 4.5 + fbm3(lDir * 42.0) * 1.3;
+  float mesaTerrace = (benchPhase - sin(benchPhase * 2.0 * PI) * 0.13) * 0.22;
+  float strataBands = 0.5 + 0.5 * sin(benchPhase * 2.0 * PI * 1.8 + escarpments * 3.0);
+
+  // Balanced physical-meter terrain heightfield -> silky-smooth razor-crisp cliff slopes (zero 2x2 dFdx/dFdy quad noise!).
+  float terrainHeightM =
+      mesaTerrace * (54.0 + 74.0 * lowOrbit)
+    + escarpments * (12.0 + 25.0 * lowOrbit)
+    + rockCrags * (6.8 * lowOrbit + 3.6 * ultraClose)
+    + windRipples * (1.8 * ultraClose);
+
+  vec3 Np = perturbNormal(N, vWorldPos, terrainHeightM, 1.0);
+
+  // Drifting dual-layer translucent iron-dust storm veil (mid-latitude band ONLY — zero polar cap wrap seam!).
+  float dustVa = 0.18 + 0.64 * abs(fract(baseUv.y * 1.45 + 0.12 - uTime * 0.00003) * 2.0 - 1.0);
+  float dustVb = 0.18 + 0.64 * abs(fract(baseUv.y * 2.75 + 0.48 + uTime * 0.00004) * 2.0 - 1.0);
+  vec2 dustUvA = vec2(baseUv.x * 2.2 + uTime * 0.00008, dustVa);
+  vec2 dustUvB = vec2(baseUv.x * 4.4 - uTime * 0.00012, dustVb);
+  float veil = texture2D(uWeather, dustUvA).r * 0.62 + texture2D(uWeather, dustUvB).r * 0.38;
+  float dustWisp = fbm3(lDir * 36.0 + vec3(uTime * 0.006, 0.0, -uTime * 0.005));
+  float veilSoft = smoothstep(0.28, 0.90, veil * (0.68 + 0.56 * dustWisp));
+
+  // Rich burnt terracotta / stratified sandstone mesa / dark iron-basalt canyon micro-albedo!
+  vec3 baseDesert = marsTex * vec3(0.62, 0.24, 0.14);
+  vec3 basaltBedrock = vec3(0.11, 0.038, 0.028) * (0.72 + 0.56 * rockCrags);
+  vec3 ochreStrata = vec3(0.66, 0.28, 0.14) * (0.75 + 0.50 * strataBands);
+  vec3 rustSand = vec3(0.76, 0.36, 0.19) * (0.82 + 0.36 * windRipples);
+
+  float canyonWall = smoothstep(0.26, 0.78, escarpments * 0.65 + rockCrags * 0.35);
+  float deepTrench = 1.0 - smoothstep(0.10, 0.48, canyons);
+  vec3 procRock = mix(baseDesert * (0.72 + 0.56 * strataBands), ochreStrata, canyonWall * 0.58);
+  procRock = mix(procRock, basaltBedrock, clamp(deepTrench * 0.72 + (1.0 - rockCrags) * 0.24, 0.0, 0.82));
+  procRock = mix(procRock, rustSand, smoothstep(0.58, 0.92, canyons) * (1.0 - canyonWall * 0.5) * 0.42);
+
+  // Subtle ambient occlusion inside fractured canyon walls & stratified ledges.
+  float canyonAO = 0.64 + 0.36 * smoothstep(0.06, 0.55, canyons * 0.55 + escarpments * 0.45);
+  vec3 desertCol = mix(
+    baseDesert * (0.74 + 0.38 * canyons) * mix(0.66, 1.0, smoothstep(0.18, 0.75, canyons)),
+    procRock * canyonAO,
+    clamp(0.20 + 0.80 * lowOrbit, 0.0, 1.0)
+  );
+  vec3 dustVeilCol = vec3(0.42, 0.18, 0.10) * veilSoft * mix(0.40, 0.22, lowOrbit);
+  vec3 albedo = desertCol + dustVeilCol;
+
+  // Dramatic left-facing sunlight + crisp iron-canyon terminator relief & moody shaded right hemisphere.
+  float ndlGeom = dot(N, uSunDir);
+  float ndlBump = max(0.0, dot(Np, uSunDir));
+  float sunFactor = safePow(smoothstep(-0.30, 0.92, ndlGeom), 1.32);
+  float reliefLit = mix(max(0.0, ndlGeom), ndlBump, mix(0.60, 0.92, lowOrbit)) * smoothstep(-0.22, 0.22, ndlGeom);
+
+  vec3 nightPlum = vec3(0.011, 0.0045, 0.020);
+  vec3 lit = albedo * (0.032 + 1.52 * mix(sunFactor, reliefLit, mix(0.46, 0.84, lowOrbit))) + nightPlum;
+
+  // Subtle mineral dust specular glint on exposed sunlit basalt ledges at low orbit.
+  vec3 H = normalize(uSunDir + V);
+  float rockSpec = safePow(max(0.0, dot(Np, H)), 24.0) * canyonWall * lowOrbit * smoothstep(-0.08, 0.24, ndlGeom);
+  lit += vec3(0.55, 0.28, 0.16) * rockSpec * 0.26;
+
+  // Warm burnt-vermilion dust-scatter limb glow uniting surface with outer dust shell.
+  float limb = exp(-ndv * 5.2);
+  float dayLimb = smoothstep(-0.34, 0.42, ndlGeom);
+  lit += vec3(0.92, 0.28, 0.11) * limb * (0.24 + 0.76 * dayLimb) * 0.84;
+
+  gl_FragColor = vec4(max(lit, vec3(0.0)), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`
+
+// ---------------------------------------------------------------------------
+// Internal 1x1 Fallback Texture Builder (only if caller omits sharedTextures)
+// ---------------------------------------------------------------------------
+
+function createFallbackTexture(r, g, b, isSRGB = false) {
+  const data = new Uint8Array([r, g, b, 255])
+  const tex = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat)
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+  tex.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace
+  tex.needsUpdate = true
+  return tex
+}
+
+// ---------------------------------------------------------------------------
+// Main Factory: createPlanets(scene, sharedTextures)
+// ---------------------------------------------------------------------------
+
+export function createPlanets(scene, sharedTextures = {}) {
+  const voxels = new Uint8Array(64 ** 3)
+  let seed = 0x2c713bad
+  for (let i = 0; i < voxels.length; i++) {
+    seed ^= seed << 13
+    seed ^= seed >>> 17
+    seed ^= seed << 5
+    voxels[i] = seed >>> 24
+  }
+  const lattice = new THREE.Data3DTexture(voxels, 64, 64, 64)
+  lattice.format = THREE.RedFormat
+  lattice.wrapS = lattice.wrapT = lattice.wrapR = THREE.RepeatWrapping
+  lattice.magFilter = THREE.LinearFilter
+  lattice.minFilter = THREE.LinearMipmapLinearFilter
+  lattice.generateMipmaps = true
+  lattice.needsUpdate = true
+  const ownedFallbacks = [lattice]
+  const getTex = (key, r, g, b, isSRGB = false) => {
+    if (sharedTextures && sharedTextures[key]) return sharedTextures[key]
+    const fb = createFallbackTexture(r, g, b, isSRGB)
+    ownedFallbacks.push(fb)
+    return fb
+  }
+
+  const texWeather = getTex('weather', 96, 96, 96, false)
+  const texTerrain = getTex('terrain', 34, 78, 128, true)
+  const texLights = getTex('lights', 0, 0, 0, false)
+  const texRock = getTex('rock', 148, 146, 144, true)
+  const texSaturn = getTex('saturn', 210, 186, 152, true)
+  const texMars = getTex('mars', 180, 96, 72, true)
+
+  const group = new THREE.Group()
+  group.name = 'Physical3DPlanets'
+
+  const detail = { value: false }
+  const geometries = []
+  const materials = []
+  const timedUniforms = []
+
+  // Helper for tracking disposables cleanly.
+  const track = (geo, mat) => {
+    if (geo) geometries.push(geo)
+    if (mat) {
+      if (mat.fragmentShader.includes('uLattice')) mat.uniforms.uLattice = { value: lattice }
+      mat.uniforms.uDetail = detail
+      materials.push(mat)
+    }
+  }
+
+  // =========================================================================
+  // SECTOR 0: KEPLER REACH (4 draw calls: Kepler surface, clouds, atmo + Tide)
+  // =========================================================================
+  const keplerGroup = new THREE.Group()
+  keplerGroup.name = 'Sector0_KeplerPlanets'
+
+  // Precompute Kepler sun vector in Kepler's rotated local sphere space (for exact cloud-shadow parallax).
+  const keplerSunLocal = KEPLER_BODY.sunDir.clone().applyQuaternion(KEPLER_ORIENT_Q.clone().invert()).normalize()
+
+  // 1. Kepler Surface Sphere (R = 26000)
+  const keplerGeo = createPlanetSphereGeometry(KEPLER_BODY.surfaceRadiusM, 96, 64)
+  const keplerMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTerrain: { value: texTerrain },
+      uLights: { value: texLights },
+      uWeather: { value: texWeather },
+      uCenter: { value: KEPLER_BODY.center.clone() },
+      uSunDir: { value: KEPLER_BODY.sunDir.clone() },
+      uSunLocalDir: { value: keplerSunLocal },
+      uSkySunDir: { value: KEPLER_BODY.skySunDir.clone() },
+      uTime: { value: 0 }
+    },
+    vertexShader: PLANET_BASE_VERT,
+    fragmentShader: KEPLER_SURFACE_FRAG
+  })
+  track(keplerGeo, keplerMat)
+  timedUniforms.push(keplerMat.uniforms.uTime)
+
+  const keplerMesh = new THREE.Mesh(keplerGeo, keplerMat)
+  keplerMesh.name = 'Planet_Kepler_Surface'
+  keplerMesh.position.copy(KEPLER_BODY.center)
+  keplerMesh.quaternion.copy(KEPLER_ORIENT_Q)
+  keplerMesh.renderOrder = 0
+  keplerGroup.add(keplerMesh)
+
+  // 2. Kepler Elevated Volumetric Cloud Deck (R = 26240, floats 240 m above surface with parallax!)
+  const keplerCloudGeo = createPlanetSphereGeometry(KEPLER_BODY.cloudRadiusM, 80, 56)
+  const keplerCloudMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+    uniforms: {
+      uWeather: { value: texWeather },
+      uCenter: { value: KEPLER_BODY.center.clone() },
+      uSunDir: { value: KEPLER_BODY.sunDir.clone() },
+      uSunLocalDir: { value: keplerSunLocal.clone() },
+      uTime: { value: 0 }
+    },
+    vertexShader: PLANET_BASE_VERT,
+    fragmentShader: KEPLER_CLOUDS_FRAG
+  })
+  track(keplerCloudGeo, keplerCloudMat)
+  timedUniforms.push(keplerCloudMat.uniforms.uTime)
+
+  const keplerCloudMesh = new THREE.Mesh(keplerCloudGeo, keplerCloudMat)
+  keplerCloudMesh.name = 'Planet_Kepler_Clouds'
+  keplerCloudMesh.position.copy(KEPLER_BODY.center)
+  keplerCloudMesh.quaternion.copy(KEPLER_ORIENT_Q)
+  keplerCloudMesh.renderOrder = 1
+  keplerGroup.add(keplerCloudMesh)
+
+  // 3. Kepler Rayleigh + Mie Outer Atmosphere Shell (R = 27400, BackSide additive)
+  const keplerAtmo = createAtmosphereShellMesh({
+    name: 'Planet_Kepler_Atmosphere',
+    center: KEPLER_BODY.center,
+    surfRadius: KEPLER_BODY.surfaceRadiusM,
+    atmoRadius: KEPLER_BODY.atmosphereRadiusM,
+    widthSegs: 72,
+    heightSegs: 48,
+    sunDir: KEPLER_BODY.sunDir,
+    skySunDir: KEPLER_BODY.skySunDir,
+    rayleighColor: 0x0b5eff,
+    horizonColor: 0x4ad2ff,
+    sunsetColor: 0xffe4b8,
+    scaleHeight: 3.1,
+    intensity: 1.08,
+    mieStrength: 0.78,
+    nightAirglow: 0.20
+  })
+  track(keplerAtmo.geo, keplerAtmo.mat)
+  keplerGroup.add(keplerAtmo.mesh)
+
+  // 4. Tide (Kepler's Moon, R = 950 m)
+  const tideBounceDir = KEPLER_BODY.center.clone().sub(TIDE_BODY.center).normalize()
+  const tideGeo = createPlanetSphereGeometry(TIDE_BODY.surfaceRadiusM, 64, 48)
+  const tideMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uRock: { value: texRock },
+      uSunDir: { value: TIDE_BODY.sunDir.clone() },
+      uPlanetBounceDir: { value: tideBounceDir }
+    },
+    vertexShader: PLANET_BASE_VERT,
+    fragmentShader: TIDE_MOON_FRAG
+  })
+  track(tideGeo, tideMat)
+
+  const tideMesh = new THREE.Mesh(tideGeo, tideMat)
+  tideMesh.name = 'Moon_Tide'
+  tideMesh.position.copy(TIDE_BODY.center)
+  tideMesh.quaternion.copy(MOON_ORIENT_Q)
+  tideMesh.renderOrder = 0
+  keplerGroup.add(tideMesh)
+
+  group.add(keplerGroup)
+
+  // =========================================================================
+  // SECTOR 1: VESPER DRIFT (4 draw calls: Vesper sphere, 3D rings, atmo + Rime)
+  // =========================================================================
+  const vesperGroup = new THREE.Group()
+  vesperGroup.name = 'Sector1_VesperPlanets'
+  vesperGroup.visible = false
+
+  // 1. Vesper Gas Giant Surface Sphere (R = 22000)
+  const vesperGeo = createPlanetSphereGeometry(VESPER_BODY.surfaceRadiusM, 96, 64)
+  const vesperMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uSaturn: { value: texSaturn },
+      uWeather: { value: texWeather },
+      uSunDir: { value: VESPER_BODY.sunDir.clone() },
+      uRingAxis: { value: VESPER_RING_AXIS.clone() },
+      uTime: { value: 0 }
+    },
+    vertexShader: PLANET_BASE_VERT,
+    fragmentShader: VESPER_SURFACE_FRAG
+  })
+  track(vesperGeo, vesperMat)
+  timedUniforms.push(vesperMat.uniforms.uTime)
+
+  const vesperMesh = new THREE.Mesh(vesperGeo, vesperMat)
+  vesperMesh.name = 'Planet_Vesper_Surface'
+  vesperMesh.position.copy(VESPER_BODY.center)
+  vesperMesh.quaternion.copy(VESPER_SPHERE_Q)
+  vesperMesh.renderOrder = 0
+  vesperGroup.add(vesperMesh)
+
+  // 2. Vesper Real 3D Physical Ring System (inner 23500 m .. outer 44500 m, DoubleSide)
+  const ringGeo = new THREE.RingGeometry(
+    VESPER_BODY.rings.innerRadiusM,
+    VESPER_BODY.rings.outerRadiusM,
+    128,
+    4
+  )
+  const ringMat = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+    uniforms: {
+      uCenter: { value: VESPER_BODY.center.clone() },
+      uSunDir: { value: VESPER_BODY.sunDir.clone() },
+      uSkySunDir: { value: VESPER_BODY.skySunDir.clone() },
+      uRingAxis: { value: VESPER_RING_AXIS.clone() },
+      uPlanetRadius: { value: VESPER_BODY.surfaceRadiusM },
+      uTime: { value: 0 }
+    },
+    vertexShader: VESPER_RING_VERT,
+    fragmentShader: VESPER_RING_FRAG
+  })
+  track(ringGeo, ringMat)
+  timedUniforms.push(ringMat.uniforms.uTime)
+
+  const ringMesh = new THREE.Mesh(ringGeo, ringMat)
+  ringMesh.name = 'Planet_Vesper_Rings'
+  ringMesh.position.copy(VESPER_BODY.center)
+  ringMesh.quaternion.copy(VESPER_RING_Q)
+  ringMesh.renderOrder = 1
+  vesperGroup.add(ringMesh)
+
+  // 3. Vesper Outer Golden Mie Atmosphere Shell (R = 23200, BackSide additive)
+  const vesperAtmo = createAtmosphereShellMesh({
+    name: 'Planet_Vesper_Atmosphere',
+    center: VESPER_BODY.center,
+    surfRadius: VESPER_BODY.surfaceRadiusM,
+    atmoRadius: VESPER_BODY.atmosphereRadiusM,
+    widthSegs: 64,
+    heightSegs: 48,
+    sunDir: VESPER_BODY.sunDir,
+    skySunDir: VESPER_BODY.skySunDir,
+    rayleighColor: 0xea7e24,
+    horizonColor: 0xffca7a,
+    sunsetColor: 0xffae52,
+    scaleHeight: 3.0,
+    intensity: 0.96,
+    mieStrength: 0.68,
+    nightAirglow: 0.16
+  })
+  track(vesperAtmo.geo, vesperAtmo.mat)
+  vesperGroup.add(vesperAtmo.mesh)
+
+  // 4. Rime (Vesper's Cryovolcanic Icy Moon, R = 1400 m)
+  const rimeBounceDir = VESPER_BODY.center.clone().sub(RIME_BODY.center).normalize()
+  const rimeGeo = createPlanetSphereGeometry(RIME_BODY.surfaceRadiusM, 64, 48)
+  const rimeMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uRock: { value: texRock },
+      uSunDir: { value: RIME_BODY.sunDir.clone() },
+      uPlanetBounceDir: { value: rimeBounceDir }
+    },
+    vertexShader: PLANET_BASE_VERT,
+    fragmentShader: RIME_MOON_FRAG
+  })
+  track(rimeGeo, rimeMat)
+
+  const rimeMesh = new THREE.Mesh(rimeGeo, rimeMat)
+  rimeMesh.name = 'Moon_Rime'
+  rimeMesh.position.copy(RIME_BODY.center)
+  rimeMesh.quaternion.copy(MOON_ORIENT_Q)
+  rimeMesh.renderOrder = 0
+  vesperGroup.add(rimeMesh)
+
+  group.add(vesperGroup)
+
+  // =========================================================================
+  // SECTOR 2: UMBRA EXPANSE (2 draw calls: Umbra surface + crimson atmo)
+  // NOTE: Nacre is rendered separately by src/view/nacre-mesh.js!
+  // =========================================================================
+  const umbraGroup = new THREE.Group()
+  umbraGroup.name = 'Sector2_UmbraPlanets'
+  umbraGroup.visible = false
+
+  // 1. Umbra Iron Desert Surface Sphere (R = 24000)
+  const umbraGeo = createPlanetSphereGeometry(UMBRA_BODY.surfaceRadiusM, 96, 64)
+  const umbraMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uMars: { value: texMars },
+      uWeather: { value: texWeather },
+      uCenter: { value: UMBRA_BODY.center.clone() },
+      uSunDir: { value: UMBRA_BODY.sunDir.clone() },
+      uTime: { value: 0 }
+    },
+    vertexShader: PLANET_BASE_VERT,
+    fragmentShader: UMBRA_SURFACE_FRAG
+  })
+  track(umbraGeo, umbraMat)
+  timedUniforms.push(umbraMat.uniforms.uTime)
+
+  const umbraMesh = new THREE.Mesh(umbraGeo, umbraMat)
+  umbraMesh.name = 'Planet_Umbra_Surface'
+  umbraMesh.position.copy(UMBRA_BODY.center)
+  umbraMesh.quaternion.copy(KEPLER_ORIENT_Q)
+  umbraMesh.renderOrder = 0
+  umbraGroup.add(umbraMesh)
+
+  // 2. Umbra Crimson Dust-Scatter Outer Atmosphere Shell (R = 25250, BackSide additive)
+  const umbraAtmo = createAtmosphereShellMesh({
+    name: 'Planet_Umbra_Atmosphere',
+    center: UMBRA_BODY.center,
+    surfRadius: UMBRA_BODY.surfaceRadiusM,
+    atmoRadius: UMBRA_BODY.atmosphereRadiusM,
+    widthSegs: 64,
+    heightSegs: 48,
+    sunDir: UMBRA_BODY.sunDir,
+    skySunDir: UMBRA_BODY.skySunDir,
+    rayleighColor: 0xd93a18,
+    horizonColor: 0xff8b52,
+    sunsetColor: 0xff6230,
+    scaleHeight: 3.1,
+    intensity: 0.92,
+    mieStrength: 0.70,
+    nightAirglow: 0.14
+  })
+  track(umbraAtmo.geo, umbraAtmo.mat)
+  umbraGroup.add(umbraAtmo.mesh)
+
+  group.add(umbraGroup)
+
+  if (scene) {
+    scene.add(group)
+  }
+
+  const sectorGroups = [keplerGroup, vesperGroup, umbraGroup]
+  let activeSector = 0
+
+  function setSector(sectorIndex) {
+    const idx = resolveSectorIndex(sectorIndex)
+    activeSector = idx
+    for (let i = 0; i < sectorGroups.length; i++) {
+      sectorGroups[i].visible = i === idx
+    }
+  }
+
+  function update(time = 0, _dt = 0, pose = null, _lightState = null) {
+    if (pose && pose.sector !== undefined && pose.sector !== activeSector) {
+      setSector(pose.sector)
+    }
+    for (let i = 0; i < timedUniforms.length; i++) {
+      timedUniforms[i].value = time
+    }
+  }
+
+  function getProximity(sectorIndex, shipPos, out = null) {
+    return getPlanetProximity(sectorIndex, shipPos, out)
+  }
+
+  function dispose() {
+    if (scene) scene.remove(group)
+    for (let i = 0; i < geometries.length; i++) geometries[i].dispose()
+    for (let i = 0; i < materials.length; i++) materials[i].dispose()
+    for (let i = 0; i < ownedFallbacks.length; i++) ownedFallbacks[i].dispose()
+    geometries.length = 0
+    materials.length = 0
+    ownedFallbacks.length = 0
+    timedUniforms.length = 0
+  }
+
+  // Default to Sector 0 (Kepler Reach).
+  setSector(0)
+
+  return {
+    group,
+    setSector,
+    update,
+    setDetail(enabled) { detail.value = enabled },
+    getProximity,
+    dispose
+  }
+}

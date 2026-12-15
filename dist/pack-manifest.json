@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "generation": "2026-12-14T20:35:47.522Z",
+  "packs": {
+    "assets/2k_earth_daymap-BYTGAHMX.jpg": {
+      "bytes": 463087,
+      "sha256": "767ee1dc6eb3802699bfccf6f264880f8acd0b80de3191cd24984fe279b07b7c"
+    },
+    "assets/2k_mars-OZMHJKM7.jpg": {
+      "bytes": 750547,
+      "sha256": "2d187f3e77a98eaa8cea5f4cc722f633c122ef170b9e94ace6b5fb6cbc3f8e01"
+    },
+    "assets/2k_moon-6O7VU7H7.jpg": {
+      "bytes": 1053869,
+      "sha256": "2764ba6535ea0481a062846ee033cc7a909dae05b31a8fd13f3e98f3a7fd92bd"
+    },
+    "assets/2k_saturn-MMFADFJQ.jpg": {
+      "bytes": 199916,
+      "sha256": "54a900ca9bf7ab62e70f862852759abdf342e6d6436a95a2fe9ebdb6bcd3bbac"
+    },
+    "assets/clouds-7LASLJXR.webp": {
+      "bytes": 3468322,
+      "sha256": "ef55c90649d479b2afa0890b235180a5eb8e57eb036141dc7de594cd290753fb"
+    },
+    "assets/dust-TU5JHZ3J.webp": {
+      "bytes": 463832,
+      "sha256": "e474d5f6c06283fbeefd0780e62031886314dc174e4f43515feb512afa53812d"
+    },
+    "assets/ibm-plex-mono-latin-500-normal-UN3XO7U5.woff2": {
+      "bytes": 14904,
+      "sha256": "6e618344335cc436ffd25deba4f4cb5a60ca6c3a4832e67f236ca43922f74eea"
+    },
+    "assets/lights-FSGFKXAT.webp": {
+      "bytes": 1355538,
+      "sha256": "2644ab670286a10bd03b5167951831d64078ab6bddb6dedc43282791f20ba0a3"
+    },
+    "assets/orbitron-latin-700-normal-KZ2AIJN3.woff2": {
+      "bytes": 6528,
+      "sha256": "ee6acc5ad5349018f9ca71fab8118144160e110838931874150a1ac3f97db38d"
+    },
+    "assets/space-grotesk-latin-500-normal-GESQWJQV.woff2": {
+      "bytes": 13312,
+      "sha256": "1b1a8131d9edf975d9decee81e2f2bf504812f7a4f498e5500f28a613e22e64c"
+    },
+    "assets/space-grotesk-latin-700-normal-I3MXRIUZ.woff2": {
+      "bytes": 12840,
+      "sha256": "35f8aec56cfd5cbfdb03cc68733a54a0b05bb3617ffcd5fd332badc0b045ca55"
+    },
+    "index.html": {
+      "bytes": 7532,
+      "sha256": "9c6d51a5069b24cd11e3f6f650e573a861154585280c9111c61d9135fbecbef2"
+    },
+    "main-XYEY656Y.js": {
+      "bytes": 876288,
+      "sha256": "b08dc424beaf3253d9079585aed8fd78a21394a23eead48a32e8881479cf7c21"
+    },
+    "ui-O5WWULN3.css": {
+      "bytes": 18919,
+      "sha256": "d07ff2ab063694bbdf3f47d31ae2ec613fd56aa30e523084780016ae33d21d72"
+    }
+  },
+  "id": "arclight-neon-5966063b0d32"
+}

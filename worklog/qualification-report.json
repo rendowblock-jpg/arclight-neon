@@ -1,0 +1,59 @@
+{
+  "startedAt": "2026-12-14T20:35:44.884Z",
+  "finishedAt": "2026-12-14T20:39:39.261Z",
+  "referenceHash": "16a75c32565bf3b3e5fc23c0b5c0a61e582dbfc9ffe36829e125f5009ed0fee3",
+  "candidateHash": "7ed7e7f75711a0f30897fa5a93bf79e8ef849dde7ef14465edb394f175848b43",
+  "immutableVerified": true,
+  "steps": [
+    {
+      "label": "Reference Integrity",
+      "status": "pass",
+      "durationMs": 127
+    },
+    {
+      "label": "Unit & Simulation Tests",
+      "status": "pass",
+      "durationMs": 1661
+    },
+    {
+      "label": "Build Offline Classic Bundle",
+      "status": "pass",
+      "durationMs": 530
+    },
+    {
+      "label": "Build Modular SW Pack",
+      "status": "pass",
+      "durationMs": 516
+    },
+    {
+      "label": "Touch Mobile QA (390x844)",
+      "status": "pass",
+      "durationMs": 8401
+    },
+    {
+      "label": "Flight & Route QA (1366x768)",
+      "status": "pass",
+      "durationMs": 72959
+    },
+    {
+      "label": "Cinematic & Isolation QA (1600x900)",
+      "status": "pass",
+      "durationMs": 65231
+    },
+    {
+      "label": "B04/B06 Focus & Drift QA",
+      "status": "pass",
+      "durationMs": 11831
+    },
+    {
+      "label": "2027 Graphics, Echo, Holomap & Nacre QA",
+      "status": "pass",
+      "durationMs": 54412
+    },
+    {
+      "label": "Deep Showcase & Modular SW Pack QA",
+      "status": "pass",
+      "durationMs": 18599
+    }
+  ]
+}

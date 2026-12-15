@@ -1,0 +1,259 @@
+{
+  "capturedAt": "2026-12-14T19:42:07.377Z",
+  "hz": 120,
+  "routes": [
+    {
+      "from": "Kepler Reach",
+      "to": "Vesper Drift",
+      "actualDest": "Vesper Drift",
+      "gateIndex": 0,
+      "entryTicks": 1343,
+      "entrySeconds": 11.1917,
+      "entryPos": [
+        2041.416,
+        490.34,
+        -7134.908
+      ],
+      "entrySpeed": 680,
+      "jumps": 1,
+      "events": [
+        {
+          "e": "select",
+          "t": 0
+        },
+        {
+          "e": "engage",
+          "t": 0
+        },
+        {
+          "e": "approach",
+          "t": 7.3583
+        },
+        {
+          "e": "jump",
+          "t": 11.1833
+        },
+        {
+          "e": "arrive",
+          "t": 12.5083
+        }
+      ]
+    },
+    {
+      "from": "Kepler Reach",
+      "to": "Umbra Expanse",
+      "actualDest": "Umbra Expanse",
+      "gateIndex": 1,
+      "entryTicks": 1709,
+      "entrySeconds": 14.2417,
+      "entryPos": [
+        -7904.939,
+        1140.718,
+        3842.472
+      ],
+      "entrySpeed": 680,
+      "jumps": 1,
+      "events": [
+        {
+          "e": "select",
+          "t": 0
+        },
+        {
+          "e": "engage",
+          "t": 0
+        },
+        {
+          "e": "approach",
+          "t": 10.4083
+        },
+        {
+          "e": "jump",
+          "t": 14.2333
+        },
+        {
+          "e": "arrive",
+          "t": 15.5583
+        }
+      ]
+    },
+    {
+      "from": "Vesper Drift",
+      "to": "Umbra Expanse",
+      "actualDest": "Umbra Expanse",
+      "gateIndex": 0,
+      "entryTicks": 1588,
+      "entrySeconds": 13.2333,
+      "entryPos": [
+        1870.446,
+        -530.127,
+        -8612.044
+      ],
+      "entrySpeed": 680,
+      "jumps": 1,
+      "events": [
+        {
+          "e": "select",
+          "t": 0
+        },
+        {
+          "e": "engage",
+          "t": 0
+        },
+        {
+          "e": "approach",
+          "t": 9.4
+        },
+        {
+          "e": "jump",
+          "t": 13.225
+        },
+        {
+          "e": "arrive",
+          "t": 14.55
+        }
+      ]
+    },
+    {
+      "from": "Vesper Drift",
+      "to": "Kepler Reach",
+      "actualDest": "Kepler Reach",
+      "gateIndex": 1,
+      "entryTicks": 1455,
+      "entrySeconds": 12.125,
+      "entryPos": [
+        6243.086,
+        -890.445,
+        3831.954
+      ],
+      "entrySpeed": 680,
+      "jumps": 1,
+      "events": [
+        {
+          "e": "select",
+          "t": 0
+        },
+        {
+          "e": "engage",
+          "t": 0
+        },
+        {
+          "e": "approach",
+          "t": 8.2917
+        },
+        {
+          "e": "jump",
+          "t": 12.1167
+        },
+        {
+          "e": "arrive",
+          "t": 13.4417
+        }
+      ]
+    },
+    {
+      "from": "Umbra Expanse",
+      "to": "Kepler Reach",
+      "actualDest": "Kepler Reach",
+      "gateIndex": 0,
+      "entryTicks": 1201,
+      "entrySeconds": 10.0083,
+      "entryPos": [
+        -2151.064,
+        -580.287,
+        -6243.052
+      ],
+      "entrySpeed": 680,
+      "jumps": 1,
+      "events": [
+        {
+          "e": "select",
+          "t": 0
+        },
+        {
+          "e": "engage",
+          "t": 0
+        },
+        {
+          "e": "approach",
+          "t": 6.175
+        },
+        {
+          "e": "jump",
+          "t": 10
+        },
+        {
+          "e": "arrive",
+          "t": 11.325
+        }
+      ]
+    },
+    {
+      "from": "Umbra Expanse",
+      "to": "Vesper Drift",
+      "actualDest": "Vesper Drift",
+      "gateIndex": 1,
+      "entryTicks": 1809,
+      "entrySeconds": 15.075,
+      "entryPos": [
+        -5422.662,
+        1350.674,
+        7323.681
+      ],
+      "entrySpeed": 680,
+      "jumps": 1,
+      "events": [
+        {
+          "e": "select",
+          "t": 0
+        },
+        {
+          "e": "engage",
+          "t": 0
+        },
+        {
+          "e": "approach",
+          "t": 11.2417
+        },
+        {
+          "e": "jump",
+          "t": 15.0667
+        },
+        {
+          "e": "arrive",
+          "t": 16.3917
+        }
+      ]
+    }
+  ],
+  "manual": {
+    "hz": 120,
+    "MAX": 680,
+    "BOOST": 1650,
+    "afterThrust": {
+      "speed": 612.07,
+      "pos": [
+        0,
+        0,
+        -552.473
+      ]
+    },
+    "afterBoost": {
+      "speed": 1639.039,
+      "charge": 0.568,
+      "pos": [
+        0,
+        0,
+        -3264.864
+      ]
+    },
+    "afterBrake": {
+      "speed": 0.025,
+      "throttle": 0,
+      "pos": [
+        0,
+        0,
+        -3689.462
+      ]
+    }
+  }
+}

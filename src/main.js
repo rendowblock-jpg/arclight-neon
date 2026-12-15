@@ -1,0 +1,884 @@
+import { Vector3 as THREE_V, Matrix4 as THREE_M4 } from 'three'
+import { Flight, WORLD_GRAPH, worlds, clamp, damp, distanceText } from './flight.js'
+import { SimulationClock } from './sim/clock.js'
+import { MissionBridge } from './sim/mission-bridge.js'
+import { DEFAULT_ROCK_CATALOG } from './world/rocks.js'
+import { createScene } from './scene.js'
+import { FlightAudio } from './audio.js'
+import { createHUD, $ } from './hud.js'
+import { createInputController } from './platform/input.js'
+import { MAX_SAVE_BYTES, VoyageStore } from './platform/storage.js'
+import { createCaptionFeed } from './platform/captions.js'
+import { createSettingsStore } from './platform/accessibility.js'
+import { createHolomap } from './view/holomap.js'
+import { renderJournalHTML } from './view/journal.js'
+
+const settings = createSettingsStore()
+const audio = new FlightAudio()
+const captions = createCaptionFeed($('#captions'))
+const flight = new Flight(name => audio.cue(name), {
+  graph: WORLD_GRAPH,
+  onEvent: ev => {
+    if (ev?.kind === 'arrive-waypoint') {
+      const nm = ev.payload?.name || 'Waypoint'
+      const hint = ev.payload?.kind === 'station' ? ' — press Enter for docking clearance' : ev.payload?.kind === 'pad' ? ' — Nacre entry ready' : ''
+      hud?.notice(`Arrived · ${nm}${hint}`)
+      audio.cue('approach')
+    }
+  }
+})
+const clock = new SimulationClock(flight)
+const voyageStore = new VoyageStore({ validSectors: new Set(WORLD_GRAPH.sectors.map(s => s.id)) })
+const slot = 'pilot-01'
+let pendingSave = Promise.resolve()
+let journalNotice = ''
+
+let saveStatus = { mode: 'session-only', revision: 0, reason: 'initializing' }
+let mission = null
+let activeHolomap = null
+
+const viewNames = ['Chase camera', 'Wide camera', 'Pilot view']
+const tiers = ['compat', 'balanced', 'ultra']
+const tierLabels = { compat: 'Compatibility (UHD 620)', balanced: 'Balanced (HDR Bloom)', ultra: 'Ultra 2027 (Full)' }
+const canvas = $('#space')
+const dialog = $('#overlay')
+const sheet = $('#sheet')
+const telemetryEl = $('#telemetry')
+const importInput = $('#importFile')
+const icons = { next: '<svg><use href="#next"/></svg>' }
+
+let scene, hud, inputCtrl
+let section = null
+let sound = true
+let chosen = 0
+let lastNow = 0
+let hidden = false
+let tour = null
+let showTelemetry = false
+let missionSnapshot = null
+
+function onMissionEvent(ev) {
+  if (!ev) return
+  if (ev.kind === 'echo-toggle') audio.cue('echo-scan')
+  else if (ev.kind === 'echo-sample') {
+    audio.cue('echo-lock')
+    hud?.notice('Bearing #1 recorded — move laterally ≥ 350 m')
+  } else if (ev.kind === 'echo-fix') {
+    audio.cue('echo-fix')
+    hud?.notice('Signal triangulated — fly within 180 m to inspect')
+  } else if (ev.kind === 'echo-recorded') {
+    audio.cue('arrive')
+    hud?.notice('Echo record captured — return to station to file')
+  } else if (ev.kind === 'echo-filed') {
+    audio.cue('arrive')
+    hud?.notice('Discovery filed — world updated')
+    checkpointSave('echo-filed').catch(() => {})
+  } else if (ev.kind === 'echo-finale') {
+    audio.cue('arrive')
+    hud?.notice('Meridian constellation ready for alignment')
+  } else if (ev.kind === 'dock-cleared') {
+    audio.cue('clearance', { caption: ev.payload?.caption || 'Station docking bay cleared.' })
+  } else if (ev.kind === 'dock-captured') {
+    audio.cue('dock')
+    hud?.notice('Docked — press Enter to transmit or undock')
+    checkpointSave('docked').catch(() => {})
+  } else if (ev.kind === 'dock-undocked') {
+    audio.cue('undock')
+    hud?.notice('Undocked — clear of bay')
+  } else if (ev.kind === 'touchdown') {
+    audio.cue('touchdown')
+    hud?.notice('Nacre touchdown locked')
+    checkpointSave('nacre-touchdown').catch(() => {})
+  } else if (ev.kind === 'liftoff') {
+    audio.cue('engage')
+    hud?.notice('Liftoff — ascending to Nacre orbit')
+  }
+}
+
+mission = new MissionBridge({ onEvent: onMissionEvent })
+
+function notifySave(text) {
+  journalNotice = text
+  if (section === 'journal') showJournal()
+  else hud?.notice(text)
+}
+
+function restoreCheckpoint(state) {
+  const time = state.worldTick * clock.dt
+  mission.hydrateVoyage(state, flight, time)
+  clock.simTime = time
+  clock.totalTicks = state.worldTick
+  clock.snap()
+  missionSnapshot = null
+  saveStatus.revision = voyageStore.getKnownRevision(slot)
+}
+
+async function initPersistence() {
+  try {
+    const { mode, reason } = await voyageStore.init()
+    saveStatus = { mode, revision: 0, reason }
+    const rec = await voyageStore.recover(slot)
+    if (rec.state) {
+      restoreCheckpoint(rec.state)
+      journalNotice = rec.recovered ? 'Recovered an earlier valid checkpoint' : 'Checkpoint restored'
+    }
+  } catch {
+    journalNotice = 'Recovery failed. Export your flight before reloading.'
+  }
+}
+
+// Serialize overlapping checkpoints. Only advance the expected revision after readback.
+function queueSave(operation) {
+  const result = pendingSave.then(operation)
+  pendingSave = result.catch(() => {})
+  return result
+}
+
+function checkpointSave(reason = 'manual') {
+  return queueSave(async () => {
+    try {
+      const data = mission.serializeVoyage(flight)
+      const res = await voyageStore.save(slot, data, { expectedRevision: saveStatus.revision })
+      saveStatus.revision = res.revision
+      if (reason === 'manual') notifySave(saveStatus.mode === 'durable'
+        ? 'Checkpoint saved · Rev ' + res.revision
+        : 'Checkpoint in memory · Export JSON to keep it')
+      return true
+    } catch (err) {
+      notifySave('Checkpoint failed · ' + (err.code || 'Storage unavailable') + ' · Export JSON')
+      return false
+    }
+  })
+}
+
+// Hysteresis-locked dynamic resolution tracker (trimmed average avoids spike thrashing).
+const intervalRing = []
+let lastScaleAdjust = 0
+let highLoadStart = 0
+let lowLoadStart = 0
+
+function updateDynamicResolution(frameMs, now) {
+  intervalRing.push(frameMs)
+  if (intervalRing.length > 90) intervalRing.shift()
+  if (!settings.state.autoScale || flight.jump > 0 || intervalRing.length < 60) return
+  if (now - lastScaleAdjust < 1500) return
+
+  const sorted = [...intervalRing].sort((a, b) => a - b)
+  const trimCount = Math.max(1, Math.floor(sorted.length * 0.92))
+  let sum = 0
+  for (let i = 0; i < trimCount; i++) sum += sorted[i]
+  const avgMs = sum / trimCount
+
+  if (avgMs > 23.0) {
+    lowLoadStart = 0
+    if (!highLoadStart) highLoadStart = now
+    if (now - highLoadStart >= 2500 && scene.quality > 0.72) {
+      scene.quality = Math.max(0.72, +(scene.quality - 0.08).toFixed(2))
+      scene.resize()
+      lastScaleAdjust = now
+      highLoadStart = 0
+      intervalRing.length = 0
+    }
+  } else if (avgMs < 17.6) {
+    highLoadStart = 0
+    if (!lowLoadStart) lowLoadStart = now
+    if (now - lowLoadStart >= 5000 && scene.quality < 1) {
+      scene.quality = Math.min(1, +(scene.quality + 0.06).toFixed(2))
+      scene.resize()
+      lastScaleAdjust = now
+      lowLoadStart = 0
+      intervalRing.length = 0
+    }
+  } else {
+    highLoadStart = 0
+    lowLoadStart = 0
+  }
+}
+
+function updateTelemetryOverlay() {
+  if (!showTelemetry || !telemetryEl || !scene) return
+  const stats = scene.stats()
+  const sorted = [...intervalRing].sort((a, b) => a - b)
+  const p50 = sorted.length ? sorted[Math.floor(sorted.length * 0.5)] : 16.7
+  const p95 = sorted.length ? sorted[Math.ceil(sorted.length * 0.95) - 1] : 16.7
+  const p99 = sorted.length ? sorted[Math.ceil(sorted.length * 0.99) - 1] : 16.7
+  const avg = sorted.length ? sorted.reduce((s, x) => s + x, 0) / sorted.length : 16.7
+  const fps = avg > 0 ? 1000 / avg : 60
+  telemetryEl.textContent =
+    `FPS ${fps.toFixed(1)} | p50 ${p50.toFixed(1)}ms | p95 ${p95.toFixed(1)}ms | p99 ${p99.toFixed(1)}ms | ${stats.width}x${stats.height} | ${stats.tier} | calls ${stats.calls} | tris ${stats.triangles} | tick ${clock.totalTicks}`
+}
+
+// B04: Isolated J tour preserves and restores the pilot's active voyage state.
+function stopTour(restoreVoyage = true) {
+  if (!tour) return
+  document.body.classList.remove('touring')
+  $('#tour').hidden = true
+  const saved = tour
+  tour = null
+  scene.view = saved.view
+  scene.orbitX = 0
+  scene.orbitY = 0
+  if (restoreVoyage && saved.voyage) {
+    flight.restoreState(saved.voyage)
+    clock.snap()
+  } else if (flight.auto) {
+    flight.autopilot(false)
+    flight.throttle = 0
+  }
+}
+
+function startTour() {
+  menu(null)
+  if (scene.photoMode) {
+    scene.photoMode = false
+    document.body.classList.remove('photo')
+  }
+  const voyage = flight.cloneState()
+  tour = {
+    voyage,
+    end: flight.jumps + 3,
+    view: scene.view,
+    start: clock.simTime,
+    launched: false
+  }
+  scene.view = 0
+  document.body.classList.add('touring')
+  $('#tour').hidden = false
+  if (flight.auto) flight.autopilot(false)
+  flight.throttle = 0
+  flight.select(0)
+  clock.snap()
+}
+
+function directTour(dt, arrived) {
+  if (arrived) {
+    if (flight.jumps === tour.end) {
+      stopTour(true)
+      hud.notice('Tour complete  ·  ' + worlds[flight.sector].name)
+      return
+    }
+    tour.launched = false
+    tour.start = clock.simTime
+  }
+  const t = clock.simTime - tour.start
+  if (t > 2.5 && !tour.launched && !flight.jump) {
+    flight.autopilot(true)
+    tour.launched = true
+  }
+  const arc = Math.sin(clamp(t / 10.7) * Math.PI) ** 2 * clamp((flight.distance - 1400) / 2100)
+  const direction = [0.64, 0.83, -0.78][flight.sector] ?? 0.64
+  scene.orbitX = damp(scene.orbitX, direction * arc, 3, dt)
+  scene.orbitY = damp(scene.orbitY, ([-0.11, 0.18, 0.14][flight.sector] ?? 0) * arc, 3, dt)
+  $('#tour strong').textContent = worlds[flight.sector].name
+  $('#tour>div').style.opacity = t < 4.1 && !flight.jump ? 1 : 0
+}
+
+function wake() {
+  if (sound && !audio.enabled) audio.setEnabled(true)
+}
+
+function setIcon(actionName, icon, title) {
+  const btn = $('nav [data-action="' + actionName + '"]')
+  if (!btn) return
+  btn.firstElementChild.firstElementChild.setAttribute('href', '#' + icon)
+  btn.title = title
+  btn.setAttribute('aria-label', title)
+}
+
+function menuButton(task, name, extra = '') {
+  return '<button class="item" data-action="' + task + '"><span>' + name + '</span>' + (extra ? '<span>' + extra + '</span>' : icons.next) + '</button>'
+}
+
+function primary(task, name) {
+  return '<button class="primary" data-action="' + task + '">' + name + icons.next + '</button>'
+}
+
+function disposeHolomap() {
+  if (activeHolomap) {
+    try { activeHolomap.dispose() } catch {}
+    activeHolomap = null
+  }
+}
+
+function showMap() {
+  disposeHolomap()
+  const gates = flight.gates
+  const a = worlds[flight.dest(0)]
+  const b = worlds[flight.dest(1)]
+  sheet.innerHTML =
+    '<div class="holomap-wrap" id="holoStage"></div>' +
+    '<div class="quick-routes">' +
+      `<button data-action="route0" class="${chosen === 0 ? 'selected' : ''}"><span>${a.gate} Gate</span><span>${distanceText(gates[0].pos.distanceTo(flight.pos))}</span></button>` +
+      `<button data-action="route1" class="${chosen === 1 ? 'selected' : ''}"><span>${b.gate} Gate</span><span>${distanceText(gates[1].pos.distanceTo(flight.pos))}</span></button>` +
+    '</div>' +
+    primary('go', 'Engage autopilot') +
+    menuButton('plot', 'Set as target') +
+    menuButton('tour', 'Cinematic tour', 'J') +
+    '<p class="help">Drag the 3D chart to orbit, wheel to zoom, click any gate, station, Echo site, or Nacre pad to track. Switch between 3D and Flat view at top-right.</p>'
+
+  const stage = $('#holoStage')
+  if (stage) {
+    activeHolomap = createHolomap(stage, {
+      graph: WORLD_GRAPH,
+      initialTab: flight.sectorInfo.id,
+      selectedTargetId: flight.gate.id,
+      onSelect: target => {
+        const gIdx = gates.findIndex(g => g.id === target.id)
+        if (gIdx >= 0) {
+          chosen = gIdx
+          flight.select(gIdx)
+          sheet.querySelectorAll('.quick-routes button').forEach((btn, idx) => btn.classList.toggle('selected', idx === chosen))
+        } else {
+          mission.trackEntityById(target.id, clock.simTime)
+          hud.notice('Waypoint  ·  ' + target.name)
+        }
+      },
+      onAutopilot: target => {
+        const gIdx = gates.findIndex(g => g.id === target.id)
+        if (gIdx >= 0) {
+          chosen = gIdx
+          action('go')
+        } else {
+          const goal = mission.buildAutopilotGoal(target.id, clock.simTime)
+          if (goal && goal.sectorIndex === flight.sector) {
+            menu(null)
+            flight.autopilotTo(goal)
+            hud.notice('Autopilot · ' + goal.name)
+          } else if (goal) {
+            // Remote sector target: route through the jump gate leading to that sector.
+            const routeIdx = gates.findIndex((g, idx) => flight.dest(idx) === goal.sectorIndex)
+            if (routeIdx >= 0) {
+              chosen = routeIdx
+              action('go')
+              hud.notice(`Jumping to ${worlds[goal.sectorIndex].name} for ${goal.name}`)
+            } else {
+              mission.trackEntityById(target.id, clock.simTime)
+              menu(null)
+              hud.notice('Tracking · ' + target.name)
+            }
+          } else {
+            mission.trackEntityById(target.id, clock.simTime)
+            menu(null)
+            hud.notice('Tracking · ' + target.name)
+          }
+        }
+      }
+    })
+    activeHolomap.update(mission.toHolomapSnapshot(clock.renderPose, clock.simTime))
+  }
+}
+
+function showJournal() {
+  disposeHolomap()
+  sheet.innerHTML = renderJournalHTML(mission.toJournalProps(saveStatus, flight.sector))
+  if (journalNotice) {
+    const line = document.createElement('strong')
+    line.setAttribute('role', 'status')
+    line.textContent = journalNotice
+    sheet.querySelector('.j-save-meta')?.append(line)
+  }
+}
+
+function showControls() {
+  disposeHolomap()
+  const entries = [
+    ['Throttle / Reverse', 'W S'],
+    ['Turn / Pitch / Roll', 'A D ↑ ↓ Q E'],
+    ['6-DOF RCS Strafe & Hover', 'U O I K'],
+    ['Flight Assist / Match Velocity', 'Z B'],
+    ['Echo Survey / Context Action', 'X Enter'],
+    ['Searchlight / Landing Gear', 'L Y'],
+    ['Boost / Brake', 'Shift Space'],
+    ['Autopilot / Next Gate', 'F T'],
+    ['3D Star Map / Journal', 'M Tab'],
+    ['Camera / Photo Mode / Tour', 'C N J'],
+    ['Pause / Audio / Fullscreen / Reset', 'P V G R']
+  ]
+  sheet.innerHTML =
+    entries.map(([desc, key]) => '<div class="info"><span>' + desc + '</span><span>' + key.split(' ').map(k => '<kbd>' + k + '</kbd>').join('') + '</span></div>').join('') +
+    '<p class="help">Press X for Echo cyberspace survey, Enter near stations or Nacre for contextual clearance/docking/landing assist, and Z for Newtonian drift. Gamepad controls work automatically.</p>' +
+    primary('return', 'Resume flight')
+}
+
+function showPause() {
+  disposeHolomap()
+  sheet.innerHTML =
+    primary('return', 'Resume flight') +
+    menuButton('journal', 'Expedition journal', 'Tab') +
+    menuButton('controls', 'Flight controls', 'H') +
+    menuButton('map', '3D Star chart', 'M') +
+    menuButton('assist', 'Flight assist', flight.assist ? 'Coupled' : 'Drift') +
+    menuButton('quality', 'Graphics tier', tierLabels[settings.state.graphicsTier]) +
+    menuButton('motion', 'Reduced motion', settings.state.reducedMotion ? 'On' : 'Off') +
+    menuButton('largeType', 'Large type', settings.state.largeType ? 'On' : 'Off') +
+    menuButton('highContrast', 'High contrast', settings.state.highContrast ? 'On' : 'Off') +
+    menuButton('captionsToggle', 'Captions', settings.state.captions ? 'On' : 'Off') +
+    menuButton('monoToggle', 'Mono audio', settings.state.monoAudio ? 'On' : 'Off') +
+    menuButton('audio', 'Sound', sound ? 'On' : 'Muted') +
+    menuButton('reset', 'Reset position', 'R') +
+    '<div class="credits">ARCLIGHT 07 &nbsp; / &nbsp; ' + flight.jumps + ' transit' + (flight.jumps === 1 ? '' : 's') +
+    '<br>Planet maps adapted from <a target="_blank" rel="noopener" href="https://www.solarsystemscope.com/textures/">Solar System Scope</a> · <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></div>'
+}
+
+function menu(name) {
+  inputCtrl?.release()
+  disposeHolomap()
+  section = name
+  dialog.classList.toggle('wide', name === 'map' || name === 'journal')
+  if (!name) {
+    if (dialog.open) dialog.close()
+    document.activeElement?.blur()
+    lastNow = performance.now()
+    return
+  }
+  chosen = flight.targetIndex
+  $('#dialogTitle').textContent = ({
+    pause: 'Flight paused',
+    map: '3D Star chart',
+    journal: 'Expedition journal',
+    controls: 'Flight controls'
+  })[name]
+  $('#eyebrow').textContent = name === 'map' || name === 'journal' ? worlds[flight.sector].name : 'Arclight   /   07'
+  if (name === 'map') showMap()
+  if (name === 'journal') showJournal()
+  if (name === 'pause') showPause()
+  if (name === 'controls') showControls()
+  if (!dialog.open) dialog.showModal()
+  dialog.scrollTop = 0
+}
+
+async function exportVoyageFile() {
+  try {
+    await pendingSave
+    const data = mission.serializeVoyage(flight)
+    data.revision = saveStatus.revision
+    const { json: jsonText } = await voyageStore.exportSnapshot(data)
+    const blob = new Blob([jsonText], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `arclight-voyage-rev${saveStatus.revision}.json`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    notifySave('Voyage exported · ' + a.download)
+  } catch (err) {
+    notifySave('Export failed · ' + (err.code || err.message))
+  }
+}
+
+function action(name) {
+  if (!scene) return
+  if (name !== 'audio' && name !== 'telemetry') wake()
+  if (name.startsWith('track:')) {
+    const id = name.slice(6)
+    const wp = mission.trackEntityById(id, clock.simTime)
+    menu(null)
+    if (wp) hud.notice('Tracking  ·  ' + wp.name)
+    return
+  }
+  if (name.startsWith('fly:')) {
+    const id = name.slice(4)
+    const goal = mission.buildAutopilotGoal(id, clock.simTime)
+    menu(null)
+    if (goal && goal.sectorIndex === flight.sector) {
+      flight.autopilotTo(goal)
+      hud.notice('Autopilot · ' + goal.name)
+    }
+    return
+  }
+  if (name === 'save-now') {
+    checkpointSave('manual')
+    return
+  }
+  if (name === 'save-export') {
+    exportVoyageFile()
+    return
+  }
+  if (name === 'save-import') {
+    importInput?.click()
+    return
+  }
+  if (name === 'finale') {
+    mission.finaleReplay = mission.echo.buildFinaleReplay()
+    mission.finaleActive = true
+    mission.echo.setActive(true)
+    menu(null)
+    audio.cue('arrive')
+    hud.notice('Constellation aligned  ·  Flight ribbon projected')
+    return
+  }
+  if (name === 'telemetry') {
+    showTelemetry = !showTelemetry
+    if (telemetryEl) telemetryEl.hidden = !showTelemetry
+    return
+  }
+  if (name === 'echo') {
+    if (section || tour || flight.jump) return
+    const on = mission.toggleEcho()
+    hud.notice(on ? 'Echo cyberspace  ·  Active' : 'Echo cyberspace  ·  Standby')
+    return
+  }
+  if (name === 'context') {
+    if (section || tour || flight.jump) return
+    const res = mission.executeContextAction(flight, clock.simTime)
+    if (res && !res.result?.ok && res.result?.reason) hud.notice(res.result.reason)
+    return
+  }
+  if (name === 'headlight') {
+    if (section || flight.jump) return
+    const on = mission.toggleHeadlight()
+    audio.cue('click')
+    hud.notice(on ? 'Searchlight  ·  On' : 'Searchlight  ·  Auto')
+    return
+  }
+  if (name === 'gear') {
+    if (section || flight.jump) return
+    const on = mission.toggleGear()
+    audio.cue('click')
+    hud.notice(on ? 'Landing gear  ·  Deployed' : 'Landing gear  ·  Retracted')
+    return
+  }
+  if (name === 'photo') {
+    if (section || tour || flight.jump) return
+    scene.photoMode = !scene.photoMode
+    document.body.classList.toggle('photo', scene.photoMode)
+    audio.cue('click')
+    if (!scene.photoMode) hud.notice('HUD restored')
+    return
+  }
+  if (name === 'audio') {
+    sound = !sound
+    audio.setEnabled(sound)
+    if (sound) audio.cue('click')
+    setIcon(name, sound ? 'speaker' : 'mute', sound ? 'Mute sound (V)' : 'Enable sound (V)')
+    if (section === 'pause') showPause()
+    return
+  }
+  if (name === 'full') {
+    const request = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()
+    request?.catch(() => hud.notice('Fullscreen unavailable'))
+    return
+  }
+  if (name === 'motion') {
+    settings.set('reducedMotion', !settings.state.reducedMotion)
+    scene.reducedMotion = settings.state.reducedMotion
+    audio.cue('click')
+    if (section === 'pause') showPause()
+    return
+  }
+  if (name === 'largeType') {
+    settings.set('largeType', !settings.state.largeType)
+    audio.cue('click')
+    if (section === 'pause') showPause()
+    return
+  }
+  if (name === 'highContrast') {
+    settings.set('highContrast', !settings.state.highContrast)
+    audio.cue('click')
+    if (section === 'pause') showPause()
+    return
+  }
+  if (name === 'captionsToggle') {
+    settings.set('captions', !settings.state.captions)
+    if (!settings.state.captions) captions.clear()
+    audio.cue('click')
+    if (section === 'pause') showPause()
+    return
+  }
+  if (name === 'monoToggle') {
+    settings.set('monoAudio', !settings.state.monoAudio)
+    audio.setMono(settings.state.monoAudio)
+    audio.cue('click')
+    if (section === 'pause') showPause()
+    return
+  }
+  if (name === 'assist') {
+    if (flight.jump) return
+    flight.setAssist(!flight.assist)
+    if (section === 'pause') showPause()
+    else hud.notice(flight.assist ? 'Flight assist  ·  Coupled' : 'Flight assist  ·  Inertial drift')
+    return
+  }
+  if (name === 'tour') {
+    if (tour) stopTour(true)
+    else if (!flight.jump) startTour()
+    return
+  }
+  if (tour && ['pilot', 'cycle', 'controls', 'map', 'journal', 'reset', 'view'].includes(name)) {
+    stopTour(true)
+    if (name === 'pilot') return
+  }
+  if (name === 'pause' || name === 'controls' || name === 'map' || name === 'journal') {
+    if (flight.jump && name !== 'pause') return
+    audio.cue('click')
+    return menu(section === name ? null : name)
+  }
+  if (name === 'return') {
+    audio.cue('click')
+    return menu(null)
+  }
+  if (name === 'quality') {
+    const idx = (tiers.indexOf(settings.state.graphicsTier) + 1) % tiers.length
+    const nextTier = tiers[idx]
+    settings.set('graphicsTier', nextTier)
+    scene.quality = 1
+    scene.setTier(nextTier)
+    showPause()
+    audio.cue('click')
+    return
+  }
+  if (name === 'reset') {
+    flight.reset()
+    mission.docking.abort('reset')
+    mission.nacre.reset()
+    clock.snap()
+    scene.rig.reset()
+    menu(null)
+    audio.cue('select')
+    hud.notice('Position reset')
+    return
+  }
+  if (flight.jump) return
+  if (name === 'route0' || name === 'route1') {
+    chosen = Number(name.slice(-1))
+    sheet.querySelectorAll('.quick-routes button').forEach((btn, idx) => btn.classList.toggle('selected', idx === chosen))
+    audio.cue('select')
+    return
+  }
+  if (name === 'plot' || name === 'go') {
+    if (flight.auto) flight.autopilot(false)
+    flight.select(chosen)
+    menu(null)
+    if (name === 'go') flight.autopilot(true)
+    return hud.notice((name === 'go' ? 'Autopilot  ·  ' : 'Target  ·  ') + worlds[flight.dest()].gate + ' Gate')
+  }
+  if (section) return
+  if (name === 'view') {
+    scene.view = (scene.view + 1) % 3
+    scene.orbitX = scene.orbitY = 0
+    audio.cue('click')
+    hud.notice(viewNames[scene.view])
+  }
+  if (name === 'pilot') {
+    inputCtrl.release()
+    flight.autopilot(!flight.auto)
+    hud.notice(flight.auto ? 'Autopilot engaged' : 'Manual flight')
+  }
+  if (name === 'cycle') {
+    flight.select((flight.targetIndex + 1) % flight.gates.length)
+    hud.notice('Target  ·  ' + worlds[flight.dest()].gate + ' Gate')
+  }
+}
+
+function frame(now) {
+  requestAnimationFrame(frame)
+  const frameMs = lastNow ? now - lastNow : 0
+  const elapsed = lastNow ? Math.min(0.1, frameMs * 0.001) : 0
+  lastNow = now
+  captions.tick()
+
+  if (section || hidden) {
+    audio.update(elapsed, 0, 0, 0, true)
+    return
+  }
+
+  if (frameMs > 0) updateDynamicResolution(frameMs, now)
+
+  const input = inputCtrl.sampleControls()
+  const wasAuto = flight.auto
+  const wasWarp = flight.jump > 0
+
+  const stepInfo = clock.advance(
+    elapsed,
+    input,
+    (simDt, simT, cmd) => {
+      missionSnapshot = mission.tick(simDt, flight, cmd, DEFAULT_ROCK_CATALOG, simT, Boolean(tour))
+    }
+  )
+  if (!missionSnapshot) {
+    missionSnapshot = mission.tick(0, flight, input, DEFAULT_ROCK_CATALOG, stepInfo.simTime, Boolean(tour))
+  }
+
+  if (wasAuto && !flight.auto && !flight.jump) hud.notice('Manual flight')
+  if (!wasWarp && flight.jump) inputCtrl.release()
+  if (wasWarp && !flight.jump) {
+    hud.notice('Arrival  ·  ' + worlds[flight.sector].name)
+    if (!tour) checkpointSave('arrival').catch(() => {})
+  }
+
+  if (tour) {
+    directTour(elapsed, wasWarp && !flight.jump)
+  } else if (!inputCtrl.isLooking() && !scene.photoMode) {
+    for (const k of ['orbitX', 'orbitY']) {
+      scene[k] = damp(scene[k], 0, 8, elapsed)
+      if (Math.abs(scene[k]) < 0.001) scene[k] = 0
+    }
+  }
+
+  const pose = stepInfo.pose
+  const renderMission = {
+    ...missionSnapshot,
+    headlight: mission.headlight,
+    echoRender: mission.toEchoRenderSnapshot(pose, stepInfo.simTime)
+  }
+
+  scene.draw(stepInfo.simTime, elapsed, pose, renderMission)
+  hud.draw(stepInfo.simTime, pose, renderMission)
+
+  const proximity = pose.nearestRockDist < 85 ? clamp(1 - pose.nearestRockDist / 85) * clamp(pose.speed / 450) : 0
+  audio.update(elapsed, clamp(pose.speed / 1650), pose.boost, pose.warp, false, {
+    cockpit: scene.view === 2,
+    sector: pose.sector,
+    echoSignal: missionSnapshot?.echo?.active ? (missionSnapshot.echo.homingStrength || 0) : 0,
+    echoPan: missionSnapshot?.echo?.stereoPan || 0,
+    proximity,
+    rcs: pose.rcs
+  })
+  updateTelemetryOverlay()
+}
+
+async function launch() {
+  settings.applyDOM()
+  audio.setMono(settings.state.monoAudio)
+  audio.setCaptionHandler((entry, meta) => {
+    if (!settings.state.captions || !entry) return
+    const text = typeof entry === 'string' ? entry : entry.text
+    if (!text) return
+    const bus = typeof entry === 'object' ? (entry.bus || entry.kind || 'AUDIO') : (meta?.tag || 'AUDIO')
+    const isWarn = typeof entry === 'object'
+      ? (entry.priority === 'critical' || entry.bus === 'alerts' || entry.name === 'alert')
+      : (meta?.kind === 'warn')
+    const dedupeKey = typeof entry === 'object' ? (entry.name || entry.text) : (meta?.key || null)
+    captions.push(text, {
+      tag: String(bus).toUpperCase(),
+      kind: isWarn ? 'warn' : 'info',
+      dedupeKey
+    })
+  })
+
+  await initPersistence()
+  scene = await createScene(canvas, flight, WORLD_GRAPH, { tier: settings.state.graphicsTier })
+  scene.reducedMotion = settings.state.reducedMotion
+  await document.fonts.ready
+  hud = createHUD(flight, scene, WORLD_GRAPH)
+
+  if (importInput) {
+    importInput.addEventListener('change', async () => {
+      const f = importInput.files?.[0]
+      importInput.value = ''
+      if (!f) return
+      try {
+        if (f.size > MAX_SAVE_BYTES) throw new Error('File exceeds 4 MiB')
+        const txt = await f.text()
+        await queueSave(async () => {
+          const options = { targetSlot: slot, expectedRevision: saveStatus.revision }
+          const preview = await voyageStore.importSave(txt, { ...options, previewOnly: true })
+          new MissionBridge().hydrateVoyage(preview.state)
+          const imported = await voyageStore.importSave(txt, options)
+          restoreCheckpoint(imported.state)
+          $('#eyebrow').textContent = worlds[flight.sector].name
+          notifySave(imported.state.anchor.kind === 'docked'
+            ? 'Voyage restored at station'
+            : 'Voyage restored at safe sector entry')
+        })
+      } catch (err) {
+        notifySave('Import rejected · ' + (err?.message || 'Invalid file'))
+      }
+    })
+  }
+
+  inputCtrl = createInputController({
+    canvas,
+    dialog,
+    stickEl: $('#stick'),
+    isBlocked: () => Boolean(section),
+    isJumping: () => Boolean(flight.jump),
+    isPhotoMode: () => Boolean(scene.photoMode),
+    onAction: action,
+    onEscape: () => {
+      if (scene.photoMode) {
+        scene.photoMode = false
+        document.body.classList.remove('photo')
+      } else if (tour && !section) {
+        stopTour(true)
+      } else {
+        menu(section ? null : 'pause')
+      }
+    },
+    onWake: wake,
+    onManualTakeover: () => { if (tour) stopTour(true) },
+    onWheelThrottle: dir => {
+      if (flight.auto) flight.autopilot(false)
+      flight.throttle = clamp(flight.throttle - dir * 0.05, -0.32, 1)
+    },
+    onLookDelta: (ox, oy) => {
+      scene.orbitX = ox
+      scene.orbitY = oy
+    },
+    onBrakeCue: () => audio.cue('brake'),
+    onResize: () => {
+      scene.resize()
+      hud.resize()
+    },
+    onVisibilityChange: isHidden => {
+      hidden = isHidden
+      lastNow = 0
+    }
+  })
+
+  inputCtrl.bind()
+  document.addEventListener('fullscreenchange', () => {
+    const full = Boolean(document.fullscreenElement)
+    setIcon('full', full ? 'collapse' : 'expand', full ? 'Exit fullscreen (G)' : 'Fullscreen (G)')
+  })
+
+  clock.snap()
+  missionSnapshot = mission.tick(0, flight, {}, DEFAULT_ROCK_CATALOG, clock.simTime, false)
+  const initMission = { ...missionSnapshot, headlight: mission.headlight, echoRender: mission.toEchoRenderSnapshot(clock.renderPose, clock.simTime) }
+  scene.draw(0, clock.simTime, clock.renderPose, initMission)
+  hud.draw(0, clock.renderPose, initMission)
+
+  const loading = $('#loading')
+  loading.style.opacity = 0
+  loading.style.pointerEvents = 'none'
+  setTimeout(() => loading.remove(), 550)
+  if (typeof location !== 'undefined' && location.search.includes('qa=1')) {
+    window.__ARCLIGHT_QA__ = {
+      flight,
+      mission,
+      scene,
+      clock,
+      teleport(sectorIdx, posArr, lookAtArr) {
+        if (typeof sectorIdx === 'number' && sectorIdx !== flight.sector) flight.reset(sectorIdx)
+        flight.auto = false
+        flight.autoGoal = null
+        flight.jump = 0
+        flight.warp = 0
+        flight.throttle = 0
+        flight.vel.set(0, 0, 0)
+        flight.pos.fromArray(posArr)
+        if (Array.isArray(lookAtArr)) {
+          const dir = flight.pos.clone().sub(flight.pos).set(
+            lookAtArr[0] - posArr[0],
+            lookAtArr[1] - posArr[1],
+            lookAtArr[2] - posArr[2]
+          )
+          if (dir.lengthSq() > 1e-6) {
+            dir.normalize()
+            const up = Math.abs(dir.y) > 0.96 ? new THREE_V(1, 0, 0) : new THREE_V(0, 1, 0)
+            const m = new THREE_M4().lookAt(new THREE_V(0, 0, 0), dir, up)
+            flight.q.setFromRotationMatrix(m).normalize()
+          }
+        }
+        clock.snap()
+      }
+    }
+  }
+  document.body.dataset.ready = 'true'
+  requestAnimationFrame(frame)
+}
+
+launch().catch(error => {
+  console.error(error)
+  $('#message').textContent = 'Flight systems could not start. Open the file in Chrome or Edge with hardware acceleration and WebGL 2 enabled.'
+})

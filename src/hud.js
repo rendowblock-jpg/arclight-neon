@@ -1,0 +1,400 @@
+import { Vector3, Quaternion } from 'three'
+import { WORLD_GRAPH, distanceText } from './flight.js'
+import { getStationForSector, resolveEntityWorldPos } from './world/expedition.js'
+
+export const $ = s => document.querySelector(s)
+const dom = Object.fromEntries([...document.querySelectorAll('[id]')].map(el => [el.id, el]))
+const labels = {
+  thrust: $('.thrust i'),
+  power: $('.charge i'),
+  pilot: $('#actions [data-action="pilot"]'),
+  echoBtn: $('#actions [data-action="echo"]'),
+  edge: $('#edge span'),
+  arrow: $('#edge svg')
+}
+
+const v = new Vector3()
+const rot = new Quaternion()
+const forward = new Vector3()
+const velDir = new Vector3()
+const amber = '#ffb357'
+const cyan = '#59dcff'
+const emerald = '#58e09e'
+const dim = 'rgba(191,218,240,.46)'
+const text = (el, str) => { if (el && el.textContent !== str) el.textContent = str }
+
+function prepare(canvas) {
+  const w = canvas.clientWidth, h = canvas.clientHeight, d = Math.max(1.5, devicePixelRatio)
+  canvas.width = w * d
+  canvas.height = h * d
+  const ctx = canvas.getContext('2d')
+  ctx.scale(d, d)
+  return { ctx, w, h }
+}
+
+function drawCompass({ ctx, w, h }, heading, bearing) {
+  if (!w) return
+  ctx.clearRect(0, 0, w, h)
+  const step = w / 74
+  ctx.textAlign = 'center'
+  ctx.font = '11px Mono, monospace'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  for (let i = Math.ceil((heading - 38) / 2.5) * 2.5; i < heading + 38; i += 2.5) {
+    const x = (i - heading) * step + w * 0.5
+    const major = i % 15 === 0
+    ctx.moveTo(x, 18)
+    ctx.lineTo(x, major ? 29 : i % 5 === 0 ? 24 : 21)
+    if (major) {
+      ctx.fillStyle = '#dde6ef'
+      ctx.fillText(String((i + 360) % 360).padStart(3, '0'), x, 11)
+    }
+  }
+  ctx.strokeStyle = '#d1e6f598'
+  ctx.stroke()
+  const center = w * 0.5
+  const x = center + ((bearing - heading + 540) % 360 - 180) * step
+  ctx.fillStyle = amber
+  ctx.beginPath()
+  ctx.moveTo(center - 4, 31)
+  ctx.lineTo(center, 37)
+  ctx.lineTo(center + 4, 31)
+  ctx.fill()
+  ctx.save()
+  ctx.translate(x, 23)
+  ctx.rotate(Math.PI / 4)
+  ctx.fillRect(-2.5, -2.5, 5, 5)
+  ctx.restore()
+}
+
+function drawRadar({ ctx: c, w, h }, pose, graph, mission, now) {
+  c.clearRect(0, 0, w, h)
+  const r = w * 0.465
+  const ring = (k, color, width = 1, a = 0, b = Math.PI * 2) => {
+    c.beginPath()
+    c.arc(0, 0, k * r, a, b)
+    c.lineWidth = width
+    c.strokeStyle = color
+    c.stroke()
+  }
+  const line = (x, y, u, v2, color) => {
+    c.beginPath()
+    c.strokeStyle = color
+    c.lineWidth = 1
+    c.moveTo(x, y)
+    c.lineTo(u, v2)
+    c.stroke()
+  }
+  c.save()
+  c.translate(w * 0.5, h * 0.5)
+  ring(0.96, dim)
+  c.fillStyle = '#06182960'
+  c.fill()
+  ring(0.65, '#95bcd135')
+  ring(0.33, '#95bcd135')
+  for (let i = 0; i < 60; i++) {
+    c.rotate(Math.PI / 30)
+    line(0, -0.94 * r, 0, -(i % 5 ? 0.91 : 0.84) * r, i % 5 ? '#a7c1de60' : '#d0e3f7c0')
+  }
+  for (let i = 0; i < 4; i++) {
+    c.rotate(Math.PI / 2)
+    line(0, 0.17 * r, 0, 0.77 * r, '#93b5da38')
+    ring(1.018, '#bfd6edb0', 1.35, -0.13, 0.13)
+  }
+  const sweep = c.createRadialGradient(0, 0, 0, 0, 0, r)
+  sweep.addColorStop(0, '#7ce1ff40')
+  sweep.addColorStop(1, '#7ce1ff05')
+  c.fillStyle = sweep
+  c.beginPath()
+  c.moveTo(0, 0)
+  c.arc(0, 0, 0.95 * r, -2.13, -1.01)
+  c.fill()
+  for (const a of [-2.13, -1.01]) line(0, 0, r * Math.cos(a) * 0.95, r * Math.sin(a) * 0.95, '#7ce1ff39')
+
+  rot.copy(pose.q).invert()
+  const rangeM = pose.nav ? pose.nav.rangeM : 10000
+  const scale = Math.max(10000, Math.ceil(rangeM / 5000) * 5000)
+  text(dom.scale, (scale / 1000) + ' km')
+
+  const plotBlip = (worldPos, color, shape) => {
+    v.copy(worldPos).sub(pose.pos).applyQuaternion(rot)
+    const f = 0.96 * r / Math.max(scale, v.length() * 1.13)
+    const x = v.x * f, y = v.z * f, elevation = v.y * f * 0.48
+    c.save()
+    line(x, y, x, y - elevation, dim)
+    c.translate(x, y - elevation)
+    if (shape === 'diamond' || shape === 'diamond-filled') {
+      c.rotate(0.7854)
+      c.strokeStyle = color
+      c.lineWidth = 1.6
+      c.strokeRect(-3.5, -3.5, 7, 7)
+      if (shape === 'diamond-filled') {
+        c.fillStyle = color
+        c.fillRect(-2, -2, 4, 4)
+      }
+    } else if (shape === 'station') {
+      c.strokeStyle = color
+      c.lineWidth = 1.5
+      c.strokeRect(-3, -3, 6, 6)
+    } else {
+      c.fillStyle = color
+      c.beginPath()
+      c.arc(0, 0, 2.8, 0, Math.PI * 2)
+      c.fill()
+    }
+    c.restore()
+  }
+
+  // Plot sector station
+  const st = getStationForSector(pose.sector)
+  if (st) {
+    const stPos = resolveEntityWorldPos(st, now, new Vector3())
+    plotBlip(stPos, emerald, 'station')
+  }
+
+  // Plot active Echo signal when survey is on
+  if (mission?.echo?.active && mission.echo.uncertaintyEllipsoid?.center) {
+    const cp = mission.echo.uncertaintyEllipsoid.center
+    plotBlip(new Vector3(cp[0], cp[1], cp[2]), cyan, 'dot')
+  }
+
+  // Plot sector gates
+  const gates = graph.routes[pose.sector] || graph.routes[0]
+  gates.forEach((g, i) => {
+    plotBlip(g.pos, i === pose.targetIndex ? amber : '#e2edf6', i === pose.targetIndex ? 'diamond-filled' : 'diamond')
+  })
+
+  c.fillStyle = '#f3fbff'
+  c.beginPath()
+  c.moveTo(0, -8)
+  c.lineTo(5.8, 6)
+  c.lineTo(0, 3.4)
+  c.lineTo(-5.8, 6)
+  c.fill()
+  c.restore()
+}
+
+function projectToScreen(worldPos, camera, W, H) {
+  v.copy(worldPos).applyMatrix4(camera.matrixWorldInverse)
+  if (v.z >= 0) return null
+  v.applyMatrix4(camera.projectionMatrix)
+  const x = W * 0.5 * (1 + v.x)
+  const y = H * 0.5 * (1 - v.y)
+  if (x < 24 || x > W - 24 || y < 60 || y > H - 60) return null
+  return { x, y }
+}
+
+function drawTracker(pose, camera) {
+  const nav = pose.nav
+  const distance = nav.rangeM
+  const W = innerWidth, H = innerHeight
+  v.set(nav.targetPos[0], nav.targetPos[1], nav.targetPos[2]).applyMatrix4(camera.matrixWorldInverse)
+  const theta = Math.atan2(-v.y, v.x)
+  const away = v.z >= 0
+  v.applyMatrix4(camera.projectionMatrix)
+  const x = W * 0.5 * (1 + v.x)
+  const y = H * 0.5 * (1 - v.y)
+  const show = !away && x > 26 && x < W - 26 && y > 90 && y < H - 90
+  dom.tracker.hidden = !show || distance < 400
+  dom.edge.hidden = show
+  if (!show) {
+    const r = Math.min((W * 0.5 - 46) / Math.max(0.001, Math.abs(Math.cos(theta))), (H * 0.5 - 102) / Math.max(0.001, Math.abs(Math.sin(theta))))
+    dom.edge.style.left = W * 0.5 + r * Math.cos(theta) + 'px'
+    dom.edge.style.top = H * 0.5 + r * Math.sin(theta) + 'px'
+    labels.arrow.style.transform = 'rotate(' + theta + 'rad)'
+    text(labels.edge, distanceText(distance))
+    return
+  }
+  const radius = nav.targetScale * 100 / distance * camera.projectionMatrix.elements[5] * H * 0.5
+  const left = x + Math.min(radius + 35, 215) > W - 136
+  const dx = left ? -1 : 1
+  const length = Math.min(Math.max(65, radius + 28), W * 0.22, 235)
+  const dy = y > H * 0.68 ? -38 : y < 160 ? 44 : -34
+  const center = distance < 1800
+  dom.tracker.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)'
+  dom.tag.style.left = (dx * (length + 8)) + 'px'
+  dom.tag.style.top = dy + 'px'
+  dom.tag.style.transform = 'translate(' + (left ? '-100%' : '0') + ',-50%)'
+  dom.tag.style.alignItems = left ? 'flex-end' : 'flex-start'
+  dom.tag.hidden = center || (W < 475 && x < W * 0.32)
+  dom.line.setAttribute('d', dom.tag.hidden ? '' : 'M ' + (dx * 15) + ' 0 h ' + (dx * (length - 49)) + ' l ' + (dx * 34) + ' ' + dy)
+  text(dom.targetName, nav.targetName)
+  text(dom.range, distanceText(distance))
+}
+
+export function createHUD(flight, scene, graph = WORLD_GRAPH) {
+  let tape, radar, until = 0, last = 0
+  const resize = () => {
+    tape = prepare(dom.tape)
+    radar = prepare(dom.radar)
+  }
+  resize()
+
+  function notice(msg) {
+    text(dom.notice, msg)
+    until = performance.now() + 2400
+    dom.notice.style.opacity = 1
+  }
+
+  function draw(now, pose = flight, mission = null) {
+    const { warp, jump, q, auto, assist, speed, throttle, boost, charge, nav } = pose
+    if (performance.now() > until) dom.notice.style.opacity = 0
+    dom.transit.style.opacity = scene.reducedMotion ? 0 : (warp ? Math.pow(warp, 7) : 0)
+    dom.hud.style.opacity = jump ? 0 : 1
+    dom.hud.inert = Boolean(jump) || document.body.classList.contains('touring') || scene.photoMode
+    text(dom.warpTitle, jump && warp < 0.85 ? (jump > 1.32 ? nav.sectorName : 'In transit') : '')
+    if (jump) {
+      if (dom.prograde) dom.prograde.hidden = true
+      if (dom.echoMarker) dom.echoMarker.hidden = true
+      if (dom.waypointMarker) dom.waypointMarker.hidden = true
+      if (dom.echoBar) dom.echoBar.hidden = true
+      if (dom.contextAction) dom.contextAction.hidden = true
+      return
+    }
+
+    const W = innerWidth, H = innerHeight
+    text(dom.degrees, String(Math.round(nav.headingDeg) % 360).padStart(3, '0') + '°')
+    if (now - last > 0.032 || now < last || !last) {
+      drawCompass(tape, nav.headingDeg, nav.bearingDeg)
+      drawRadar(radar, pose, graph, mission, now)
+      last = now
+    }
+    drawTracker(pose, scene.camera)
+
+    // Boresight reticle
+    forward.set(0, 0, -1).applyQuaternion(q)
+    v.copy(forward).multiplyScalar(Math.max(1400, nav.rangeM)).add(pose.pos).project(scene.camera)
+    dom.center.style.left = (50 + v.x * 50) + '%'
+    dom.center.style.top = (50 - v.y * 50) + '%'
+    dom.center.style.opacity = scene.orbitX || scene.orbitY ? '0' : '1'
+
+    // Prograde velocity vector marker
+    if (dom.prograde) {
+      let showPrograde = false
+      if (speed > 15 && !scene.orbitX && !scene.orbitY) {
+        velDir.copy(pose.vel).divideScalar(speed)
+        if (velDir.dot(forward) < 0.999) {
+          v.copy(velDir).multiplyScalar(Math.max(1400, nav.rangeM)).add(pose.pos).project(scene.camera)
+          if (v.z < 1 && Math.abs(v.x) < 0.96 && Math.abs(v.y) < 0.92) {
+            dom.prograde.style.left = (50 + v.x * 50) + '%'
+            dom.prograde.style.top = (50 - v.y * 50) + '%'
+            showPrograde = true
+          }
+        }
+      }
+      dom.prograde.hidden = !showPrograde
+    }
+
+    // Echo cyberspace telemetry bar + 3D spatial signal marker
+    const echo = mission?.echo
+    const showEcho = Boolean(echo?.active)
+    document.body.classList.toggle('echo-active', showEcho)
+    if (labels.echoBtn) labels.echoBtn.classList.toggle('on', showEcho)
+    if (dom.echoBar) {
+      dom.echoBar.hidden = !showEcho
+      if (showEcho) {
+        text(dom.echoSiteLabel, echo.selectedSiteName || 'Scanning sector')
+        const stText = echo.occluded
+          ? 'OCCLUDED'
+          : echo.selectedState === 'located'
+            ? `INSPECT ${Math.round((echo.inspectProgress || 0) * 100)}%`
+            : echo.inCone
+              ? `LOCKING ${Math.round((echo.holdProgress || 0) * 100)}%`
+              : (echo.selectedState || 'SCAN').toUpperCase().replace('_', ' ')
+        text(dom.echoStateLabel, stText)
+        if (dom.echoSigBar) dom.echoSigBar.style.transform = `scaleX(${echo.homingStrength || 0})`
+        if (dom.echoHoldBar) dom.echoHoldBar.style.transform = `scaleX(${echo.selectedState === 'located' ? (echo.inspectProgress || 0) : (echo.holdProgress || 0)})`
+        text(dom.echoHint, echo.hintText || 'Aim at signal trace to acquire first bearing.')
+      }
+    }
+    if (dom.echoMarker) {
+      const cp = echo?.active && echo.uncertaintyEllipsoid?.center
+      const scr = cp ? projectToScreen(new Vector3(cp[0], cp[1], cp[2]), scene.camera, W, H) : null
+      dom.echoMarker.hidden = !scr
+      if (scr) {
+        dom.echoMarker.style.transform = `translate3d(${scr.x}px,${scr.y}px,0)`
+        text(dom.echoTargetName, echo.selectedSiteName || 'Echo Return')
+        text(dom.echoTargetMeta, `${distanceText(echo.rangeM || 0)} · ${echo.occluded ? 'OCCL' : Math.round((echo.homingStrength || 0) * 100) + '%'}`)
+      }
+    }
+
+    // Tracked Expedition Waypoint reticle (Station / Site / Nacre Pad)
+    if (dom.waypointMarker) {
+      const wp = mission?.waypoint
+      const scr = wp ? projectToScreen(wp.pos, scene.camera, W, H) : null
+      dom.waypointMarker.hidden = !scr
+      if (scr) {
+        dom.waypointMarker.style.transform = `translate3d(${scr.x}px,${scr.y}px,0)`
+        text(dom.wpName, wp.name)
+        text(dom.wpRange, distanceText(pose.pos.distanceTo(wp.pos)))
+      }
+    }
+
+    // Precision Docking or Nacre Surface Descent Telemetry HUD
+    if (dom.approachHud) {
+      const dock = mission?.docking
+      const nacre = mission?.nacre
+      if (dock && (dock.state === 'cleared' || dock.state === 'approaching' || dock.state === 'docked')) {
+        dom.approachHud.hidden = false
+        const envCls = dock.inEnvelope || dock.state === 'docked' ? 'ok' : ''
+        dom.approachHud.innerHTML =
+          `<b>DOCKING · ${dock.state.toUpperCase()}</b>` +
+          `<div>AXIAL ${Math.round(dock.axialDist)} m · CLOSURE ${dock.closureMps.toFixed(1)} m/s</div>` +
+          `<div class="${envCls}">LAT X ${dock.lateralX.toFixed(1)} m · Y ${dock.lateralY.toFixed(1)} m · ROLL ${dock.rollErrDeg.toFixed(0)}°</div>` +
+          `<div>${dock.clearanceCaption || 'Align with bay chevrons'}</div>`
+      } else if (nacre && nacre.inGravityWell) {
+        dom.approachHud.hidden = false
+        const slpCls = nacre.safeSlope ? 'ok' : 'warn'
+        dom.approachHud.innerHTML =
+          `<b>NACRE SURFACE · ${(nacre.padId || nacre.biome || 'ORBIT').toUpperCase()}</b>` +
+          `<div>AGL ${Math.max(0, Math.round(nacre.aglM))} m · SINK ${nacre.sinkRateMps.toFixed(1)} m/s</div>` +
+          `<div class="${slpCls}">SLOPE ${nacre.slopeDeg.toFixed(1)}° · GEAR ${Math.round(nacre.gearDeploy * 100)}%</div>` +
+          `<div>${nacre.landed ? 'TOUCHDOWN LOCKED' : nacre.warning || (nacre.landingAssist ? 'LANDING ASSIST ACTIVE' : 'PRESS [Y] GEAR · [ENTER] ASSIST')}</div>`
+      } else if (mission?.planet && (mission.planet.altitudeM < 3250 || mission.planet.inRingPlane)) {
+        const pl = mission.planet
+        dom.approachHud.hidden = false
+        const altTxt = pl.altitudeM >= 1000 ? `${(pl.altitudeM / 1000).toFixed(2)} km` : `${Math.max(0, Math.round(pl.altitudeM))} m`
+        const floorWarn = pl.inAtmosphere ? 'warn' : 'ok'
+        dom.approachHud.innerHTML =
+          `<b>${pl.inRingPlane ? 'VESPER RING PLANE' : `ORBITAL APPROACH · ${(pl.name || 'WORLD').toUpperCase()}`}</b>` +
+          `<div>ALT ${altTxt} · ${pl.inRingPlane ? `ICE DENSITY ${Math.round((pl.ringDensity || 0) * 100)}%` : `FLOOR ${Math.round(pl.orbitalFloorM || 950)} m`}</div>` +
+          `<div class="${floorWarn}">${pl.inAtmosphere ? 'THERMAL LIFT ACTIVE' : pl.inRingPlane ? 'FLY-THROUGH RING CORRIDOR' : 'LOW ORBIT SKIM CLEAR'}</div>`
+      } else {
+        dom.approachHud.hidden = true
+      }
+    }
+
+    // Smart Context Action button ([Enter])
+    if (dom.contextAction) {
+      const ctx = mission?.contextAction
+      dom.contextAction.hidden = !ctx
+      if (ctx) text(dom.contextLabel, ctx.label)
+    }
+
+    text(dom.sector, nav.sectorName)
+    text(dom.speed, String(Math.round(speed)))
+    const statusText = mission?.nacre?.landed
+      ? 'Surface hold'
+      : mission?.docking?.state === 'docked'
+        ? 'Docked'
+        : auto
+          ? 'Autopilot'
+          : boost > 0.2
+            ? 'Boost active'
+            : assist === false
+              ? 'Inertial drift'
+              : throttle < 0
+                ? 'Reverse'
+                : 'Manual flight'
+    text(dom.status, statusText)
+    text(dom.throttle, Math.round(throttle * 100) + '%')
+    text(dom.charge, Math.round(charge * 100) + '%')
+    labels.thrust.style.transform = 'scaleX(' + Math.abs(throttle) + ')'
+    labels.power.style.transform = 'scaleX(' + charge + ')'
+    labels.pilot.classList.toggle('on', auto)
+    labels.pilot.setAttribute('aria-pressed', String(auto))
+    text(labels.pilot.lastElementChild, auto ? 'Disengage' : 'Autopilot')
+  }
+
+  return { draw, notice, resize }
+}

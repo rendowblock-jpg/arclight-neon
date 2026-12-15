@@ -1,0 +1,755 @@
+{
+  "revision": 1,
+  "units": "person-days, planning range only",
+  "phases": [
+    {
+      "id": "A",
+      "title": "Baseline and reproduction",
+      "goal": "Freeze the accepted experience and turn the highest-risk observation into repeatable evidence.",
+      "exit": "Rebuild matches, collision failure reproduced, and all six directed routes are traceable."
+    },
+    {
+      "id": "B",
+      "title": "Flight integrity",
+      "goal": "Prove simulation outcomes are independent of drawing. Preserve the feel of the original flight.",
+      "exit": "Headless and rendered replays agree. All contacts and transitions occur once. The original tour passes."
+    },
+    {
+      "id": "C",
+      "title": "The first expedition",
+      "goal": "Make one complete, memorable loop in Kepler including a persistent change.",
+      "exit": "A new pilot can triangulate, inspect, dock, file, quit and resume. The original gate remains usable throughout."
+    },
+    {
+      "id": "D",
+      "title": "Graphics and scale",
+      "goal": "Prove the visual bar, memory strategy and navigation architecture on Kepler and a landing prototype.",
+      "exit": "Side-by-side comparisons, performance traces and a representative surface approach meet the declared tier budgets."
+    },
+    {
+      "id": "E",
+      "title": "Three living sectors",
+      "goal": "Give every sector its own navigation problem and consequence. Ship the Nacre experience internally.",
+      "exit": "All six routes, three docks, nine discoveries and one full descent and ascent are playable without developer tools."
+    },
+    {
+      "id": "F",
+      "title": "Alpha to beta",
+      "goal": "Finish content, controls, accessibility, recovery and performance. Freeze features before certification.",
+      "exit": "Clean-profile and upgrade journeys, real hardware, failure injection and external playtests pass with evidence."
+    },
+    {
+      "id": "G",
+      "title": "Release candidate",
+      "goal": "Qualify an immutable, recoverable release package and rehearse deployment privately.",
+      "exit": "Two clean validations on identical artifacts, a successful rollback drill and an explicit human release decision."
+    },
+    {
+      "id": "H",
+      "title": "Launch and stewardship",
+      "goal": "Publish only within an approved window, then operate and improve from evidence.",
+      "exit": "Stable rollout, support handoff and a prioritized post-launch review. Public actions require separate authorization."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "A01",
+      "phase": "A",
+      "owner": "Lead",
+      "days": [
+        1,
+        2
+      ],
+      "requires": [],
+      "title": "Freeze a working root",
+      "output": "Verify the source inventory and immutable reference. Establish a scoped checkpoint and build identity.",
+      "accept": "A clean install passes 19 tests and rebuilds the original bytes or documents a diagnosed toolchain difference.",
+      "status": "planned"
+    },
+    {
+      "id": "A02",
+      "phase": "A",
+      "owner": "QA",
+      "days": [
+        1,
+        2
+      ],
+      "requires": [
+        "A01"
+      ],
+      "title": "Capture the collision failure",
+      "output": "Run the historical probe and extract the 19 m rock fixture into regression tests.",
+      "accept": "Show one hit at 120 Hz and a miss at 20 Hz before the fix. Preserve the failing evidence outside the green default lane.",
+      "status": "planned"
+    },
+    {
+      "id": "A03",
+      "phase": "A",
+      "owner": "QA",
+      "days": [
+        2,
+        4
+      ],
+      "requires": [
+        "A01"
+      ],
+      "title": "Characterize flight and frame pacing",
+      "output": "Record all six autopilot routes, manual boost and brake, two views and the J circuit with buffer dimensions.",
+      "accept": "Each trace has build ID, test conditions, endpoints, p95 and p99 timing. Unavailable hardware is marked open.",
+      "status": "planned"
+    },
+    {
+      "id": "A04",
+      "phase": "A",
+      "owner": "Release",
+      "days": [
+        2,
+        4
+      ],
+      "requires": [
+        "A01"
+      ],
+      "title": "Separate build and test",
+      "output": "Remove the preview import side effect in the candidate. Add scoped unit, browser, shader-error and offline smoke scripts.",
+      "accept": "Hash the file before and after QA. Inject one controlled failure into the harness and show a failing exit.",
+      "status": "planned"
+    },
+    {
+      "id": "B01",
+      "phase": "B",
+      "owner": "Simulation",
+      "days": [
+        2,
+        4
+      ],
+      "requires": [
+        "A02"
+      ],
+      "title": "Separate rocks from drawing",
+      "output": "Move seeded rock data and RNG to asset-free modules. Extract contacts into simulation. Instantiate meshes from the same IDs.",
+      "accept": "Scene draw leaves authoritative state unchanged. Compare generated transforms, cues and supplied Kepler frame.",
+      "status": "planned"
+    },
+    {
+      "id": "B02",
+      "phase": "B",
+      "owner": "Simulation",
+      "days": [
+        3,
+        6
+      ],
+      "requires": [
+        "B01"
+      ],
+      "title": "Sweep the traveled segment",
+      "output": "Resolve earliest swept rock and rim contacts, starting overlaps, separating motion and residual time.",
+      "accept": "20 and 120 Hz and no rendering all return one impact in the fixture. Test tangent, overlap, two hits, boost and false positives.",
+      "status": "planned"
+    },
+    {
+      "id": "B03",
+      "phase": "B",
+      "owner": "Simulation",
+      "days": [
+        3,
+        6
+      ],
+      "requires": [
+        "B02",
+        "A03"
+      ],
+      "title": "Install the 120 Hz clock",
+      "output": "Bind recorded inputs to ticks and interpolate presentation snapshots. Report capped catch-up and dropped time.",
+      "accept": "Replay with 20, 30, 60, 90, 120 and 144 Hz draws. Check event order, position and orientation at matching ticks.",
+      "status": "planned"
+    },
+    {
+      "id": "B04",
+      "phase": "B",
+      "owner": "Platform",
+      "days": [
+        3,
+        5
+      ],
+      "requires": [
+        "A04",
+        "B03"
+      ],
+      "title": "Make sessions and actions explicit",
+      "output": "Centralize input ownership, pause, focus loss, touch capture, tour isolation and one-shot events.",
+      "accept": "No stuck controls under blur, modal, device removal or tour exit. The same voyage restores after J.",
+      "status": "planned"
+    },
+    {
+      "id": "B05",
+      "phase": "B",
+      "owner": "World",
+      "days": [
+        3,
+        6
+      ],
+      "requires": [
+        "B03"
+      ],
+      "title": "Compile the route graph",
+      "output": "Migrate old routes to validated explicit connections and named safe arrival frames. Unify radar and map targets.",
+      "accept": "Old six routes and tour pass. A temporary fourth sector needs only data. Invalid and unreachable links fail validation.",
+      "status": "planned"
+    },
+    {
+      "id": "B06",
+      "phase": "B",
+      "owner": "Simulation",
+      "days": [
+        4,
+        8
+      ],
+      "requires": [
+        "B04",
+        "B05"
+      ],
+      "title": "Make assistance predictable",
+      "output": "Add approach, abort, obstacle avoidance, reference-relative braking and optional drift mode.",
+      "accept": "Pilot input cancels guidance by the next tick. Test arbitrary approach angles and obstructed and unreachable targets.",
+      "status": "planned"
+    },
+    {
+      "id": "C01",
+      "phase": "C",
+      "owner": "Design",
+      "days": [
+        2,
+        4
+      ],
+      "requires": [
+        "B05"
+      ],
+      "title": "Block out Meridian and the relay",
+      "output": "Build Kepler route tools, two bearing samples, staging points and safe clearance volumes.",
+      "accept": "Chapter 05 sample rays solve. Both approaches are clear on the shipping seed and completion never requires leaving the map open.",
+      "status": "planned"
+    },
+    {
+      "id": "C02",
+      "phase": "C",
+      "owner": "Gameplay",
+      "days": [
+        4,
+        7
+      ],
+      "requires": [
+        "C01",
+        "B06"
+      ],
+      "title": "Fly an Echo survey",
+      "output": "Render depth-tested returns, uncertainty, signal feedback and the inspection arc. Record semantic survey events.",
+      "accept": "Two credible viewpoints locate the source. A duplicate, blocked ray or straight-line sample cannot award progress.",
+      "status": "planned"
+    },
+    {
+      "id": "C03",
+      "phase": "C",
+      "owner": "Simulation",
+      "days": [
+        5,
+        9
+      ],
+      "requires": [
+        "C01",
+        "B06"
+      ],
+      "title": "Dock and depart",
+      "output": "Add clearance, staging, local-frame approach, soft capture, assisted docking, abort and safe undock.",
+      "accept": "Dock by hand and with assistance. Overspeed or misalignment gives feedback and a second attempt without clipping.",
+      "status": "planned"
+    },
+    {
+      "id": "C04",
+      "phase": "C",
+      "owner": "Platform",
+      "days": [
+        4,
+        8
+      ],
+      "requires": [
+        "B04",
+        "B05"
+      ],
+      "title": "Persist a recoverable voyage",
+      "output": "Add schema, IndexedDB slot revisions, save import and export, safe anchors and tour isolation.",
+      "accept": "Crash, quota, second writer and failed migration preserve the latest valid checkpoint. No duplicate receipt.",
+      "status": "planned"
+    },
+    {
+      "id": "C05",
+      "phase": "C",
+      "owner": "Gameplay",
+      "days": [
+        3,
+        6
+      ],
+      "requires": [
+        "C02",
+        "C03",
+        "C04"
+      ],
+      "title": "Complete the missing return",
+      "output": "Connect inspection to station delivery, persistent repairs, restored beacon lights and Vesper clue.",
+      "accept": "A fresh browser profile can finish and resume the full mission. Delivering twice has exactly one consequence.",
+      "status": "planned"
+    },
+    {
+      "id": "C06",
+      "phase": "C",
+      "owner": "Experience",
+      "days": [
+        4,
+        7
+      ],
+      "requires": [
+        "C05"
+      ],
+      "title": "Teach through the instruments",
+      "output": "Integrate contextual hints, approach HUD, receiver audio, captions, assist and reduced-motion controls.",
+      "accept": "First playtest records where five pilots hesitate. Correct the blocking issues and preserve immediate free flight.",
+      "status": "planned"
+    },
+    {
+      "id": "D01",
+      "phase": "D",
+      "owner": "Graphics",
+      "days": [
+        4,
+        7
+      ],
+      "requires": [
+        "A03",
+        "A04"
+      ],
+      "title": "Measure the render passes",
+      "output": "Add GPU and CPU markers, memory estimates, frozen cameras, debug views and tier switches.",
+      "accept": "Identify work by pass at two sizes. Include a quality override and record actual buffer changes.",
+      "status": "planned"
+    },
+    {
+      "id": "D02",
+      "phase": "D",
+      "owner": "Graphics",
+      "days": [
+        5,
+        10
+      ],
+      "requires": [
+        "D01",
+        "B03"
+      ],
+      "title": "Unify light and material response",
+      "output": "Calibrate color, exposure, hull materials, metal and glass, solar occlusion and cockpit adaptation.",
+      "accept": "Compare approved frames in backlight and shadow. HUD stays readable and the ship remains recognizable.",
+      "status": "planned"
+    },
+    {
+      "id": "D03",
+      "phase": "D",
+      "owner": "Art",
+      "days": [
+        5,
+        10
+      ],
+      "requires": [
+        "D02",
+        "C01"
+      ],
+      "title": "Finish the Kepler hero route",
+      "output": "Author relay, berth, hull accents, readable markings, work lights, traffic and discreet Echo effects.",
+      "accept": "Capture the first approach, repaired revisit and dock from three ranges. Review in motion on the low tier.",
+      "status": "planned"
+    },
+    {
+      "id": "D04",
+      "phase": "D",
+      "owner": "Platform",
+      "days": [
+        5,
+        9
+      ],
+      "requires": [
+        "D01",
+        "B05"
+      ],
+      "title": "Ship verified asset packs locally",
+      "output": "Produce the modular client, versioned manifests, LOD and texture pipeline, safe offline installation and cache update.",
+      "accept": "A missing pack cannot corrupt the active one. Cold boot and offline restart work on a clean local origin.",
+      "status": "planned"
+    },
+    {
+      "id": "D05",
+      "phase": "D",
+      "owner": "World",
+      "days": [
+        6,
+        12
+      ],
+      "requires": [
+        "D04",
+        "B06"
+      ],
+      "title": "Stream local cells and distant frames",
+      "output": "Implement origin shifts, hierarchical transforms, prioritized generation, disposal and safe asset admission.",
+      "accept": "Cross boundaries in reverse and boost, inject old worker replies and fly a repeated circuit without resource growth.",
+      "status": "planned"
+    },
+    {
+      "id": "D06",
+      "phase": "D",
+      "owner": "Graphics",
+      "days": [
+        7,
+        15
+      ],
+      "requires": [
+        "D05",
+        "D02"
+      ],
+      "title": "Prove one horizon-to-ground pass",
+      "output": "Build Nacre terrain and collision from one source. Test lighting, local gravity, predictive streaming and seam transitions.",
+      "accept": "Follow an uninterrupted descent to a physical pad and back. No missing collision, duplicate horizon or edit concealing a loading event.",
+      "status": "planned"
+    },
+    {
+      "id": "D07",
+      "phase": "D",
+      "owner": "Lead",
+      "days": [
+        2,
+        5
+      ],
+      "requires": [
+        "D03",
+        "D06",
+        "C06"
+      ],
+      "title": "Review the vertical slice",
+      "output": "Recheck the mission, usability, visuals, minimum device and streaming risk. Re-estimate remaining work from evidence.",
+      "accept": "Approve scaling with recorded findings or keep fixing Kepler and Nacre. Never bulk-produce content against a failed prototype.",
+      "status": "planned"
+    },
+    {
+      "id": "E01",
+      "phase": "E",
+      "owner": "World",
+      "days": [
+        5,
+        10
+      ],
+      "requires": [
+        "D07"
+      ],
+      "title": "Bring the routes to life",
+      "output": "Build the courier and tender schedules, approach reservations, distant analytical motion and reactive lights.",
+      "accept": "Traffic yields correctly, never spawns in the ship and reflects persistent repairs after a restart.",
+      "status": "planned"
+    },
+    {
+      "id": "E02",
+      "phase": "E",
+      "owner": "Art",
+      "days": [
+        6,
+        12
+      ],
+      "requires": [
+        "D07"
+      ],
+      "title": "Finish stations and silhouettes",
+      "output": "Build Meridian, Spindle and Cairn with shared scale rules but distinctive approach lighting and architecture.",
+      "accept": "All approach volumes remain visible and clear in daylight, eclipse, underside views and approach aid mode.",
+      "status": "planned"
+    },
+    {
+      "id": "E03",
+      "phase": "E",
+      "owner": "Gameplay",
+      "days": [
+        5,
+        9
+      ],
+      "requires": [
+        "E01",
+        "E02"
+      ],
+      "title": "Complete Kepler Reach",
+      "output": "Ship Mirror Orchard and Nightline Array plus revised opening, reactions and the first alternate lane.",
+      "accept": "All three discoveries work in any valid order. Revisit confirms the repaired world and new route.",
+      "status": "planned"
+    },
+    {
+      "id": "E04",
+      "phase": "E",
+      "owner": "Gameplay",
+      "days": [
+        8,
+        16
+      ],
+      "requires": [
+        "E01",
+        "E02"
+      ],
+      "title": "Navigate the Vesper rings",
+      "output": "Build timed shepherd gaps, occlusion, reflected courier paths, the receiver shadow and forecast reward.",
+      "accept": "Play all three sites outside the ideal phase. Every missed window has a safe return or retry.",
+      "status": "planned"
+    },
+    {
+      "id": "E05",
+      "phase": "E",
+      "owner": "Simulation",
+      "days": [
+        8,
+        15
+      ],
+      "requires": [
+        "D07",
+        "E02"
+      ],
+      "title": "Fly the Nacre descent",
+      "output": "Finish orbit, reference-frame handover, gear, contact footprint, slope rejection, ascent and assistance.",
+      "accept": "Test slow and fast approaches, rough terrain, aborted landing, safe restart on the pad and a full return to orbit.",
+      "status": "planned"
+    },
+    {
+      "id": "E06",
+      "phase": "E",
+      "owner": "Gameplay",
+      "days": [
+        6,
+        12
+      ],
+      "requires": [
+        "E05",
+        "E01"
+      ],
+      "title": "Complete Umbra Expanse",
+      "output": "Finish Dust Choir, rim station equipment and the shadow basin run. Bind terrain anchors to verified coordinates.",
+      "accept": "The three different fixes survive reload. Both critical and optional ground paths pass on the minimum tier.",
+      "status": "planned"
+    },
+    {
+      "id": "E07",
+      "phase": "E",
+      "owner": "Gameplay",
+      "days": [
+        4,
+        8
+      ],
+      "requires": [
+        "E03",
+        "E04",
+        "E06"
+      ],
+      "title": "Resolve the route at Meridian",
+      "output": "Record bounded flight ribbons, deliver a three-receipt finale and a nine-receipt alternate, then preserve free flight.",
+      "accept": "Complete both paths, migrate a save with no ribbon and verify the labelled reconstruction and single awards.",
+      "status": "planned"
+    },
+    {
+      "id": "F01",
+      "phase": "F",
+      "owner": "Experience",
+      "days": [
+        5,
+        10
+      ],
+      "requires": [
+        "C06",
+        "D07"
+      ],
+      "title": "Complete input and accessibility",
+      "output": "Ship rebinding, profile settings, keyboard, mouse, touch and controller support, captions, safe areas and text scaling.",
+      "accept": "Validate the full route without audio, with reduced motion, and per supported control family. Provide a real device matrix.",
+      "status": "planned"
+    },
+    {
+      "id": "F02",
+      "phase": "F",
+      "owner": "Audio",
+      "days": [
+        4,
+        8
+      ],
+      "requires": [
+        "E01",
+        "C06"
+      ],
+      "title": "Mix the expedition",
+      "output": "Tune buses, cockpit perspective, receiver cues, distinct sector beds, mono output and device recovery.",
+      "accept": "No lost alert during guidance or mute transitions. Replay and pause cannot double audio. Check actual headphones and speakers.",
+      "status": "planned"
+    },
+    {
+      "id": "F03",
+      "phase": "F",
+      "owner": "QA",
+      "days": [
+        5,
+        10
+      ],
+      "requires": [
+        "E07",
+        "F01",
+        "F02"
+      ],
+      "title": "Qualify end-to-end progress",
+      "output": "Run full campaign, save upgrades, corrupt pack, rollback, loss of device, crash and resume scenarios.",
+      "accept": "Recoverable checkpoints and both endings pass after offline restart. No unexplained lost progress.",
+      "status": "planned"
+    },
+    {
+      "id": "F04",
+      "phase": "F",
+      "owner": "Graphics",
+      "days": [
+        5,
+        12
+      ],
+      "requires": [
+        "E07",
+        "F01"
+      ],
+      "title": "Meet tier budgets",
+      "output": "Optimize traced bottlenecks and stress all cameras, terrain and transitions under a sustained load.",
+      "accept": "Report per-pass time, frame distribution, resolution, memory slope and thermal behavior on actual target devices.",
+      "status": "planned"
+    },
+    {
+      "id": "F05",
+      "phase": "F",
+      "owner": "Design",
+      "days": [
+        4,
+        9
+      ],
+      "requires": [
+        "F03",
+        "F04"
+      ],
+      "title": "Close beta findings",
+      "output": "Conduct observed playtests, triage blockers, retest fixes, update guide, credits and screenshots and freeze scope.",
+      "accept": "New users understand triangulation and return safely. No release blocker lacks a reproduced fix and a regression test.",
+      "status": "planned"
+    },
+    {
+      "id": "G01",
+      "phase": "G",
+      "owner": "Release",
+      "days": [
+        3,
+        6
+      ],
+      "requires": [
+        "F05"
+      ],
+      "title": "Cut a traceable candidate",
+      "output": "Produce versioned artifacts, dependency and asset inventory, notices, checksums, compatibility manifest and release notes.",
+      "accept": "Reproduce and inspect the same candidate on clean machines. Every mandatory asset has provenance and distribution clearance.",
+      "status": "planned"
+    },
+    {
+      "id": "G02",
+      "phase": "G",
+      "owner": "QA",
+      "days": [
+        3,
+        7
+      ],
+      "requires": [
+        "G01"
+      ],
+      "title": "Certify the immutable candidate",
+      "output": "Run all critical flows, minimum and premium device qualification, cold boot, update and prior save migrations.",
+      "accept": "Two clean validation runs identify the exact candidate. No critical or high blocking issues. Obtain owner acceptance.",
+      "status": "planned"
+    },
+    {
+      "id": "G03",
+      "phase": "G",
+      "owner": "Release",
+      "days": [
+        2,
+        4
+      ],
+      "requires": [
+        "G01"
+      ],
+      "title": "Rehearse recovery privately",
+      "output": "Practice staged activation, broken pack rollback, restore of compatible saves and offline recovery with a local fixture.",
+      "accept": "Time the recovery and verify the old shell, packs and save reader. Keep the newer data intact.",
+      "status": "planned"
+    },
+    {
+      "id": "G04",
+      "phase": "G",
+      "owner": "Lead",
+      "days": [
+        1,
+        2
+      ],
+      "requires": [
+        "G02",
+        "G03"
+      ],
+      "title": "Record a go or no-go",
+      "output": "Produce an evidence index, outstanding limitations, supported devices, window, operator and approval record.",
+      "accept": "Obtain explicit consent naming artifact, channel and audience before distribution. Otherwise keep the candidate private.",
+      "status": "planned"
+    },
+    {
+      "id": "H01",
+      "phase": "H",
+      "owner": "Release",
+      "days": [
+        1,
+        3
+      ],
+      "requires": [
+        "G04"
+      ],
+      "title": "Run the authorized rollout",
+      "output": "Promote only the approved hashes to the approved channel. Verify first launch, network behavior and save recovery.",
+      "accept": "Validate each cohort before expansion. Halt and roll back on a confirmed save-loss or blocking launch incident.",
+      "status": "planned"
+    },
+    {
+      "id": "H02",
+      "phase": "H",
+      "owner": "Support",
+      "days": [
+        2,
+        5
+      ],
+      "requires": [
+        "H01"
+      ],
+      "title": "Operate the first week",
+      "output": "Own incident intake, local diagnostic export, privacy-safe issue reproduction and compatible hotfixes.",
+      "accept": "Review launch day, 24-hour and seven-day evidence. Close critical issues with retest and communication records.",
+      "status": "planned"
+    },
+    {
+      "id": "H03",
+      "phase": "H",
+      "owner": "Lead",
+      "days": [
+        2,
+        4
+      ],
+      "requires": [
+        "H02"
+      ],
+      "title": "Set the next exploration priority",
+      "output": "Review month-one usability, completion and hardware evidence. Select one measured expansion experiment.",
+      "accept": "A new surface, expedition, native port or shared features each require a written cost and player-value case.",
+      "status": "planned"
+    }
+  ]
+}

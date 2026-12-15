@@ -1,0 +1,335 @@
+import * as T from 'three'
+import { randStream } from './world/rng.js'
+export { randStream }
+import { getPBRTexturesSync } from './view/pbr-textures.js'
+import jwstFallbackUrl from '../assets/pbr/jwst-nebula.webp'
+import clouds from '../assets/clouds.webp'
+import earth from '../assets/2k_earth_daymap.jpg'
+import cities from '../assets/lights.webp'
+import moon from '../assets/2k_moon.jpg'
+import giant from '../assets/2k_saturn.jpg'
+import iron from '../assets/2k_mars.jpg'
+
+// Authoritative per-sector solar directions matching lighting.js & planets.js.
+const SECTOR_SUN_DIRS = [
+  new T.Vector3(-0.351, 0.085, -1).normalize(), // 0: Kepler Reach
+  new T.Vector3(0.61, 0.21, -1).normalize(),    // 1: Vesper Drift
+  new T.Vector3(-0.59, -0.044, -1).normalize()  // 2: Umbra Expanse
+]
+
+const SKY_VERTEX_SHADER = `
+varying vec3 vDir;
+void main() {
+  // Reconstruct camera-rotation-only world ray so the deep-space skybox sits at true infinity.
+  vDir = vec3(position.xy / vec2(projectionMatrix[0][0], projectionMatrix[1][1]), -1.0) * mat3(viewMatrix);
+  gl_Position = vec4(position.xy, 1.0, 1.0);
+}
+`
+
+// Pure deep-space Milky Way galactic dust dome + photographic solar corona & horizontal anamorphic streak.
+// Zero painted skybox planets/moons — real 3D worlds in planets.js naturally occlude the sky via depth buffer.
+const SKY_FRAGMENT_SHADER = `
+uniform sampler2D stars;
+uniform vec3 sun;
+uniform float time;
+uniform int sector;
+varying vec3 vDir;
+
+const float PI = 3.14159265359;
+
+vec2 latlon(vec3 n) {
+  return vec2(0.5 + atan(n.x, -n.z) / (2.0 * PI), 0.5 + asin(clamp(n.y, -1.0, 1.0)) / PI);
+}
+
+// Smooth continuous trigonometric filament modulation (zero blocky grid artifacts).
+float cosmicFilament(vec3 r) {
+  float a = sin(r.x * 7.3 + r.y * 5.1 - r.z * 6.4);
+  float b = cos(r.y * 11.7 - r.z * 9.2 + r.x * 4.8);
+  float c = sin((r.x + r.z) * 17.5 - r.y * 13.3);
+  return 0.5 + 0.24 * a + 0.16 * b + 0.10 * c;
+}
+
+void main() {
+  vec3 r = normalize(vDir);
+
+  // Tilt celestial ray onto a ~26 deg diagonal galactic plane so the JWST Milky Way molecular
+  // dust lanes arc dramatically across the sky behind Kepler, Vesper, and Umbra.
+  const float GAL_COS = 0.898794; // cos(26 deg)
+  const float GAL_SIN = 0.438371; // sin(26 deg)
+  const float PIT_COS = 0.996195; // cos(5 deg)
+  const float PIT_SIN = 0.087156; // sin(5 deg)
+  vec3 gr0 = vec3(r.x * GAL_COS + r.y * GAL_SIN, -r.x * GAL_SIN + r.y * GAL_COS, r.z);
+  vec3 gr = vec3(gr0.x, gr0.y * PIT_COS - gr0.z * PIT_SIN, gr0.y * PIT_SIN + gr0.z * PIT_COS);
+
+  vec2 p = latlon(gr);
+  float lonShift = sector == 1 ? 0.34 : (sector == 2 ? 0.66 : 0.04);
+  p.x += lonShift;
+  p.y = clamp(p.y, 0.002, 0.998);
+
+  // Filtered nebula panorama (SRGBColorSpace -> linear).
+  vec3 dust = texture2D(stars, p).rgb;
+  float dustLuma = dot(dust, vec3(0.2126, 0.7152, 0.0722));
+  float fil = cosmicFilament(gr);
+  float filMod = 0.94 + 0.12 * fil;
+
+  // Per-sector astronomical color grading preserving pitch-black deep-space contrast so ships & planets pop.
+  vec3 bg;
+  vec3 sunTint;
+  if (sector == 1) {
+    // Vesper Drift: warm golden-bronze interstellar dust & sunlit amber starlight.
+    vec3 graded = mix(dust * vec3(0.76, 0.54, 0.36), vec3(dustLuma) * vec3(1.00, 0.90, 0.74), 0.14);
+    bg = graded * filMod + vec3(0.0014, 0.0009, 0.0007);
+    sunTint = vec3(1.0, 0.78, 0.46);
+  } else if (sector == 2) {
+    // Umbra Expanse: moody crimson-violet deep-space dust & amethyst nebula undertones.
+    vec3 graded = mix(dust * vec3(0.78, 0.38, 0.62), vec3(dustLuma) * vec3(0.96, 0.78, 0.92), 0.14);
+    bg = graded * filMod + vec3(0.0018, 0.0006, 0.0022);
+    sunTint = vec3(1.0, 0.74, 0.52);
+  } else {
+    // Kepler Reach: deep cobalt-sapphire outer Milky Way with warm golden galactic core preserved.
+    vec3 graded = mix(
+      dust * vec3(0.48, 0.58, 0.80),
+      dust * vec3(0.72, 0.66, 0.58),
+      smoothstep(0.03, 0.18, dustLuma) * 0.42
+    );
+    bg = graded * filMod + vec3(0.0005, 0.0011, 0.0026);
+    sunTint = vec3(1.0, 0.80, 0.50);
+  }
+
+  // Ultra-subtle galactic plane atmospheric lift aligned to the 26 deg tilted equator.
+  float bandAxis = gr.y * 2.8 + 0.20 * sin(gr.x * 2.4 + float(sector));
+  float band = exp(-(bandAxis * bandAxis));
+  vec3 bandTint = sector == 1
+    ? vec3(0.0052, 0.0031, 0.0016)
+    : (sector == 2 ? vec3(0.0064, 0.0018, 0.0070) : vec3(0.0014, 0.0040, 0.0096));
+  bg *= 0.68;
+  bg += bandTint * band * (0.70 + 0.30 * fil);
+
+  // Crisp solar photosphere + warm golden corona + delicate horizontal anamorphic lens streak.
+  vec3 dx = mat3(viewMatrix) * (r - sun);
+  float d = length(r - sun);
+  float visibility = smoothstep(-0.10, 0.10, dot(r, sun));
+
+  vec3 corona = sunTint * (0.038 / (0.042 + d) * exp(-d * 3.0) + 0.56 * exp(-d * 12.0));
+  float photosphere = 1.0 - smoothstep(0.0085, 0.0175, d);
+  corona += vec3(1.0, 0.93, 0.80) * (1.35 * exp(-d * 42.0) + 0.65 * exp(-d * 18.0) + 4.8 * photosphere);
+
+  // Delicate horizontal anamorphic optical streak (warm gold + thin blue diffraction core).
+  float streakH = exp(-abs(dx.y) * 320.0) * exp(-d * 3.8);
+  float streakCore = exp(-abs(dx.y) * 1020.0) * exp(-d * 2.8);
+  corona += vec3(1.0, 0.70, 0.36) * streakH * 0.56;
+  corona += vec3(0.46, 0.68, 1.0) * streakCore * 0.32;
+
+  // Ultra-subtle optical shimmer on inner corona.
+  float shimmer = 0.96 + 0.04 * sin(time * 0.7 + atan(dx.y, dx.x + 1e-5) * 6.0);
+  vec3 col = bg + corona * visibility * shimmer;
+
+  gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+
+  // Selective HDR photosphere core kick (> 1.15) for balanced/ultra Dual-Kawase bloom while clamping cleanly in compat.
+  gl_FragColor.rgb += vec3(0.55, 0.46, 0.34) * (1.0 - smoothstep(0.010, 0.019, d)) * visibility;
+
+  // Interleaved gradient noise sub-LSB dither eliminates 8-bit dark-space banding completely.
+  float hash = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  gl_FragColor.rgb += (hash - 0.5) / 255.0;
+}
+`
+
+const STARS_VERTEX_SHADER = `
+attribute vec3 light;
+uniform vec3 sun;
+uniform float scale;
+uniform float time;
+varying vec3 vColor;
+varying float vPower;
+
+void main() {
+  vec3 p = mat3(viewMatrix) * position;
+  gl_Position = projectionMatrix * vec4(p, 1.0);
+  gl_Position.z = gl_Position.w;
+
+  // Clip stars cleanly behind the camera with zero point size for ANGLE/D3D11 safety.
+  if (p.z > 0.0) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    vPower = 0.0;
+    vColor = vec3(0.0);
+    return;
+  }
+
+  float mag = max(light.x, 1e-4);
+  float spec = clamp(light.y, 0.0, 1.0);
+  float lum = light.z;
+
+  // Harvard spectral color ramp: O/B sapphire-white -> A/F crisp white -> G solar gold -> K/M amber.
+  vec3 colOB = vec3(0.56, 0.77, 1.00);
+  vec3 colAF = vec3(0.94, 0.96, 1.00);
+  vec3 colG  = vec3(1.00, 0.90, 0.72);
+  vec3 colM  = vec3(1.00, 0.66, 0.42);
+  vec3 starCol = mix(colOB, colAF, smoothstep(0.0, 0.30, spec));
+  starCol = mix(starCol, colG, smoothstep(0.30, 0.68, spec));
+  starCol = mix(starCol, colM, smoothstep(0.68, 1.00, spec));
+
+  // Subtle deterministic scintillation (gentle, non-strobing, slightly more visible on bright stars).
+  float phase = dot(position, vec3(71.3, 113.7, 53.1));
+  float twinkle = 1.0 - (0.06 + 0.10 * mag) * (0.5 + 0.5 * sin(time * (1.35 + 2.4 * lum) + phase));
+
+  // Fade stars gently inside the blinding solar photosphere glare.
+  float sunGlareFade = smoothstep(0.018, 0.13, length(position - sun));
+
+  float brightTail = pow(mag, 12.0);
+  gl_PointSize = clamp((1.45 + mag * 2.1 + brightTail * 6.5) * scale, 1.35, 13.5);
+  vPower = mag;
+  vColor = starCol * (0.24 + mag * 0.94) * (0.42 + 0.68 * lum) * twinkle * sunGlareFade;
+}
+`
+
+const STARS_FRAGMENT_SHADER = `
+varying vec3 vColor;
+varying float vPower;
+
+void main() {
+  vec2 st = gl_PointCoord - 0.5;
+  float d = length(st);
+  if (d > 0.5) discard;
+
+  float p = max(vPower, 1e-4);
+  float coreExp = 19.0 + pow(p, 5.0) * 185.0;
+  float halo = 0.22 * pow(p, 4.0) * exp(-d * 6.2);
+  float edge = 1.0 - smoothstep(0.38, 0.5, d);
+  float k = (exp(-d * d * coreExp) + halo) * edge;
+
+  gl_FragColor = vec4(vColor * k, 1.0);
+}
+`
+
+export async function createSky(scene) {
+  const loader = new T.TextureLoader()
+  const loaded = {}
+
+  const pbrNebula = getPBRTexturesSync().jwstNebula
+  const useSharedNebula = Boolean(pbrNebula && !pbrNebula.isDataTexture)
+
+  const textureSpecs = [
+    { key: 'weather', src: clouds, colorSpace: T.NoColorSpace, wrapT: T.RepeatWrapping },
+    { key: 'terrain', src: earth, colorSpace: T.SRGBColorSpace, wrapT: T.ClampToEdgeWrapping },
+    { key: 'lights', src: cities, colorSpace: T.NoColorSpace, wrapT: T.ClampToEdgeWrapping },
+    { key: 'rock', src: moon, colorSpace: T.SRGBColorSpace, wrapT: T.ClampToEdgeWrapping },
+    { key: 'saturn', src: giant, colorSpace: T.SRGBColorSpace, wrapT: T.ClampToEdgeWrapping },
+    { key: 'mars', src: iron, colorSpace: T.SRGBColorSpace, wrapT: T.RepeatWrapping }
+  ]
+  if (!useSharedNebula) {
+    textureSpecs.unshift({ key: 'stars', src: jwstFallbackUrl, colorSpace: T.SRGBColorSpace, wrapT: T.ClampToEdgeWrapping })
+  }
+
+  await Promise.all(textureSpecs.map(async spec => {
+    const tex = await loader.loadAsync(spec.src)
+    tex.wrapS = T.RepeatWrapping
+    tex.wrapT = spec.wrapT
+    tex.colorSpace = spec.colorSpace
+    tex.anisotropy = 2
+    loaded[spec.key] = tex
+  }))
+
+  const skyUniforms = {
+    stars: { value: useSharedNebula ? pbrNebula : loaded.stars },
+    sun: { value: SECTOR_SUN_DIRS[0].clone() },
+    time: { value: 0 },
+    sector: { value: 0 }
+  }
+
+  const bgGeo = new T.PlaneGeometry(2, 2)
+  const bgMat = new T.ShaderMaterial({
+    uniforms: skyUniforms,
+    vertexShader: SKY_VERTEX_SHADER,
+    fragmentShader: SKY_FRAGMENT_SHADER,
+    depthWrite: false,
+    depthTest: false
+  })
+  const bg = new T.Mesh(bgGeo, bgMat)
+  bg.name = 'DeepSpaceSkyBackdrop'
+  bg.frustumCulled = false
+  bg.renderOrder = -200
+  scene.add(bg)
+
+  // 38,000 spectral stars distributed uniformly on the celestial sphere.
+  const STAR_COUNT = 38000
+  const random = randStream(42)
+  const coords = new Float32Array(STAR_COUNT * 3)
+  const brightness = new Float32Array(STAR_COUNT * 3)
+  for (let i = 0; i < STAR_COUNT; i++) {
+    const y = random() * 2 - 1
+    const theta = random() * Math.PI * 2
+    const s = Math.sqrt(Math.max(0, 1 - y * y))
+    const i3 = i * 3
+    coords[i3] = Math.cos(theta) * s
+    coords[i3 + 1] = y
+    coords[i3 + 2] = Math.sin(theta) * s
+    brightness[i3] = Math.pow(random(), 6)
+    brightness[i3 + 1] = random()
+    brightness[i3 + 2] = random()
+  }
+
+  const starGeo = new T.BufferGeometry()
+  starGeo.setAttribute('position', new T.BufferAttribute(coords, 3))
+  starGeo.setAttribute('light', new T.BufferAttribute(brightness, 3))
+
+  const starUniforms = {
+    sun: skyUniforms.sun,
+    scale: { value: 1 },
+    time: skyUniforms.time
+  }
+
+  const starMat = new T.ShaderMaterial({
+    uniforms: starUniforms,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+    blending: T.AdditiveBlending,
+    vertexShader: STARS_VERTEX_SHADER,
+    fragmentShader: STARS_FRAGMENT_SHADER
+  })
+
+  const points = new T.Points(starGeo, starMat)
+  points.name = 'SpectralStarfield'
+  points.renderOrder = -199
+  points.frustumCulled = false
+  scene.add(points)
+
+  // Backward-compatible update function: sky(sector, time, height, hideMoon = false)
+  // Zero per-frame allocations.
+  const updateSky = (sector, time, height, _hideMoon = false) => {
+    const safeSector = sector === 1 ? 1 : sector === 2 ? 2 : 0
+    skyUniforms.sector.value = safeSector
+    skyUniforms.time.value = time
+    starUniforms.scale.value = Math.min(1.8, (height || 768) / 800)
+    skyUniforms.sun.value.copy(SECTOR_SUN_DIRS[safeSector])
+  }
+
+  // Expose already-loaded planet textures for zero-duplicate-download sharing with src/view/planets.js.
+  updateSky.textures = Object.freeze({
+    weather: loaded.weather,
+    terrain: loaded.terrain,
+    lights: loaded.lights,
+    rock: loaded.rock,
+    saturn: loaded.saturn,
+    mars: loaded.mars
+  })
+
+  updateSky.update = updateSky
+
+  updateSky.dispose = () => {
+    scene.remove(bg, points)
+    bgGeo.dispose()
+    bgMat.dispose()
+    starGeo.dispose()
+    starMat.dispose()
+    for (const key in loaded) {
+      if (loaded[key]) loaded[key].dispose()
+    }
+  }
+
+  return updateSky
+}

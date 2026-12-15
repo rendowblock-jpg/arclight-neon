@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ARCLIGHT-NEON · Production Handoff &amp; Blueprint</title>
+<style>
+  :root{
+    --bg:#060c14;--panel:#0b1420;--panel2:#0f1b2b;--line:#1b2f45;--text:#e3edf7;--muted:#8aa4be;
+    --cyan:#59dcff;--amber:#ffb357;--good:#58e09e;--font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    --mono:ui-monospace,SFMono-Regular,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.62 var(--font);scroll-behavior:smooth}
+  a{color:var(--cyan);text-decoration:none} a:hover{text-decoration:underline}
+  .shell{display:grid;grid-template-columns:270px 1fr;min-height:100vh}
+  aside{position:sticky;top:0;height:100vh;overflow:auto;background:var(--panel);border-right:1px solid var(--line);padding:22px 18px;display:flex;flex-direction:column;gap:14px}
+  .brand{font-weight:800;letter-spacing:.18em;font-size:15px;color:#fff;display:flex;align-items:center;gap:10px}
+  .brand i{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--amber);box-shadow:0 0 12px var(--amber)}
+  .sub{font:11px/1.4 var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.12em}
+  nav{display:flex;flex-direction:column;gap:4px}
+  nav a{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;color:var(--text);font-size:13.5px;border:1px solid transparent}
+  nav a:hover{background:var(--panel2);border-color:var(--line);text-decoration:none}
+  nav a small{font:11px var(--mono);color:var(--amber);opacity:.9;min-width:20px}
+  main{max-width:1040px;width:100%;margin:0 auto;padding:32px 36px 96px}
+  .hero{background:linear-gradient(135deg,#0d1b2d,#08101b);border:1px solid var(--line);border-radius:16px;padding:28px 30px;margin-bottom:28px}
+  .hero h1{margin:6px 0 10px;font-size:28px;letter-spacing:.03em}
+  .eyebrow{font:11px var(--mono);letter-spacing:.18em;color:var(--amber);text-transform:uppercase}
+  .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:18px}
+  .metrics>div{background:rgba(5,11,19,.72);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .metrics b{display:block;font:700 24px/1.15 var(--mono);color:var(--cyan)}
+  .metrics em{font-style:normal;font-size:12px;color:var(--muted)}
+  .metrics span{display:block;margin-top:4px;font:12px var(--mono);color:var(--muted)}
+  .gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin:22px 0 34px}
+  .gallery figure{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .gallery img{width:100%;display:block;aspect-ratio:16/9;object-fit:cover}
+  .gallery figcaption{padding:8px 12px;font:12px var(--mono);color:var(--muted)}
+  .page{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:28px 30px;margin-bottom:24px}
+  .doc h1{margin:8px 0 14px;font-size:24px;color:#fff}
+  .doc h2{margin:26px 0 10px;font-size:18px;color:var(--cyan);border-bottom:1px solid var(--line);padding-bottom:6px}
+  .doc h3{margin:18px 0 8px;font-size:15.5px;color:var(--amber)}
+  .doc code{font:13px var(--mono);background:#07101b;border:1px solid #16283c;padding:1px 5px;border-radius:4px;color:#cde8ff}
+  .doc pre{background:#050b13;border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow:auto}
+  .doc pre code{background:none;border:none;padding:0;font-size:12.5px}
+  .scroll{overflow-x:auto;margin:14px 0}
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th,td{text-align:left;padding:9px 11px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font:600 11.5px var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--amber);background:#08111c}
+  .promptBox{white-space:pre-wrap;font:13px/1.55 var(--mono);background:#050b13;border:1px solid var(--line);border-radius:10px;padding:16px;color:#d6e9fb}
+  .toolbar{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+  .toolbar button,.toolbar select{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 11px;font:12.5px var(--mono);cursor:pointer}
+  .toolbar button.active{border-color:var(--amber);color:var(--amber)}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}
+  .task{background:#07101c;border:1px solid var(--line);border-radius:10px;padding:13px 14px}
+  .task .top{display:flex;justify-content:space-between;align-items:center;font:600 12px var(--mono);color:var(--amber);margin-bottom:6px}
+  .task h4{margin:0 0 6px;font-size:14.5px;color:#fff}
+  .task p{margin:4px 0;font-size:13px;color:var(--muted)}
+  .task .deps{font:11.5px var(--mono);color:var(--cyan);margin-top:8px}
+  @media(max-width:900px){.shell{grid-template-columns:1fr}aside{position:static;height:auto}main{padding:20px 16px 64px}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside>
+    <div>
+      <div class="brand"><i></i>ARCLIGHT · NEON</div>
+      <div class="sub">Production Handoff Reader</div>
+    </div>
+    <nav>
+      <a href="#overview"><small>00</small>Overview &amp; Evidence</a>
+      %%NAV%%
+      <a href="#backlog"><small>42</small>Interactive Backlog</a>
+      <a href="#prompt"><small>GO</small>Neon Prompt</a>
+    </nav>
+  </aside>
+  <main>
+    <section id="overview" class="hero">
+      <div class="eyebrow">ARCLIGHT · PRODUCTION BLUEPRINT</div>
+      <h1>From Orbital Flight Sandbox to Flagship 2027 Expedition</h1>
+      <p style="color:var(--muted);margin:0">Offline, self-contained specification, hardware baselines, visual references, and 42-task dependency graph.</p>
+      <div class="metrics">%%METRICS%%</div>
+    </section>
+    <div class="gallery">%%GALLERY%%</div>
+    %%DOCS%%
+    <section id="backlog" class="page">
+      <div class="eyebrow">WORK BREAKDOWN &nbsp; / &nbsp; 42 TASKS</div>
+      <h1>Interactive Backlog</h1>
+      <div class="toolbar" id="filters"></div>
+      <div class="cards" id="tasks"></div>
+    </section>
+    <section id="prompt" class="page">
+      <div class="eyebrow">EXECUTION DIRECTIVE</div>
+      <h1>NEON.md Handoff Prompt</h1>
+      <div class="promptBox">%%PROMPT%%</div>
+    </section>
+  </main>
+</div>
+<script>
+const BOOK = %%BOOK%%;
+let activePhase = 'ALL';
+const filters = document.getElementById('filters');
+const list = document.getElementById('tasks');
+function render() {
+  filters.innerHTML = '';
+  const allBtn = document.createElement('button');
+  allBtn.textContent = 'ALL (' + BOOK.tasks.length + ')';
+  if (activePhase === 'ALL') allBtn.className = 'active';
+  allBtn.onclick = () => { activePhase = 'ALL'; render(); };
+  filters.appendChild(allBtn);
+  for (const p of BOOK.phases) {
+    const count = BOOK.tasks.filter(t => t.phase === p.id).length;
+    const b = document.createElement('button');
+    b.textContent = p.id + ' · ' + p.title + ' (' + count + ')';
+    if (activePhase === p.id) b.className = 'active';
+    b.onclick = () => { activePhase = p.id; render(); };
+    filters.appendChild(b);
+  }
+  const items = activePhase === 'ALL' ? BOOK.tasks : BOOK.tasks.filter(t => t.phase === activePhase);
+  list.innerHTML = items.map(t =>
+    '<div class="task">' +
+      '<div class="top"><span>' + t.id + ' · ' + t.owner + '</span><span>' + t.days[0] + '–' + t.days[1] + ' d</span></div>' +
+      '<h4>' + t.title + '</h4>' +
+      '<p><b>Output:</b> ' + t.output + '</p>' +
+      '<p><b>Accept:</b> ' + t.accept + '</p>' +
+      '<div class="deps">Requires: ' + (t.requires.length ? t.requires.join(', ') : 'None') + '</div>' +
+    '</div>'
+  ).join('');
+}
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,1114 @@
+import * as THREE from 'three'
+import { getPBRTexturesSync } from './view/pbr-textures.js'
+
+// Coordinates are in metres. The prow points down -Z. Build the airframe as
+// material batches so that details and markings add triangles, not draw calls.
+const chalk = 0xe9e7da, pearl = 0xfffdef, silver = 0xa4adb1, steel = 0x55626c
+const carbon = 0x242a32, shadow = 0x10161d, alloy = 0x889399, gold = 0xff9610
+const ion = 0x42dbff, hot = 0xe9ffff
+
+// The grain is generated once and mipmapped. A fixed seed keeps the chipping
+// in the same places when the ship is rebuilt, even in a different sector.
+function makeGrain() {
+  const n = 256, data = new Uint8Array(n*n*4)
+  let seed = 12071
+  function next() {
+    seed = (Math.imul(seed,1664525)+1013904223)>>>0
+    return seed/4294967296
+  }
+  const random = Float32Array.from({length:n*n}, next)
+  const at = (x,y) => random[(y&255)*n+(x&255)]
+  function noise(x,y) {
+    let a=x|0, b=y|0, u=x-a, v=y-b
+    u *= u*(3-2*u)
+    v *= v*(3-2*v)
+    return (at(a,b)*(1-u)+at(a+1,b)*u)*(1-v)+(at(a,b+1)*(1-u)+at(a+1,b+1)*u)*v
+  }
+  for (let i=0;i<n*n;i++) {
+    const x=i%256, y=i>>8
+    // Fine patina, mottling at three scales, marks along the direction of
+    // travel, then hairline scratches in a separate mask.
+    data[4*i] = random[i]*255
+    data[4*i+1] = 255*(noise(x/32,y/32)*.45+noise(x/8,y/8)*.33+noise(x/2,y/2)*.22)
+    data[4*i+2] = 255*(.64*noise(x/2,y/32)+.36*noise(x,y/8))
+  }
+  for (let i=0;i<960;i++) {
+    const a = next()*256, b=next()*256, length=3+next()**3*34, slope=next()-.5
+    for (let j=0;j<length;j++) {
+      const index=(((b+j)&255)*n+((a+j*slope)&255))*4+3
+      data[index]=Math.max(data[index],(1-j/length)*(90+165*next()))
+    }
+  }
+  const map = new THREE.DataTexture(data,n,n)
+  map.generateMipmaps = true
+  map.wrapS = map.wrapT = THREE.RepeatWrapping
+  map.magFilter = THREE.LinearFilter
+  map.minFilter = THREE.LinearMipmapLinearFilter
+  map.needsUpdate = true
+  return map
+}
+
+function weatherHull(material, heatUniform) {
+  const grain = makeGrain()
+  material.customProgramCacheKey = () => 'arclight-fuselage-v3'
+  material.onBeforeCompile = shader => {
+    const skin = getPBRTexturesSync()
+    shader.uniforms.uSkinColor = { value: skin.shipSkinAlbedo }
+    shader.uniforms.uSkinDetail = { value: skin.shipSkinNrm }
+    shader.uniforms.grain = { value: grain }
+    shader.uniforms.nozzleHeat = heatUniform
+    shader.vertexShader = `
+      attribute vec4 edgeDistance;
+      varying vec4 gap;
+      varying vec3 hull;
+      varying vec2 sheet;
+      varying vec3 skinU;
+      varying vec3 skinV;
+    ` + shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      gap = edgeDistance;
+      hull = position;
+      vec3 n = abs(normal);
+      sheet = n.z>max(n.x,n.y) ? position.xy : n.x>n.y ? position.yz : position.xz;
+      skinU = n.x > max(n.y,n.z) ? normalMatrix[1] : normalMatrix[0];
+      skinV = n.z > max(n.x,n.y) ? normalMatrix[1] : normalMatrix[2];
+    `)
+    shader.fragmentShader = `
+      uniform sampler2D grain;
+      uniform sampler2D uSkinColor;
+      uniform sampler2D uSkinDetail;
+      varying vec3 skinU;
+      varying vec3 skinV;
+      uniform float nozzleHeat;
+      varying vec4 gap;
+      varying vec3 hull;
+      varying vec2 sheet;
+    ` + shader.fragmentShader.replace('#include <color_fragment>',`
+      #include <color_fragment>
+      vec4 patina = texture2D(grain,sheet*.198);
+      vec4 marks = texture2D(grain,sheet*.572+vec2(.37,.63));
+      float x = abs(hull.x);
+      float height = hull.y;
+      float d = min(min(gap.x,gap.y),min(gap.z,gap.w));
+      float aa = clamp(fwidth(d),.006,.09);
+      float span = min(gap.x+gap.z,gap.y+gap.w);
+      float plate = smoothstep(.08,.34,span);
+      float bolt = length(min(gap.xy,gap.zw)-vec2(.087));
+      float screw = smoothstep(.32,.58,span)*(1.-smoothstep(.008,.034+aa*.38,bolt));
+      float enamel = smoothstep(.088,.55,diffuseColor.r);
+      // One 3.6 m sheet spans several riveted panels. Leave the painted
+      // stripes, thin trim and silhouette clean when seen from a distance.
+      vec2 skinUV = sheet / 3.6 + vec2(.50,.42);
+      vec3 plating = texture2D(uSkinColor,skinUV).rgb;
+      vec3 skinDetail = texture2D(uSkinDetail,skinUV).rgb;
+      float skinMask = plate * (1.-smoothstep(.045,.26,length(fwidth(sheet))));
+      float coating = dot(plating,vec3(.2126,.7152,.0722));
+      float cavities = 1.-smoothstep(.33,.72,skinDetail.b);
+      float relief = clamp((coating-.14)*1.35 - .36*cavities,-.47,.22);
+      diffuseColor.rgb *= 1. + skinMask * relief * mix(.86,.54,enamel);
+      float rim = (1.-smoothstep(.001,.021+aa,d))*plate;
+      float seam = exp(-d*15.)*plate;
+      float stain = patina.g*.62+marks.g*.38;
+      float chip = smoothstep(.58,.795,.46*patina.r+.54*patina.g+rim*.35);
+      float scuff = clamp(.51*chip*rim+.58*patina.a+.36*marks.a,0.,1.);
+      // Scorched ceramic nearest the nozzles, with cooler shadow falling
+      // across the narrow liner between each intake and the crew module.
+      float soot = smoothstep(2.84,5.02,hull.z)*(1.-smoothstep(1.03,1.72,abs(x-3.43)));
+      float recess = (1.-smoothstep(.04,.8,abs(x-1.836)))*(1.-smoothstep(.38,1.55,height));
+      float dirt = .92+.68*(stain-.5)+.31*(patina.b-.5)+.19*(patina.r-.5);
+      dirt *= 1.-.46*recess;
+      dirt *= 1.-soot*(.23+.36*patina.b);
+      dirt *= 1.-seam*(.54+.28*stain);
+      dirt *= 1.-.83*screw;
+      diffuseColor.rgb *= clamp(dirt,.15,1.12);
+      diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.107,.128,.154),scuff*enamel);
+    `).replace('#include <roughnessmap_fragment>',`
+      #include <roughnessmap_fragment>
+      roughnessFactor = clamp(roughnessFactor + .18*soot + .11*seam
+        + skinMask*(.22*cavities-.21*coating) - .11*scuff, .24, .84);
+    `).replace('#include <metalnessmap_fragment>',`
+      #include <metalnessmap_fragment>
+      metalnessFactor = mix(.46,.12,enamel) + .25*scuff;
+    `).replace('#include <normal_fragment_maps>',`
+      #include <normal_fragment_maps>
+      vec2 skinXY = (skinDetail.rg*2.-1.)*vec2(1.,-1.);
+      vec3 skinDelta = skinU*skinXY.x + skinV*skinXY.y;
+      normal = normalize(normal + (skinDelta-normal*dot(normal,skinDelta))*skinMask*.92);
+    `).replace('#include <opaque_fragment>',`
+      vec3 v = normalize(vViewPosition);
+      vec3 r = inverseTransformDirection(reflect(-v,normal),viewMatrix);
+      float fresnel = pow(1.-clamp(dot(v,normal),0.,1.),3.);
+      float sky = smoothstep(-.32,.38,dot(r,normalize(vec3(-.71,-.48,-.65))));
+      float glint = (rim*(.009+.088*chip)+.11*scuff)*(.58+.42*enamel)+screw*.015;
+      outgoingLight += vec3(.36,.68,1.)*sky*(.014+.064*fresnel)*(1.-.49*enamel);
+      outgoingLight += vec3(.81,.91,1.)*glint*(.72+.28*sky);
+      // Subtle titanium nozzle collar blackbody thermal glow under sustained boost.
+      if (nozzleHeat > 0.005) {
+        float collarMask = smoothstep(4.74, 5.46, hull.z) * (1. - smoothstep(1.06, 1.44, abs(x - 3.43)));
+        float lipHot = smoothstep(5.26, 5.56, hull.z);
+        vec3 blackbody = mix(vec3(.92, .19, .03), vec3(1.52, .72, .22), clamp(nozzleHeat * .8 + lipHot * .4, 0., 1.));
+        outgoingLight += blackbody * nozzleHeat * collarMask * (.48 + .52 * lipHot) * (.75 + .25 * rim);
+      }
+      #include <opaque_fragment>
+    `)
+  }
+  material.addEventListener('dispose',()=>grain.dispose())
+}
+
+function glazeCanopy(material) {
+  material.customProgramCacheKey = () => 'arclight-canopy'
+  material.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>',`
+      vec3 v = normalize(vViewPosition);
+      vec3 r = inverseTransformDirection(reflect(-v,normal),viewMatrix);
+      float sky = dot(r, normalize(vec3(-.55,-.48,-.81)));
+      float limb = .27+sin(r.y*7.)*.012;
+      float air = exp(-abs(sky-limb)*23.);
+      float sea = smoothstep(limb-.04,limb+.06,sky);
+      float fresnel = pow(1.-clamp(dot(v,normal),0.,1.),2.);
+      outgoingLight = outgoingLight*.63+vec3(.16,.46,.95)*(.33+fresnel)*(.26*sea+.87*air);
+      outgoingLight += vec3(.43,.66,.86)*fresnel*.28;
+      #include <opaque_fragment>
+    `)
+  }
+}
+
+function airframe(heatUniform) {
+  const finish = [
+    new THREE.MeshStandardMaterial({ roughness: .46, metalness: .12, envMapIntensity: .78 }),
+    new THREE.MeshPhongMaterial({ specular: 0x96c2d9, shininess: 78, emissive: 0x041120 }),
+    new THREE.MeshBasicMaterial({ toneMapped: false })
+  ]
+  weatherHull(finish[0], heatUniform)
+  glazeCanopy(finish[1])
+  const batches = finish.map(() => ({ xyz: [], rgb: [], edge: [] }))
+  const paint = new THREE.Color()
+  let side = 1
+  function face(points, color, material = 0, shade = 1) {
+    const batch = batches[material]
+    paint.setHex(color).multiplyScalar(shade)
+    // Distances to the four *outer* edges of each plate. Keep the diagonal
+    // that splits a quad into two triangles invisible to the wear shader.
+    const margins = material===0 && points.length===4 ? points.map((p,i) =>
+      points.map((q,j) => {
+        if (i===j || i===(j+1)%4) return 0
+        const b=points[(j+1)%4]
+        const dx=b[0]-q[0],dy=b[1]-q[1],dz=b[2]-q[2]
+        const x=p[0]-q[0],y=p[1]-q[1],z=p[2]-q[2]
+        return Math.hypot(y*dz-z*dy,z*dx-x*dz,x*dy-y*dx)/(Math.hypot(dx,dy,dz)||1)
+      })
+    ) : null
+    function vertex(i) {
+      const p = points[i]
+      if (material===0) batch.edge.push(...(margins ? margins[i] : [1,1,1,1]))
+      batch.xyz.push(p[0] * side, p[1], p[2])
+      // Bake the falloff at the roots of the nacelles and winglets into
+      // the vertices. It stays anchored to the hull during long rolls.
+      const x = Math.abs(p[0]), y = p[1], z = p[2]
+      const root = Math.max(0, 1-Math.abs(x-1.88)/.97) * Math.max(0, 1.39-y)
+      const seam = Math.max(0, 1-Math.abs(x-4.97)/.91) * Math.max(0, 1.46-y)
+      const cavity = material === 0 ? Math.min(.72, .63*root+.54*seam) : 0
+      const ao = material === 0 ? (1-cavity)*Math.min(1,.784+y*.156) : 1
+      const reflected = material === 0 ? Math.max(0,z-4.5)*Math.max(0,1.4-Math.abs(x-3.43)) : 0
+      batch.rgb.push(paint.r*ao, paint.g*ao+.039*reflected, paint.b*ao+.11*reflected)
+    }
+    for (let i = 2; i < points.length; i++) {
+      vertex(0)
+      vertex(side > 0 ? i - 1 : i)
+      vertex(side > 0 ? i : i - 1)
+    }
+  }
+
+  // A station is [Z, centre X, half-width, floor, roof]. Connecting octagons
+  // gives long uninterrupted hard edges even across a tapered section.
+  function station([z, x, w, b, t], cut = .24) {
+    const u = w * cut, v = (t - b) * cut * .86
+    return [[x-w+u,b,z],[x+w-u,b,z],[x+w,b+v,z],[x+w,t-v,z],
+      [x+w-u,t,z],[x-w+u,t,z],[x-w,t-v,z],[x-w,b+v,z]]
+  }
+  function join(a, b, color, material = 0) {
+    const ao = [.44, .59, .79, 1, 1, .94, .73, .54]
+    for (let i = 0; i < 8; i++) {
+      const j = (i + 1) % 8
+      face([a[i], a[j], b[j], b[i]], Array.isArray(color) ? color[i] : color, material, material === 2 ? 1 : ao[i])
+    }
+  }
+  function loft(sections, color, cut = .24, material = 0) {
+    const rings = sections.map(s => station(s, cut))
+    for (let i = 1; i < rings.length; i++) join(rings[i-1], rings[i], color, material)
+    const end = Array.isArray(color) ? color[2] : color
+    face(rings[0].reverse(), end, material, .67)
+    face(rings.at(-1), end, material, material === 2 ? 1 : .86)
+  }
+  const level = (y, x, z) => typeof y === 'function' ? y(x, z) : y
+  const area = points => points.reduce((sum, [x,z], i) => {
+    const [u,v] = points[(i+1) % points.length]
+    return sum + x*v - z*u
+  }, 0)
+  function marking(points, y, color, material = 0) {
+    const top = points.map(([x,z]) => [x, level(y,x,z) + .008, z])
+    face(area(points) > 0 ? top.reverse() : top, color, material)
+  }
+  function tile(x, z, w, d, y, color, material = 0) {
+    marking([[x,z],[x,z+d],[x+w,z+d],[x+w,z]], y, color, material)
+  }
+  // Chamfered panels follow a plane that can slope along either axis.
+  function panel(points, y, depth, color, inset = .05, rim = steel) {
+    if (area(points) > 0) points = [...points].reverse()
+    const cx = points.reduce((sum,p) => sum + p[0], 0) / points.length
+    const cz = points.reduce((sum,p) => sum + p[1], 0) / points.length
+    const upper = points.map(([x,z]) => {
+      x += (cx-x)*inset
+      z += (cz-z)*inset
+      return [x, level(y,x,z), z]
+    })
+    const mid = points.map(([x,z]) => [x, level(y,x,z) - depth*.35, z])
+    const base = points.map(([x,z]) => [x, level(y,x,z) - depth, z])
+    face(upper, color)
+    for (let i = 0; i < points.length; i++) {
+      const j = (i+1) % points.length
+      face([upper[j],upper[i],mid[i],mid[j]], color, 0, .8)
+      face([mid[j],mid[i],base[i],base[j]], rim, 0, .8)
+    }
+    face(base.reverse(), rim, 0, .42)
+  }
+
+  // Pressurised spine, lower keel and overlapping fairings.
+  loft([[-8,0,.22,-.06,.22],[-5.3,0,1.06,-.53,.82],[-2.7,0,1.62,-.89,1.19],
+    [1.6,0,1.53,-1.06,1.05],[3.3,0,1.04,-.85,.47],[4.16,0,.52,-.33,.18]], carbon, .39)
+  loft([[-8.09,0,.19,-.05,.19],[-7.85,0,.32,-.14,.29],[-5.16,0,1.04,-.59,.95],
+    [-4.76,0,1.15,-.63,1.01]], chalk, .47)
+  const prow = (u,z) => .29+.66*(z+7.85)/2.69
+  marking([[-.122,-7.781],[.122,-7.781],[.261,-5.411],[-.261,-5.411]],prow,carbon)
+  tile(-.057,-7.628,.114,1.64,(u,z)=>prow(u,z)+.01,gold)
+  tile(-.145,-5.849,.29,.18,(u,z)=>prow(u,z)+.01,hot,2)
+  loft([[-4.69,0,1.18,-.66,1.03],[-2.85,0,1.56,-.88,1.24],
+    [.38,0,1.64,-.83,1.16],[1.09,0,1.43,-.78,1.02]], chalk, .39)
+  loft([[-5.2,0,.32,.64,.965],[-3,0,.813,.85,1.69],[-1.7,0,.932,.88,1.91],
+    [-.52,0,.824,.87,1.8],[.55,0,.697,.89,1.43]], shadow, .52)
+  // A curved laminated canopy, split by two frame hoops.
+  function arc(z, w, b, t) {
+    return Array.from({length:17}, (_,i) => {
+      const a = i*Math.PI/16
+      return [w*Math.cos(a), b+(t-b)*Math.sin(a), z]
+    })
+  }
+  const panes = [arc(-5.14,.35,.84,1.026),arc(-3,.955,1.06,1.981),arc(-2.35,1.027,1.102,2.118),
+    arc(-1.72,1.09,1.137,2.201),arc(-1.658,1.09,1.135,2.197),arc(-.673,1.002,1.088,2.094),
+    arc(-.581,.99,1.068,2.071),arc(.333,.859,1.058,1.756)]
+  for (let i=1; i<panes.length; i++) {
+    const a = panes[i-1], b = panes[i], frame = i===4 || i===6
+    for (let k=0; k<16; k++) {
+      const band = Math.min(k,15-k)
+      const tint = [0x101923,0x0a2131,0x0c2b3f,0x143146,0x15364d,0x1a3952,0x203e55,0x24445a][band]
+      face([a[k],a[k+1],b[k+1],b[k]],frame ? carbon : tint,frame ? 0 : 1)
+    }
+  }
+  loft([[.32,0,.85,.94,1.77],[.76,0,.73,.78,1.62],[1.96,0,.53,.68,1.135]], chalk, .54)
+  const fairing = (x,z) => 1.62-.485*(z-.76)/1.2
+  tile(-.15,.783,.3,.889,fairing,carbon)
+  tile(-.092,.854,.184,.489,(x,z) => fairing(x,z)+.011,gold)
+  tile(-.092,1.429,.184,.137,(x,z) => fairing(x,z)+.011,hot,2)
+  loft([[1.08,0,1.25,-.71,.974],[2.03,0,1.15,-.63,1.04],[3.45,0,.73,-.48,.46]], steel, .41)
+  loft([[2,0,.81,.17,1.094],[3.47,0,.55,.06,.45],[4.04,0,.39,-.17,.236]], chalk, .36)
+  const cover = (x,z) => 1.094 - .644*(z-2)/1.47
+  tile(-.305,2.13,.61,1.11,cover,shadow)
+  for (let i = 0; i < 6; i++) tile(-.268,2.22+i*.175,.536,.061,(x,z) => cover(x,z)+.012,alloy)
+  loft([[3.5,0,.49,-.37,.15],[4.26,0,.34,-.25,.094]], carbon, .32)
+  loft([[4.26,0,.27,-.091,-.017],[4.285,0,.24,-.089,-.028]], 0xff491d, .23, 2)
+
+  for (side of [1,-1]) {
+    // Swept wings and their individual movable-looking trailing edge panels.
+    const wing = x => -.06 + .109*x
+    const skin = x => wing(x)+.085
+    panel([[.57,-5.81],[1.5,-5.23],[7.38,1.73],[7.34,4.34],[4.32,3.1],[.71,2.95]],
+      wing,.67,carbon,.033,carbon)
+    panel([[1.24,-5.38],[1.55,-5.19],[7.3,1.65],[7.3,2.18],[1.4,-3.82]],x=>skin(x)-.036,.31,silver,.031)
+    panel([[4.2,-1.96],[7.28,1.94],[7.23,4.25],[4.26,2.64]],skin,.275,chalk,.037)
+    panel([[4.28,2.4],[6.62,3.72],[6.68,4.18],[4.41,3.52]],x => wing(x)+.024,.275,alloy,.04)
+    panel([[4.3,2.72],[6.25,3.81],[6.27,4.24],[4.35,3.74]],x => wing(x)+.08,.23,chalk)
+    marking([[6.28,.83],[6.86,1.57],[6.86,3.96],[6.28,3.66]],skin,gold)
+    marking([[6.09,.61],[6.19,.74],[6.19,3.61],[6.09,3.55]],skin,carbon)
+    marking([[5.97,2.55],[7.08,3.19],[7.08,3.23],[5.97,2.59]],x=>skin(x)+.014,steel)
+    for (let i=0; i<4; i++) tile(6.97,2.12+i*.14,.158,.071,skin,carbon)
+    loft([[1.36,7.21,.07,.42,.71],[1.99,7.27,.19,.26,.87],[4.24,7.27,.17,.28,.82],
+      [4.76,7.26,.094,.45,.64]], carbon)
+    loft([[1.88,7.26,.15,.46,.85],[3.49,7.27,.2,.47,.91],[3.68,7.27,.19,.47,.87]],chalk)
+    loft([[3.73,7.27,.193,.46,.88],[4.21,7.27,.17,.46,.85]],gold)
+    loft([[4.24,7.27,.144,.589,.828],[4.49,7.265,.126,.56,.749]],side>0 ? 0x73ffe4 : 0xff4723,.23,2)
+
+    // Wing roots, structural longerons and exposed heat exchangers.
+    loft([[-5.36,1.06,.16,-.22,.52],[-2.61,1.98,.98,-.56,.65],
+      [1.45,2.04,1.21,-.85,.57],[3.57,2.07,.94,-.65,.32]],carbon)
+    loft([[-4.77,1.065,.22,.02,.76],[-2.37,1.437,.39,-.15,1.181],
+      [.82,1.388,.404,-.18,1.147],[1.57,1.27,.285,.18,1.007]],pearl,.42)
+    loft([[-4.62,1.16,.126,.48,.755],[-2.48,1.58,.15,.81,1.186],
+      [.44,1.586,.114,.88,1.17]],gold,.28)
+    loft([[.49,1.6,.127,.81,1.131],[1.63,1.42,.16,.45,.994],
+      [2.7,1.109,.129,.22,.771],[3.69,.791,.093,.04,.335]],chalk)
+    loft([[-1.47,1.94,.24,-.37,.64],[3.63,1.88,.42,-.52,.48]],shadow)
+    for (let j=0; j<8; j++) {
+      const z = 1.64 + j*.256, y = .79 - j*.038
+      loft([[z,1.878,.37,.31,y],[z+.123,1.873,.34,.25,y-.034]],j%3?steel:alloy,.32)
+    }
+    loft([[2.97,1.62,.183,-.53,.28],[3.68,1.62,.182,-.39,.25]],steel)
+    for(let j=0;j<3;j++) {
+      const x = 1.37+j*.25
+      loft([[3.53,x,.097,-.37,.2],[3.781,x,.092,-.32,.141]],carbon)
+      loft([[3.78,x,.041,-.206,.052],[3.81,x,.031,-.18,.04]], j===1 ? hot : ion,.24,2)
+    }
+
+    nacelle()
+    fin()
+  }
+
+  function nacelle() {
+    // The lower shell shows through the separation between the upper plates.
+    const x = 3.43
+    loft([[-3.69,2.72,.48,-.29,.53],[-1.61,3.17,1.13,-.76,.99],
+      [.45,x,1.36,-1.014,1.18],[3.83,x,1.41,-1.057,1.036],[4.93,x,1.31,-.99,.898]],carbon)
+    loft([[-3.71,2.74,.43,-.18,.62],[-2.79,2.96,.79,-.39,.86],[-1.64,3.17,1.175,-.72,1.103],
+      [-.73,3.306,1.298,-.79,1.193]],chalk)
+    // Flush inspection lamps and inset louvres in the forward radiators.
+    loft([[-3.758,2.74,.334,-.094,.498],[-3.694,2.74,.38,-.125,.536]],carbon)
+    loft([[-3.772,2.74,.268,.317,.407],[-3.75,2.74,.291,.281,.439]],hot,.23,2)
+    for (let i=0;i<3;i++) {
+      const y=.184-.095*i
+      loft([[-3.776,2.74,.238,y,y+.04],[-3.744,2.74,.264,y-.015,y+.056]],steel)
+    }
+    const frontRoof = (u,z)=>.86+.243*(z+2.79)/1.15
+    marking([[2.694,-2.646],[3.33,-2.646],[3.588,-1.76],[2.854,-1.76]],frontRoof,carbon)
+    for(let j=0;j<4;j++) {
+      tile(2.795+j*.042,-2.552+j*.19,.51,.084,(u,z)=>frontRoof(u,z)+.015,steel)
+    }
+    tile(3.719,-1.485,.344,.635,(u,z)=>1.103+.09*(z+1.64)/.91,gold)
+    loft([[-.667,3.31,1.302,-.815,1.19],[-.46,3.342,1.319,-.85,1.202]],gold)
+    loft([[-.405,3.35,1.332,-.87,1.21],[.68,x,1.46,-1.02,1.315],
+      [1.82,x,1.49,-1.09,1.347]],chalk)
+    const forward = (u,z) => 1.21 + .105*(z+.405)/1.085
+    tile(3.967,-.311,.389,.937,forward,gold)
+    tile(2.776,-.311,.72,.106,forward,steel)
+    tile(2.776,-.109,.48,.09,forward,steel)
+    loft([[1.893,x,1.497,-1.091,1.353],[3.77,x,1.46,-1.068,1.101]],pearl)
+    loft([[3.817,x,1.438,-1.05,1.076],[4.118,x,1.396,-1.025,.985]],silver)
+    // Cooling inlets ahead of the service panels.
+    const intake = (u,z) => 1.315+(z-.68)*.032/1.14
+    marking([[2.654,.779],[3.785,.779],[3.617,1.651],[2.78,1.651]],intake,shadow)
+    for (let j=0; j<4; j++) {
+      tile(2.719+j*.027,.871+j*.179,.946-j*.054,.072,(u,z) => intake(u,z)+.022,alloy)
+    }
+    tile(3.967,.74,.389,1.021,intake,gold)
+    const roof = (u,z) => 1.353-(z-1.893)*.252/1.877
+    tile(3.967,1.919,.389,1.824,roof,gold)
+    tile(3.866,1.919,.059,1.824,roof,carbon)
+    tile(2.496,1.985,.053,1.582,roof,steel)
+    for (let j=0; j<5; j++) tile(2.597+j*.119,3.49,.068,.114,roof,carbon)
+    tile(3.335,3.49,.403,.101,roof,carbon)
+    // Painted "07" and flight insignia. Shapes follow the slanted roof.
+    if (side > 0) {
+      tile(2.701,2.154,.113,1.105,roof,carbon)
+      tile(3.051,2.154,.113,1.105,roof,carbon)
+      tile(2.814,2.154,.237,.158,roof,carbon)
+      tile(2.814,3.101,.237,.158,roof,carbon)
+      tile(3.261,2.154,.49,.158,roof,carbon)
+      marking([[3.621,2.312],[3.751,2.312],[3.475,3.259],[3.344,3.259]],roof,carbon)
+    } else {
+      marking([[2.674,3.265],[3.032,2.15],[3.247,2.15],[2.89,3.265]],roof,carbon)
+      marking([[3.016,3.265],[3.374,2.15],[3.589,2.15],[3.232,3.265]],roof,carbon)
+      marking([[3.372,3.265],[3.55,2.702],[3.766,3.265]],roof,gold)
+    }
+    // Replaceable graphite collar, titanium shroud, then inset light baffles.
+    loft([[4.114,x,1.282,-.911,.842],[5.027,x,1.22,-.831,.726]],shadow)
+    for (let i=-1; i<=1; i+=2) {
+      const p=x+i*1.366
+      loft([[3.457,p,.079,-.378,.646],[4.207,p,.098,-.312,.546],
+        [4.743,p,.067,-.185,.318]],carbon)
+      loft([[3.581,p,.102,-.223,.568],[4.071,p,.119,-.191,.498]],silver)
+      loft([[4.113,p,.108,-.167,.449],[4.305,p,.097,-.125,.368]],gold)
+    }
+    for (let i=0;i<3;i++) {
+      const z = 4.18+i*.207, w = 1.347-.016*i
+      loft([[z,x,w,-.961,.917],[z+.101,x,w-.023,-.945,.892]], i===0 ? steel : carbon)
+    }
+    for (let i=0;i<5;i++) {
+      const p = x+(i-2)*.392
+      loft([[4.03,p,.093,.804,1.028],[4.704,p,.076,.77,.935]],i===2 ? steel : alloy)
+      tile(p-.039,4.194,.078,.263,(u,z)=>1.028-.093*(z-4.03)/.674,shadow)
+    }
+    const collar = station([4.833,x,1.257,-.884,.793])
+    const edge = station([5.476,x,1.33,-.942,.854])
+    join(collar,edge,[carbon,steel,carbon,alloy,steel,alloy,carbon,steel])
+    const bevel = station([5.569,x,1.249,-.86,.77])
+    const rim = station([5.569,x,1.138,-.73,.638])
+    const throat = station([5.284,x,1.065,-.636,.547])
+    join(edge,bevel,silver)
+    join(bevel,rim,carbon)
+    join(rim,throat,[0x2176a4,0x35afe9,0x155886,0x155688,0x174461,0x135689,0x155886,0x35afe9],2)
+    face(throat,0x073467,2)
+    for (let i=0;i<3;i++) {
+      const y = -.419+i*.383, w = i===1 ? 1.03 : .911
+      loft([[5.294,x,w,y-.154,y+.154],[5.392,x,w-.034,y-.139,y+.139]],ion,.135,2)
+      loft([[5.393,x,w-.052,y-.095,y+.095],[5.409,x,w-.081,y-.083,y+.083]],hot,.117,2)
+      for (const offset of [-.57,0,.57]) {
+        loft([[5.412,x+offset,.023,y-.118,y+.118],[5.43,x+offset,.017,y-.096,y+.096]],0x32bdef,.22,2)
+      }
+    }
+    for (let i=0;i<7;i++) {
+      const p = x+(i-3)*.279
+      loft([[4.91,p,.112,.747,.828],[5.53,p,.101,.722,.903]],i%3===0 ? silver : carbon)
+      loft([[4.91,p,.112,-.944,-.741],[5.53,p,.103,-.977,-.842]],steel)
+    }
+  }
+
+  function fin() {
+    // Canted stabilisers with a full-height contrasting rudder and cap.
+    const section = (points, width, color) => {
+      if (area(points)<0) points = [...points].reverse()
+      const wall = sign => points.map(([y,z]) => [4.279+.704*y+width*sign, y, z])
+      const a = wall(1), b = wall(-1)
+      face(a,color)
+      for (let i=0; i<a.length; i++) {
+        const j = (i+1) % a.length
+        face([a[j],a[i],b[i],b[j]],color,0,.75)
+      }
+      face(b.reverse(),color)
+    }
+    section([[.298,.624],[2.519,3.656],[2.519,4.535],[.298,3.936]],.091,carbon)
+    section([[.42,.783],[2.276,3.32],[2.276,3.838],[.42,2.884]],.115,chalk)
+    section([[.589,3.034],[2.267,3.956],[2.267,4.431],[.589,3.912]],.107,steel)
+    section([[2.31,3.351],[2.55,3.669],[2.55,4.572],[2.31,4.502]],.116,gold)
+    section([[.55,1.23],[1.069,1.949],[1.069,2.416],[.55,2.106]],.126,gold)
+    loft([[1.445,4.86,.11,.359,.764],[2.74,4.927,.226,.351,.849],
+      [4.156,4.946,.146,.415,.665]],chalk)
+  }
+
+  return batches.map(({xyz, rgb, edge}, i) => {
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3))
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3))
+    if (edge.length) geometry.setAttribute('edgeDistance', new THREE.Float32BufferAttribute(edge,4))
+    geometry.computeVertexNormals()
+    if (i===1) {
+      // Smooth only the laminated glass. Its rubber frame and the rest of
+      // the hull intentionally retain the planar normals of their panels.
+      const attr = geometry.attributes.normal, vectors = new Map(), keys = []
+      for (let j=0; j<attr.count; j++) {
+        const key = xyz.slice(j*3,j*3+3).join(',')
+        if (!vectors.has(key)) vectors.set(key,new THREE.Vector3())
+        keys.push(key)
+        vectors.get(key).add(new THREE.Vector3().fromBufferAttribute(attr,j))
+      }
+      keys.forEach((key,j)=>{
+        const n = vectors.get(key).normalize()
+        attr.setXYZ(j,n.x,n.y,n.z)
+      })
+    }
+    finish[i].vertexColors = true
+    const mesh = new THREE.Mesh(geometry, finish[i])
+    mesh.name = ['Ceramic & titanium', 'Canopy', 'Running lights'][i]
+    return mesh
+  })
+}
+
+// Helper for batched GPU-articulated hardware (airbrake petals & 3-strut landing gear).
+function createHardwareBuilder() {
+  const pos = []
+  const col = []
+  const piv = []
+  const axisAngle = []
+  const extra = []
+  const cTmp = new THREE.Color()
+
+  function face(pts, hex, pivot, axis, maxAngle, extraVal = 0, shade = 1) {
+    cTmp.setHex(hex).multiplyScalar(shade)
+    for (let i = 2; i < pts.length; i++) {
+      for (const p of [pts[0], pts[i - 1], pts[i]]) {
+        pos.push(p[0], p[1], p[2])
+        col.push(cTmp.r, cTmp.g, cTmp.b)
+        piv.push(pivot[0], pivot[1], pivot[2])
+        axisAngle.push(axis[0], axis[1], axis[2], maxAngle)
+        extra.push(extraVal)
+      }
+    }
+  }
+
+  function box(cx, cy, cz, sx, sy, sz, hex, pivot, axis, maxAngle, extraVal = 0, topHex = hex, botHex = hex) {
+    const hx = sx * .5, hy = sy * .5, hz = sz * .5
+    const x0 = cx - hx, x1 = cx + hx, y0 = cy - hy, y1 = cy + hy, z0 = cz - hz, z1 = cz + hz
+    face([[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], topHex, pivot, axis, maxAngle, extraVal, 1.0)
+    face([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], botHex, pivot, axis, maxAngle, extraVal, .68)
+    face([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], hex, pivot, axis, maxAngle, extraVal, .88)
+    face([[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]], hex, pivot, axis, maxAngle, extraVal, .76)
+    face([[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], hex, pivot, axis, maxAngle, extraVal, .84)
+    face([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], hex, pivot, axis, maxAngle, extraVal, .78)
+  }
+
+  function finish(material) {
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+    geo.setAttribute('aPivot', new THREE.Float32BufferAttribute(piv, 3))
+    geo.setAttribute('aAxisAngle', new THREE.Float32BufferAttribute(axisAngle, 4))
+    geo.setAttribute('aExtra', new THREE.Float32BufferAttribute(extra, 1))
+    geo.computeVertexNormals()
+    geo.computeBoundingSphere()
+    return new THREE.Mesh(geo, material)
+  }
+
+  return { face, box, finish }
+}
+
+/**
+ * Split rear airbrake petals (2 dorsal aft-spine clamshells + 2 outboard nacelle flank brakes)
+ * GPU-hinged in ONE batched draw call. Hidden flush when stowed so opening silhouette is untouched.
+ */
+function buildAirbrakes(airbrakeUniform) {
+  const b = createHardwareBuilder()
+
+  for (const s of [1, -1]) {
+    // 1. Dorsal split speed-brake petals along aft spine cover (negative X-rot flares +Z aft edge UP +45 deg)
+    const dPivot = [0.46 * s, 1.04, 2.08]
+    const dAxis = [1, 0, 0]
+    b.box(0.46 * s, 0.86, 2.80, 0.56, 0.11, 1.38, carbon, dPivot, dAxis, -0.78, 0, chalk, gold)
+    b.box(0.46 * s, 0.78, 2.66, 0.14, 0.14, 1.02, steel, dPivot, dAxis, -0.78, 0)
+
+    // 2. Outboard nacelle flank split airbrakes (flare OUTWARD +/- 40 deg into slipstream)
+    const nPivot = [4.80 * s, 0.04, 3.55]
+    const nAxis = [0, 1, 0]
+    b.box(4.84 * s, 0.04, 4.18, 0.12, 0.88, 1.24, chalk, nPivot, nAxis, 0.72 * s, 0, chalk, carbon)
+    b.box(4.76 * s, 0.04, 4.18, 0.08, 0.70, 1.02, gold, nPivot, nAxis, 0.72 * s, 0)
+  }
+
+  const mat = new THREE.MeshPhongMaterial({ vertexColors: true, specular: 0x454f59, shininess: 36 })
+  mat.customProgramCacheKey = () => 'arclight-airbrake-v1'
+  mat.onBeforeCompile = shader => {
+    shader.uniforms.uAirbrake = airbrakeUniform
+    shader.vertexShader = `
+      uniform float uAirbrake;
+      attribute vec3 aPivot;
+      attribute vec4 aAxisAngle;
+      vec3 rotAround(vec3 v, vec3 k, float a) {
+        float c = cos(a), s = sin(a);
+        return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c);
+      }
+    ` + shader.vertexShader
+      .replace('#include <beginnormal_vertex>', `
+        #include <beginnormal_vertex>
+        objectNormal = rotAround(objectNormal, aAxisAngle.xyz, uAirbrake * aAxisAngle.w);
+      `)
+      .replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        transformed = aPivot + rotAround(transformed - aPivot, aAxisAngle.xyz, uAirbrake * aAxisAngle.w);
+      `)
+  }
+
+  const mesh = b.finish(mat)
+  mesh.name = 'Airbrake petals'
+  mesh.visible = false
+  return mesh
+}
+
+/**
+ * Deployable 3-strut hydraulic landing gear (nose + port/starboard main gear) in ONE draw call.
+ * Retracts completely invisible when stowed (`gear === 0`) and supports touchdown compression.
+ */
+function buildLandingGear(gearUniform, compressUniform) {
+  const b = createHardwareBuilder()
+
+  const struts = [
+    // Nose gear: folds aft into forward keel bay
+    { x: 0, y: -0.56, z: -4.45, drop: 1.76, stowAngle: 1.54, padW: 0.72, padL: 0.92 },
+    // Main port & starboard gear: fold forward into nacelle belly wells
+    { x: -3.22, y: -0.94, z: 1.92, drop: 1.42, stowAngle: -1.52, padW: 0.88, padL: 1.12 },
+    { x: 3.22, y: -0.94, z: 1.92, drop: 1.42, stowAngle: -1.52, padW: 0.88, padL: 1.12 }
+  ]
+
+  for (const st of struts) {
+    const piv = [st.x, st.y, st.z]
+    const ax = [1, 0, 0]
+    const upperLen = st.drop * 0.56
+    const lowerLen = st.drop * 0.52
+    // Upper carbon/steel shock housing & drag brace (aExtra = 0)
+    b.box(st.x, st.y - upperLen * 0.5, st.z, 0.28, upperLen, 0.28, carbon, piv, ax, st.stowAngle, 0)
+    b.box(st.x, st.y - upperLen * 0.42, st.z + (st.x === 0 ? 0.22 : -0.22), 0.14, upperLen * 0.78, 0.14, steel, piv, ax, st.stowAngle, 0)
+    // Lower telescoping titanium oleo piston & articulated touchdown footpad (aExtra = 1)
+    const footY = st.y - st.drop
+    b.box(st.x, footY + lowerLen * 0.55, st.z, 0.16, lowerLen, 0.16, silver, piv, ax, st.stowAngle, 1)
+    b.box(st.x, footY + 0.10, st.z, st.padW, 0.14, st.padL, carbon, piv, ax, st.stowAngle, 1, alloy, shadow)
+    b.box(st.x, footY + 0.18, st.z, st.padW * 0.74, 0.08, st.padL * 0.74, gold, piv, ax, st.stowAngle, 1)
+  }
+
+  const mat = new THREE.MeshPhongMaterial({ vertexColors: true, specular: 0x62707d, shininess: 48 })
+  mat.customProgramCacheKey = () => 'arclight-gear-v1'
+  mat.onBeforeCompile = shader => {
+    shader.uniforms.uGear = gearUniform
+    shader.uniforms.uCompress = compressUniform
+    shader.vertexShader = `
+      uniform float uGear;
+      uniform float uCompress;
+      attribute vec3 aPivot;
+      attribute vec4 aAxisAngle;
+      attribute float aExtra;
+      vec3 rotGear(vec3 v, vec3 k, float a) {
+        float c = cos(a), s = sin(a);
+        return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c);
+      }
+    ` + shader.vertexShader
+      .replace('#include <beginnormal_vertex>', `
+        #include <beginnormal_vertex>
+        float swing = (1.0 - smoothstep(0.0, 0.75, uGear)) * aAxisAngle.w;
+        objectNormal = rotGear(objectNormal, aAxisAngle.xyz, swing);
+      `)
+      .replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        float swingAng = (1.0 - smoothstep(0.0, 0.75, uGear)) * aAxisAngle.w;
+        float tele = 1.0 - smoothstep(0.55, 1.0, uGear);
+        vec3 rel = transformed - aPivot;
+        // Retract lower oleo piston cleanly during fold, and compress hydraulically on touchdown.
+        rel.y += aExtra * (tele * 0.42 + uCompress * 0.34);
+        transformed = aPivot + rotGear(rel, aAxisAngle.xyz, swingAng);
+      `)
+  }
+
+  const mesh = b.finish(mat)
+  mesh.name = 'Landing gear'
+  mesh.visible = false
+  return mesh
+}
+
+/**
+ * Volumetric depth-tested forward searchlight cone anchored at Arclight 07's prow housing.
+ * Soft Fresnel edge fade eliminates hard geometric cone edges in docking bays & Shadow Basin.
+ */
+function buildSearchlight(headlightUniform, clockUniform) {
+  const outer = new THREE.CylinderGeometry(0.32, 23.0, 148.0, 28, 6, true)
+  const inner = new THREE.CylinderGeometry(0.18, 9.2, 108.0, 20, 4, true)
+  // Orient cylinders pointing along -Z starting from origin, slightly pitched down (-3.2 deg)
+  const orient = (geo, len, layerVal) => {
+    geo.translate(0, -len * 0.5, 0)
+    geo.rotateX(Math.PI * 0.5 - 0.056)
+    const count = geo.attributes.position.count
+    const layer = new Float32Array(count)
+    layer.fill(layerVal)
+    geo.setAttribute('aLayer', new THREE.BufferAttribute(layer, 1))
+  }
+  orient(outer, 148.0, 0.0)
+  orient(inner, 108.0, 1.0)
+
+  // Merge outer + inner into ONE draw call.
+  const mergeGeo = new THREE.BufferGeometry()
+  const pA = outer.attributes.position.array, pB = inner.attributes.position.array
+  const nA = outer.attributes.normal.array, nB = inner.attributes.normal.array
+  const uA = outer.attributes.uv.array, uB = inner.attributes.uv.array
+  const lA = outer.attributes.aLayer.array, lB = inner.attributes.aLayer.array
+  const iA = outer.index.array, iB = inner.index.array
+  const vertOffset = pA.length / 3
+
+  const pos = new Float32Array(pA.length + pB.length)
+  pos.set(pA, 0); pos.set(pB, pA.length)
+  const nrm = new Float32Array(nA.length + nB.length)
+  nrm.set(nA, 0); nrm.set(nB, nA.length)
+  const uv = new Float32Array(uA.length + uB.length)
+  uv.set(uA, 0); uv.set(uB, uA.length)
+  const lay = new Float32Array(lA.length + lB.length)
+  lay.set(lA, 0); lay.set(lB, lA.length)
+  const idx = new Uint32Array(iA.length + iB.length)
+  idx.set(iA, 0)
+  for (let k = 0; k < iB.length; k++) idx[iA.length + k] = iB[k] + vertOffset
+
+  mergeGeo.setIndex(new THREE.BufferAttribute(idx, 1))
+  mergeGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  mergeGeo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3))
+  mergeGeo.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
+  mergeGeo.setAttribute('aLayer', new THREE.BufferAttribute(lay, 1))
+  mergeGeo.computeBoundingSphere()
+
+  outer.dispose()
+  inner.dispose()
+
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+    uniforms: {
+      uHeadlight: headlightUniform,
+      uClock: clockUniform
+    },
+    vertexShader: `
+      attribute float aLayer;
+      varying vec2 vUv;
+      varying float vLayer;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        vUv = uv;
+        vLayer = aLayer;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vNormalView = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform float uHeadlight;
+      uniform float uClock;
+      varying vec2 vUv;
+      varying float vLayer;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+
+      void main() {
+        // vUv.y = 1.0 at prow lamp housing, 0.0 at far cone tip.
+        float along = 1.0 - vUv.y;
+        float ndv = abs(dot(normalize(vNormalView), normalize(vViewDir)));
+        float softEdge = pow(ndv, mix(2.1, 1.55, vLayer));
+        float axialFade = pow(clamp(1.0 - along, 0.0, 1.0), 1.85) * smoothstep(0.0, 0.06, along);
+        float dust = 0.88 + 0.12 * sin(along * 26.0 - uClock * 2.4 + vUv.x * 12.566);
+        vec3 beamCol = mix(vec3(0.56, 0.84, 1.0), vec3(0.95, 0.99, 1.0), vLayer * 0.65 + (1.0 - along) * 0.35);
+        float strength = mix(0.18, 0.34, vLayer);
+        float alpha = softEdge * axialFade * dust * strength * uHeadlight;
+        if (alpha < 0.003) discard;
+        gl_FragColor = vec4(beamCol * alpha, alpha);
+      }
+    `
+  })
+
+  const mesh = new THREE.Mesh(mergeGeo, mat)
+  mesh.name = 'Forward searchlight'
+  mesh.position.set(0, -0.22, -7.88)
+  mesh.visible = false
+  return mesh
+}
+
+// 12 directional RCS thruster mounts positioned at nose, wingtip & nacelle quads.
+const RCS_MOUNTS = [
+  // 0..3: Nose quad (pitch & yaw & translation)
+  { pos: [0, 0.94, -5.65], dir: [0, 1, 0] },      // 0: nose dorsal (+Y)
+  { pos: [0, -0.56, -5.65], dir: [0, -1, 0] },    // 1: nose ventral (-Y)
+  { pos: [0.98, 0.18, -5.65], dir: [1, 0, 0] },   // 2: nose starboard (+X)
+  { pos: [-0.98, 0.18, -5.65], dir: [-1, 0, 0] }, // 3: nose port (-X)
+  // 4..7: Wingtip quad (roll & vertical heave)
+  { pos: [7.26, 0.91, 2.95], dir: [0, 1, 0] },    // 4: stbd wingtip dorsal (+Y)
+  { pos: [7.26, 0.26, 2.95], dir: [0, -1, 0] },   // 5: stbd wingtip ventral (-Y)
+  { pos: [-7.26, 0.91, 2.95], dir: [0, 1, 0] },   // 6: port wingtip dorsal (+Y)
+  { pos: [-7.26, 0.26, 2.95], dir: [0, -1, 0] },  // 7: port wingtip ventral (-Y)
+  // 8..11: Aft lateral & forward retro-brake quad
+  { pos: [4.84, 0.12, 3.62], dir: [1, 0, 0] },    // 8: aft stbd lateral (+X)
+  { pos: [-4.84, 0.12, 3.62], dir: [-1, 0, 0] },  // 9: aft port lateral (-X)
+  { pos: [2.74, 0.18, -3.76], dir: [0, 0, -1] },  // 10: forward stbd retro (-Z)
+  { pos: [-2.74, 0.18, -3.76], dir: [0, 0, -1] }  // 11: forward port retro (-Z)
+]
+
+function propulsion() {
+  // All light haloes, both main exhaust ribbons, and all 12 directional RCS
+  // micro-plumes share ONE additive pass (1 draw call).
+  const origins = [], coords = [], kinds = []
+  const rcsDirs = [], rcsSides = [], rcsIndices = []
+
+  function quad(x, y, z, kind, dx = 0, dy = 0, dz = 0, sx = 0, sy = 0, sz = 0, idx = 0) {
+    for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) {
+      origins.push(x, y, z)
+      coords.push(u, v)
+      kinds.push(kind)
+      rcsDirs.push(dx, dy, dz)
+      rcsSides.push(sx, sy, sz)
+      rcsIndices.push(idx)
+    }
+  }
+
+  for (const side of [1, -1]) {
+    quad(3.43 * side, -.037, 5.5, 0)
+    quad(3.43 * side, -.037, 5.75, 1)
+    quad(7.265 * side, .639, 4.44, 2)
+  }
+
+  // Append 12 crossed-plane RCS micro-plume jets (kind = 3) into the exact same pass.
+  const vDir = new THREE.Vector3()
+  const vSideA = new THREE.Vector3()
+  const vSideB = new THREE.Vector3()
+  const refZ = new THREE.Vector3(0, 0, 1)
+  const refY = new THREE.Vector3(0, 1, 0)
+  for (let i = 0; i < RCS_MOUNTS.length; i++) {
+    const m = RCS_MOUNTS[i]
+    vDir.set(m.dir[0], m.dir[1], m.dir[2]).normalize()
+    const ref = Math.abs(vDir.z) < 0.9 ? refZ : refY
+    vSideA.crossVectors(vDir, ref).normalize()
+    vSideB.crossVectors(vDir, vSideA).normalize()
+    quad(m.pos[0], m.pos[1], m.pos[2], 3, vDir.x, vDir.y, vDir.z, vSideA.x, vSideA.y, vSideA.z, i)
+    quad(m.pos[0], m.pos[1], m.pos[2], 3, vDir.x, vDir.y, vDir.z, vSideB.x, vSideB.y, vSideB.z, i)
+  }
+
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(origins, 3))
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(coords, 2))
+  geometry.setAttribute('kind', new THREE.Float32BufferAttribute(kinds, 1))
+  geometry.setAttribute('rcsDir', new THREE.Float32BufferAttribute(rcsDirs, 3))
+  geometry.setAttribute('rcsSide', new THREE.Float32BufferAttribute(rcsSides, 3))
+  geometry.setAttribute('rcsIdx', new THREE.Float32BufferAttribute(rcsIndices, 1))
+
+  const material = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      power: { value: .18 },
+      surge: { value: 0 },
+      clock: { value: 0 },
+      rcs0: { value: new THREE.Vector4(0, 0, 0, 0) },
+      rcs1: { value: new THREE.Vector4(0, 0, 0, 0) },
+      rcs2: { value: new THREE.Vector4(0, 0, 0, 0) }
+    },
+    vertexShader: `
+      uniform float power, surge;
+      uniform vec4 rcs0, rcs1, rcs2;
+      attribute float kind;
+      attribute vec3 rcsDir;
+      attribute vec3 rcsSide;
+      attribute float rcsIdx;
+      varying vec2 p;
+      varying float channel, wing, rcsAmp;
+
+      float lookupRcs(float id) {
+        if (id < 0.5) return rcs0.x;
+        if (id < 1.5) return rcs0.y;
+        if (id < 2.5) return rcs0.z;
+        if (id < 3.5) return rcs0.w;
+        if (id < 4.5) return rcs1.x;
+        if (id < 5.5) return rcs1.y;
+        if (id < 6.5) return rcs1.z;
+        if (id < 7.5) return rcs1.w;
+        if (id < 8.5) return rcs2.x;
+        if (id < 9.5) return rcs2.y;
+        if (id < 10.5) return rcs2.z;
+        return rcs2.w;
+      }
+
+      void main() {
+        channel = kind;
+        wing = sign(position.x);
+        p = uv;
+        rcsAmp = 0.0;
+        vec4 mv = modelViewMatrix * vec4(position, 1.);
+        if (kind < .5) {
+          p.y = .5 + .5*uv.y;
+          vec3 jet = position;
+          jet.z += p.y*(1.96+power*2.4+surge*3.95);
+          jet.x += uv.x*(1.81-.42*p.y);
+          mv = modelViewMatrix * vec4(jet, 1.);
+        } else if (kind < 2.5) {
+          float unit = length(modelViewMatrix[0].xyz);
+          vec2 size = kind < 1.5 ? vec2(3.64,2.47) : vec2(.57,.46);
+          mv.xy += unit * uv*size;
+          mv.z += unit * (kind < 1.5 ? .55 : .11);
+        } else {
+          // Directional RCS micro-plume jet (collapses to zero area when idle).
+          rcsAmp = lookupRcs(rcsIdx);
+          p.y = .5 + .5 * uv.y;
+          if (rcsAmp > 0.01) {
+            float len = 0.65 + rcsAmp * 1.85;
+            float spread = (0.14 + 0.24 * p.y) * (0.7 + 0.45 * rcsAmp);
+            vec3 jet = position + rcsDir * (p.y * len) + rcsSide * (uv.x * spread);
+            mv = modelViewMatrix * vec4(jet, 1.);
+          }
+        }
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform float power, surge, clock;
+      varying vec2 p;
+      varying float channel, wing, rcsAmp;
+      void main() {
+        vec3 light = vec3(.034,.485,1.);
+        float alpha;
+        if (channel < .5) {
+          float t = p.y;
+          float across = p.x*(1.+t*t*.56);
+          float stream = .93+.055*sin(clock*29.-t*41.+1.2*wing+13.*across)
+                        +.06*sin(across*38.+t*2.4);
+          float plume = exp(-5.65*across*across) * stream;
+          float core = (1.-smoothstep(.12,.65,abs(across)))*(1.-t);
+          light = mix(vec3(.012,.185,1.),vec3(.22,.98,1.),core);
+          alpha = (plume*.78+core*.21)*pow(max(0.,1.-t),1.51)*(.66+.44*power+.36*surge);
+        } else if (channel < 2.5) {
+          float r = dot(p,p);
+          float halo = exp(-5.9*r);
+          float flare = exp(-p.x*p.x*3.8 - abs(p.y)*45.);
+          alpha = (.45*halo + .19*exp(-13.*r) + .27*flare)*(.8+.28*power+.19*surge);
+          if (channel > 1.5) {
+            light = wing < 0. ? vec3(1.,.033,.003) : vec3(.035,1.,.697);
+            alpha = (.76*halo+.36*flare)*(.73+.27*pow(.5+.5*sin(clock*3.6),9.));
+          }
+        } else {
+          if (rcsAmp <= 0.01) discard;
+          float t = p.y;
+          float across = p.x * (1.0 + t * 0.75);
+          float flicker = 0.88 + 0.12 * sin(clock * 52.0 - t * 24.0);
+          float diamond = 0.82 + 0.32 * exp(-pow((fract(t * 2.5) - 0.35) * 6.0, 2.0));
+          float core = exp(-7.5 * across * across) * pow(max(0.0, 1.0 - t), 1.35);
+          light = mix(vec3(0.24, 0.78, 1.28), vec3(0.88, 0.99, 1.45), core * (1.0 - t));
+          alpha = core * flicker * diamond * rcsAmp * 0.92;
+        }
+        gl_FragColor = vec4(light,alpha);
+        #include <colorspace_fragment>
+      }
+    `
+  })
+  material.forceSinglePass = true
+  const fx = new THREE.Mesh(geometry, material)
+  fx.name = 'Ion plumes & position lights'
+  fx.frustumCulled = false
+  return fx
+}
+
+export function createShip() {
+  const group = new THREE.Group()
+  group.name = 'Arclight 07'
+
+  // Shared preallocated uniform holders (zero per-frame allocations).
+  const heatUniform = { value: 0 }
+  const airbrakeUniform = { value: 0 }
+  const gearUniform = { value: 0 }
+  const compressUniform = { value: 0 }
+  const headlightUniform = { value: 0 }
+
+  const hullMeshes = airframe(heatUniform)
+  const drives = propulsion()
+  const airbrakes = buildAirbrakes(airbrakeUniform)
+  const landingGear = buildLandingGear(gearUniform, compressUniform)
+  const searchlight = buildSearchlight(headlightUniform, drives.material.uniforms.clock)
+
+  group.add(...hullMeshes, airbrakes, landingGear, drives, searchlight)
+
+  const uniforms = drives.material.uniforms
+  const rcsTargets = new Float32Array(12)
+  const rcsSmooth = new Float32Array(12)
+
+  function update(timeSeconds, dtSeconds, throttle01 = 0, boost01 = 0, extras = {}) {
+    uniforms.clock.value = timeSeconds
+    const dt = dtSeconds > 0 ? dtSeconds : 0
+    const k = dt > 0 ? 1 - Math.exp(-10 * dt) : 1
+    uniforms.power.value += (throttle01 - uniforms.power.value) * k
+    uniforms.surge.value += (boost01 - uniforms.surge.value) * k
+
+    // Nozzle collar thermal glow warms under sustained boost and cools with inertia.
+    const heatTarget = boost01 > 0.15 ? Math.min(1, boost01) : 0
+    const heatRate = heatTarget > heatUniform.value ? 0.85 : 0.42
+    heatUniform.value += (heatTarget - heatUniform.value) * (dt > 0 ? 1 - Math.exp(-heatRate * dt) : 1)
+
+    // Articulated rear airbrake petals.
+    const targetBrake = Math.max(0, Math.min(1, extras?.airbrake || 0))
+    airbrakeUniform.value += (targetBrake - airbrakeUniform.value) * (dt > 0 ? 1 - Math.exp(-11 * dt) : 1)
+    airbrakes.visible = airbrakeUniform.value > 0.002
+
+    // Deployable 3-strut landing gear + hydraulic compression.
+    const targetGear = Math.max(0, Math.min(1, extras?.gear || 0))
+    gearUniform.value += (targetGear - gearUniform.value) * (dt > 0 ? 1 - Math.exp(-4.5 * dt) : 1)
+    const targetComp = Math.max(0, Math.min(1, extras?.gearCompression || 0))
+    compressUniform.value += (targetComp - compressUniform.value) * (dt > 0 ? 1 - Math.exp(-14 * dt) : 1)
+    landingGear.visible = gearUniform.value > 0.002
+
+    // Toggleable volumetric forward searchlight cone.
+    const targetHeadlight = Math.max(0, Math.min(1, extras?.headlight || 0))
+    headlightUniform.value += (targetHeadlight - headlightUniform.value) * (dt > 0 ? 1 - Math.exp(-9 * dt) : 1)
+    searchlight.visible = headlightUniform.value > 0.005
+
+    // 12 directional RCS micro-plume jets mapped 1:1 to rotational & translational impulses.
+    rcsTargets.fill(0)
+    const rcs = extras?.rcs
+    if (rcs) {
+      const pitch = rcs.pitch || 0
+      const yaw = rcs.yaw || 0
+      const roll = rcs.roll || 0
+      const sx = rcs.strafeX || 0
+      const sy = rcs.strafeY || 0
+      const brk = rcs.brake || 0
+
+      // Pitch (+pitch nose up -> nose ventral fires -Y; -pitch nose down -> nose dorsal fires +Y)
+      if (pitch < -0.02) rcsTargets[0] = Math.max(rcsTargets[0], Math.min(1, -pitch))
+      if (pitch > 0.02) rcsTargets[1] = Math.max(rcsTargets[1], Math.min(1, pitch))
+      // Yaw (+yaw turns right -> nose port -X & aft stbd +X; -yaw turns left -> nose stbd +X & aft port -X)
+      if (yaw < -0.02) {
+        const a = Math.min(1, -yaw)
+        rcsTargets[2] = Math.max(rcsTargets[2], a)
+        rcsTargets[9] = Math.max(rcsTargets[9], a)
+      }
+      if (yaw > 0.02) {
+        const a = Math.min(1, yaw)
+        rcsTargets[3] = Math.max(rcsTargets[3], a)
+        rcsTargets[8] = Math.max(rcsTargets[8], a)
+      }
+      // Roll (+roll CCW -> stbd ventral -Y & port dorsal +Y; -roll CW -> stbd dorsal +Y & port ventral -Y)
+      if (roll > 0.02) {
+        const a = Math.min(1, roll)
+        rcsTargets[5] = Math.max(rcsTargets[5], a)
+        rcsTargets[6] = Math.max(rcsTargets[6], a)
+      }
+      if (roll < -0.02) {
+        const a = Math.min(1, -roll)
+        rcsTargets[4] = Math.max(rcsTargets[4], a)
+        rcsTargets[7] = Math.max(rcsTargets[7], a)
+      }
+      // Lateral strafe (+X right -> port thrusters fire -X; -X left -> stbd thrusters fire +X)
+      if (sx > 0.02) {
+        const a = Math.min(1, sx)
+        rcsTargets[3] = Math.max(rcsTargets[3], a)
+        rcsTargets[9] = Math.max(rcsTargets[9], a)
+      }
+      if (sx < -0.02) {
+        const a = Math.min(1, -sx)
+        rcsTargets[2] = Math.max(rcsTargets[2], a)
+        rcsTargets[8] = Math.max(rcsTargets[8], a)
+      }
+      // Vertical strafe (+Y up -> ventral thrusters fire -Y; -Y down -> dorsal thrusters fire +Y)
+      if (sy > 0.02) {
+        const a = Math.min(1, sy)
+        rcsTargets[1] = Math.max(rcsTargets[1], a)
+        rcsTargets[5] = Math.max(rcsTargets[5], a)
+        rcsTargets[7] = Math.max(rcsTargets[7], a)
+      }
+      if (sy < -0.02) {
+        const a = Math.min(1, -sy)
+        rcsTargets[0] = Math.max(rcsTargets[0], a)
+        rcsTargets[4] = Math.max(rcsTargets[4], a)
+        rcsTargets[6] = Math.max(rcsTargets[6], a)
+      }
+      // Forward retro-brakes
+      if (brk > 0.02) {
+        const a = Math.min(1, brk)
+        rcsTargets[10] = Math.max(rcsTargets[10], a)
+        rcsTargets[11] = Math.max(rcsTargets[11], a)
+      }
+    }
+
+    const rcsK = dt > 0 ? 1 - Math.exp(-18 * dt) : 1
+    for (let i = 0; i < 12; i++) {
+      rcsSmooth[i] += (rcsTargets[i] - rcsSmooth[i]) * rcsK
+      if (rcsSmooth[i] < 0.002) rcsSmooth[i] = 0
+    }
+    uniforms.rcs0.value.set(rcsSmooth[0], rcsSmooth[1], rcsSmooth[2], rcsSmooth[3])
+    uniforms.rcs1.value.set(rcsSmooth[4], rcsSmooth[5], rcsSmooth[6], rcsSmooth[7])
+    uniforms.rcs2.value.set(rcsSmooth[8], rcsSmooth[9], rcsSmooth[10], rcsSmooth[11])
+  }
+
+  function dispose() {
+    for (let i = 0; i < hullMeshes.length; i++) {
+      hullMeshes[i].geometry.dispose()
+      hullMeshes[i].material.dispose()
+    }
+    airbrakes.geometry.dispose()
+    airbrakes.material.dispose()
+    landingGear.geometry.dispose()
+    landingGear.material.dispose()
+    drives.geometry.dispose()
+    drives.material.dispose()
+    searchlight.geometry.dispose()
+    searchlight.material.dispose()
+  }
+
+  return { group, update, drawCalls: 7, dispose }
+}

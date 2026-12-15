@@ -1,0 +1,261 @@
+{
+  "schema": 1,
+  "status": "DESIGN FIXTURE • never loaded by the current game",
+  "units": "metres, seconds, radians. +Y up, forward -Z. Surface coordinates await terrain validation.",
+  "sectors": [
+    {
+      "id": "kepler",
+      "name": "Kepler Reach",
+      "station": {
+        "id": "kepler.meridian",
+        "name": "Meridian",
+        "frame": "kepler",
+        "positionM": [
+          -3360,
+          1460,
+          -7940
+        ]
+      },
+      "sites": [
+        {
+          "id": "kepler.silent-relay",
+          "name": "Silent Relay",
+          "frame": "kepler",
+          "positionM": [
+            2400,
+            360,
+            -3900
+          ],
+          "action": "Resolve two bearings and inspect the split timestamps",
+          "effect": "repair-relay",
+          "main": true
+        },
+        {
+          "id": "kepler.mirror-orchard",
+          "name": "Mirror Orchard",
+          "frame": "kepler",
+          "positionM": [
+            -14970,
+            -195,
+            6450
+          ],
+          "action": "Match drift and identify which moving mirror creates the false return",
+          "effect": "open-mirror-lane"
+        },
+        {
+          "id": "kepler.nightline",
+          "name": "Nightline Array",
+          "frame": "kepler",
+          "positionM": [
+            3100,
+            1700,
+            22000
+          ],
+          "action": "Revisit the array from behind the station shadow",
+          "effect": "unlock-night-record"
+        }
+      ],
+      "gates": [
+        {
+          "id": "k-v",
+          "to": "vesper",
+          "positionM": [
+            2040,
+            490,
+            -7130
+          ],
+          "yawRad": -0.73,
+          "scale": 11
+        },
+        {
+          "id": "k-u",
+          "to": "umbra",
+          "positionM": [
+            -7900,
+            1140,
+            3840
+          ],
+          "yawRad": 1.62,
+          "scale": 10
+        }
+      ]
+    },
+    {
+      "id": "vesper",
+      "name": "Vesper Drift",
+      "station": {
+        "id": "vesper.spindle",
+        "name": "Spindle",
+        "frame": "vesper",
+        "positionM": [
+          -6400,
+          -920,
+          -10200
+        ]
+      },
+      "sites": [
+        {
+          "id": "vesper.shepherd-gap",
+          "name": "Shepherd Gap",
+          "frame": "vesper",
+          "positionM": [
+            -7000,
+            1400,
+            -23800
+          ],
+          "action": "Use two clearances to time a passage through the ice",
+          "effect": "predict-gaps",
+          "main": true
+        },
+        {
+          "id": "vesper.glass-wake",
+          "name": "Glass Wake",
+          "frame": "vesper",
+          "positionM": [
+            5400,
+            1500,
+            16700
+          ],
+          "action": "Follow a tender through a field of reflected trails",
+          "effect": "unlock-tender-line"
+        },
+        {
+          "id": "vesper.long-shadow",
+          "name": "Long Shadow",
+          "frame": "vesper",
+          "positionM": [
+            13210,
+            3700,
+            -12090
+          ],
+          "action": "Find a quiet receiver in the lee of a rotating slab",
+          "effect": "reveal-shadow-track"
+        }
+      ],
+      "gates": [
+        {
+          "id": "v-u",
+          "to": "umbra",
+          "positionM": [
+            1870,
+            -530,
+            -8610
+          ],
+          "yawRad": 0.34,
+          "scale": 12
+        },
+        {
+          "id": "v-k",
+          "to": "kepler",
+          "positionM": [
+            6240,
+            -890,
+            3830
+          ],
+          "yawRad": -1.62,
+          "scale": 10
+        }
+      ]
+    },
+    {
+      "id": "umbra",
+      "name": "Umbra Expanse",
+      "station": {
+        "id": "umbra.cairn",
+        "name": "Cairn",
+        "frame": "nacre",
+        "anchor": "orbital-depot"
+      },
+      "sites": [
+        {
+          "id": "umbra.dust-choir",
+          "name": "Dust Choir",
+          "frame": "umbra",
+          "positionM": [
+            13225,
+            5571,
+            -15092
+          ],
+          "action": "Separate a drifting dust echo from the ground return",
+          "effect": "reveal-slope-preview"
+        },
+        {
+          "id": "umbra.rim",
+          "name": "Rim Observatory",
+          "frame": "nacre",
+          "anchor": "rim-pad",
+          "action": "Land, observe the original return from ground level and transmit",
+          "effect": "activate-surface-guide",
+          "main": true
+        },
+        {
+          "id": "umbra.basin",
+          "name": "Shadow Basin",
+          "frame": "nacre",
+          "anchor": "shadow-basin",
+          "action": "Fly the canyon below the receiver horizon and triangulate by reflection",
+          "effect": "record-basin-return"
+        }
+      ],
+      "gates": [
+        {
+          "id": "u-k",
+          "to": "kepler",
+          "positionM": [
+            -2150,
+            -580,
+            -6240
+          ],
+          "yawRad": 0.82,
+          "scale": 9
+        },
+        {
+          "id": "u-v",
+          "to": "vesper",
+          "positionM": [
+            -5420,
+            1350,
+            7320
+          ],
+          "yawRad": 2.92,
+          "scale": 11
+        }
+      ]
+    }
+  ],
+  "firstExpedition": {
+    "id": "kepler.missing-return",
+    "source": "kepler.silent-relay",
+    "dock": "kepler.meridian",
+    "samplesM": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        1700,
+        300,
+        680
+      ]
+    ],
+    "minimumBaselineM": 350,
+    "minimumAngleDeg": 12,
+    "maximumAngleDeg": 155,
+    "holdTicks": 240,
+    "coneDeg": 6,
+    "inspectDistanceM": 180,
+    "inspectSpeedMps": 12,
+    "commitId": "kepler.silent-relay.v1",
+    "reward": "vesper.shepherd-gap"
+  },
+  "finale": {
+    "dock": "kepler.meridian",
+    "needs": [
+      "kepler.silent-relay",
+      "vesper.shepherd-gap",
+      "umbra.rim"
+    ],
+    "alternateCount": 9
+  }
+}

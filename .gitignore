@@ -1,0 +1,9 @@
+node_modules/
+review/
+*.log
+.env
+.env.*
+Thumbs.db
+.DS_Store
+assets/8k_earth_clouds.jpg
+assets/8k_earth_nightmap.jpg
