@@ -391,3 +391,24 @@ test('Multi-leg Kepler Finale splits contiguous legs cleanly with zero cross-sec
   assert.ok(render.beacons.length >= 6, 'Finale snapshot must emit Meridian, gate, and site holographic beacons')
 })
 
+test('Manual landing gear toggle animates smoothly in Kepler and Vesper (not just Umbra)', () => {
+  const mission = new MissionBridge()
+  const flight = new Flight()
+  flight.reset(0)
+
+  mission.toggleGear()
+  let t = 0
+  for (let i = 0; i < Math.ceil(1.6 / SIM_DT); i++) {
+    t += SIM_DT
+    mission.tick(SIM_DT, flight, {}, DEFAULT_ROCK_CATALOG, t)
+  }
+  assert.equal(mission.lastNacreSnap.gearDeploy, 1, 'landing gear override must fully deploy in Kepler')
+
+  mission.toggleGear()
+  for (let i = 0; i < Math.ceil(1.6 / SIM_DT); i++) {
+    t += SIM_DT
+    mission.tick(SIM_DT, flight, {}, DEFAULT_ROCK_CATALOG, t)
+  }
+  assert.equal(mission.lastNacreSnap.gearDeploy, 0, 'landing gear override must fully retract in Kepler')
+})
+

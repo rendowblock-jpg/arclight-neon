@@ -464,8 +464,11 @@ export class NacreFlightController {
         this._lastFlightTickIndex = null
         this._lastLocalDir = null
       }
-      if (this.gearOverride === null && safeDt > 0) {
-        this.gearDeploy = Math.max(0, this.gearDeploy - GEAR_DEPLOY_RATE * safeDt)
+      if (safeDt > 0) {
+        const targetGear = this.gearOverride === null ? 0 : (this.gearOverride ? 1 : 0)
+        const delta = targetGear - this.gearDeploy
+        const step = GEAR_DEPLOY_RATE * safeDt
+        this.gearDeploy = Math.abs(delta) <= step ? targetGear : clamp01(this.gearDeploy + Math.sign(delta) * step)
       }
       this._lastSector = flight ? flight.sector : null
       this._lastTimeSec = safeTime

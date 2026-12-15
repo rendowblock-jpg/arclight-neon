@@ -563,11 +563,13 @@ function createHardwareBuilder() {
 
 /**
  * 2-stage aerospace thrust-reverser assembly seated flush into both twin ion nacelles:
- *  - Stage 1 (0..0.56): Telescoping hydraulic actuator rails extend upper & lower target clamshell
- *    buckets +0.76 m aft clear of the nozzle bevels.
- *  - Stage 2 (0.24..1.0): Armored clamshell jaws pivot +/-50.4 deg inward to physically cup and
- *    redirect the ion exhaust stream while dorsal & lateral cascade louver doors flare open +33 deg,
- *    revealing recessed glowing plasma cascade vanes.
+ *  - Stowed (`airbrake === 0`): completely retracted/hidden so Arclight 07's sleek nacelle shroud
+ *    silhouette has zero protruding hardware or thermal bleed.
+ *  - Stage 1 (0..0.48): Chrome hydraulic actuator pistons anchored inside the nacelle flank collars
+ *    extend +0.82 m aft in exact lockstep with the upper & lower target clamshell buckets.
+ *  - Stage 2 (0.22..1.0): Armored titanium/graphite clamshell jaws pivot +/-54 deg inward to
+ *    physically cup and choke the ion exhaust stream while dorsal & outboard cascade louvers
+ *    flare open +35 deg, exposing recessed plasma deflector vanes and forward-angled spill fans.
  */
 function buildAirbrakes(airbrakeUniform, brakeLoadUniform, heatUniform) {
   const b = createHardwareBuilder()
@@ -578,64 +580,65 @@ function buildAirbrakes(airbrakeUniform, brakeLoadUniform, heatUniform) {
   for (const s of [1, -1]) {
     const nx = 3.43 * s
 
-    // 1. UPPER TARGET-TYPE CLAMSHELL THRUST-REVERSER BUCKET (slides aft +0.76m, swings +50.4 deg to cup exhaust)
-    const topPivot = [nx, 0.86, 5.22]
-    const topSlide = [0, -0.18, 0.76]
-    b.box(nx, 0.90, 5.18, 2.48, 0.11, 0.88, steel, topPivot, xAxis, 0.88, 0, alloy, carbon, topSlide)
-    for (const dx of [-0.82, 0, 0.82]) {
-      b.box(nx + dx, 0.97, 5.15, 0.14, 0.055, 0.76, carbon, topPivot, xAxis, 0.88, 0, steel, carbon, topSlide)
+    // 1. UPPER TARGET-TYPE CLAMSHELL THRUST-REVERSER BUCKET (slides aft +0.82 m, cups +54 deg behind nozzle)
+    const topPivot = [nx, 0.88, 5.26]
+    const topSlide = [0, -0.20, 0.82]
+    // Brushed titanium outer shell (high-contrast silver/chalk reads crisply against deep space)
+    b.box(nx, 0.92, 5.24, 2.52, 0.12, 0.92, silver, topPivot, xAxis, 0.94, 0, chalk, carbon, topSlide)
+    // Structural spine ribs across outer titanium shell
+    for (const dx of [-0.84, 0, 0.84]) {
+      b.box(nx + dx, 0.99, 5.22, 0.15, 0.06, 0.80, steel, topPivot, xAxis, 0.94, 0, alloy, carbon, topSlide)
     }
     // Signature Arclight orange hazard trailing lip trim
-    b.box(nx, 0.945, 5.53, 2.36, 0.045, 0.15, gold, topPivot, xAxis, 0.88, 0, gold, carbon, topSlide)
-    // Forged side hinge-arms wrapping the nozzle flanks into hydraulic guide channels
-    for (const sideArm of [-1.28, 1.28]) {
-      b.box(nx + sideArm, 0.62, 5.26, 0.12, 0.56, 0.50, carbon, topPivot, xAxis, 0.88, 0, steel, shadow, topSlide)
+    b.box(nx, 0.965, 5.62, 2.40, 0.05, 0.16, gold, topPivot, xAxis, 0.94, 0, gold, carbon, topSlide)
+    // Forged side trunnion hinge arms wrapping nozzle flanks to meet hydraulic piston clevis
+    for (const sideArm of [-1.31, 1.31]) {
+      b.box(nx + sideArm, 0.62, 5.32, 0.13, 0.58, 0.52, steel, topPivot, xAxis, 0.94, 0, alloy, carbon, topSlide)
     }
     // Inner glowing ceramic plasma-deflector liner (extraVal = 1.0)
-    b.box(nx, 0.835, 5.20, 2.24, 0.045, 0.80, carbon, topPivot, xAxis, 0.88, 1.0, carbon, gold, topSlide)
+    b.box(nx, 0.845, 5.24, 2.28, 0.05, 0.84, carbon, topPivot, xAxis, 0.94, 1.0, carbon, gold, topSlide)
 
-    // 2. LOWER TARGET-TYPE CLAMSHELL THRUST-REVERSER BUCKET (mirror: slides aft +0.76m, swings -50.4 deg upward)
-    const botPivot = [nx, -0.95, 5.22]
-    const botSlide = [0, 0.18, 0.76]
-    b.box(nx, -0.99, 5.18, 2.48, 0.11, 0.88, steel, botPivot, xAxis, -0.88, 0, carbon, alloy, botSlide)
-    for (const dx of [-0.82, 0, 0.82]) {
-      b.box(nx + dx, -1.06, 5.15, 0.14, 0.055, 0.76, carbon, botPivot, xAxis, -0.88, 0, carbon, steel, botSlide)
+    // 2. LOWER TARGET-TYPE CLAMSHELL THRUST-REVERSER BUCKET (mirror: slides aft +0.82 m, cups -54 deg upward)
+    const botPivot = [nx, -0.96, 5.26]
+    const botSlide = [0, 0.20, 0.82]
+    b.box(nx, -1.00, 5.24, 2.52, 0.12, 0.92, silver, botPivot, xAxis, -0.94, 0, carbon, chalk, botSlide)
+    for (const dx of [-0.84, 0, 0.84]) {
+      b.box(nx + dx, -1.07, 5.22, 0.15, 0.06, 0.80, steel, botPivot, xAxis, -0.94, 0, carbon, alloy, botSlide)
     }
-    b.box(nx, -1.035, 5.53, 2.36, 0.045, 0.15, gold, botPivot, xAxis, -0.88, 0, carbon, gold, botSlide)
-    for (const sideArm of [-1.28, 1.28]) {
-      b.box(nx + sideArm, -0.71, 5.26, 0.12, 0.56, 0.50, carbon, botPivot, xAxis, -0.88, 0, shadow, steel, botSlide)
+    b.box(nx, -1.045, 5.62, 2.40, 0.05, 0.16, gold, botPivot, xAxis, -0.94, 0, carbon, gold, botSlide)
+    for (const sideArm of [-1.31, 1.31]) {
+      b.box(nx + sideArm, -0.70, 5.32, 0.13, 0.58, 0.52, steel, botPivot, xAxis, -0.94, 0, carbon, alloy, botSlide)
     }
-    b.box(nx, -0.925, 5.20, 2.24, 0.045, 0.80, carbon, botPivot, xAxis, -0.88, 1.0, gold, carbon, botSlide)
+    b.box(nx, -0.925, 5.24, 2.28, 0.05, 0.84, carbon, botPivot, xAxis, -0.94, 1.0, gold, carbon, botSlide)
 
-    // 3. STATIONARY HYDRAULIC CYLINDER BARRELS + TELESCOPING CHROME PISTON RODS (extraVal = 4.0)
-    // Barrels stay anchored on nacelle flanks; chrome rods slide cleanly from barrels into clamshell trunnion clevis.
-    for (const sideArm of [-1.32, 1.32]) {
-      b.box(nx + sideArm, 0.38, 4.62, 0.15, 0.15, 0.84, carbon, zeroPivot, xAxis, 0, 4.0, steel, shadow, [0, 0, 0])
-      b.box(nx + sideArm, -0.46, 4.62, 0.15, 0.15, 0.84, carbon, zeroPivot, xAxis, 0, 4.0, shadow, steel, [0, 0, 0])
-      b.box(nx + sideArm, 0.38, 4.86, 0.082, 0.082, 0.76, silver, zeroPivot, xAxis, 0, 4.0, silver, alloy, [0, 0, 0.44])
-      b.box(nx + sideArm, -0.46, 4.86, 0.082, 0.082, 0.76, silver, zeroPivot, xAxis, 0, 4.0, silver, alloy, [0, 0, 0.44])
+    // 3. TELESCOPING CHROME HYDRAULIC ACTUATOR RODS (extraVal = 4.0)
+    // Forward end stays anchored inside nacelle shroud collar (z = 4.31..5.13 -> 5.13..6.31)
+    // while aft end travels in exact +0.82 m lockstep with the clamshell trunnion clevis (zero gap!).
+    for (const sideArm of [-1.31, 1.31]) {
+      b.box(nx + sideArm, 0.36, 4.90, 0.088, 0.088, 1.18, silver, zeroPivot, xAxis, 0, 4.0, chalk, alloy, [0, 0, 0.82])
+      b.box(nx + sideArm, -0.44, 4.90, 0.088, 0.088, 1.18, silver, zeroPivot, xAxis, 0, 4.0, alloy, chalk, [0, 0, 0.82])
     }
 
     // 4. DORSAL & OUTBOARD CASCADE REVERSER LOUVER DOORS (extraVal = 2.0) + RECESSED GLOWING CASCADE VANES (extraVal = 3.0)
     const dorsalPivot = [nx, 0.92, 4.08]
-    b.box(nx, 0.955, 4.41, 1.92, 0.08, 0.66, chalk, dorsalPivot, xAxis, -0.58, 2.0, pearl, carbon)
-    b.box(nx, 0.99, 4.65, 1.84, 0.035, 0.12, gold, dorsalPivot, xAxis, -0.58, 2.0, gold, carbon)
+    b.box(nx, 0.955, 4.41, 1.94, 0.08, 0.66, chalk, dorsalPivot, xAxis, -0.62, 2.0, pearl, steel)
+    b.box(nx, 0.99, 4.66, 1.86, 0.038, 0.13, gold, dorsalPivot, xAxis, -0.62, 2.0, gold, carbon)
     for (let v = 0; v < 3; v++) {
-      b.box(nx, 0.875, 4.21 + v * 0.17, 1.72, 0.04, 0.09, carbon, zeroPivot, xAxis, 0, 3.0, ion, carbon)
+      b.box(nx, 0.88, 4.21 + v * 0.17, 1.74, 0.045, 0.095, carbon, zeroPivot, xAxis, 0, 3.0, ion, carbon)
     }
 
     const sidePivot = [4.72 * s, -0.04, 4.14]
-    b.box(4.76 * s, -0.04, 4.49, 0.09, 1.18, 0.70, chalk, sidePivot, yAxis, 0.58 * s, 2.0, pearl, carbon)
-    b.box(4.79 * s, -0.04, 4.74, 0.04, 1.10, 0.12, gold, sidePivot, yAxis, 0.58 * s, 2.0, gold, carbon)
+    b.box(4.76 * s, -0.04, 4.49, 0.09, 1.18, 0.70, chalk, sidePivot, yAxis, 0.62 * s, 2.0, pearl, steel)
+    b.box(4.79 * s, -0.04, 4.74, 0.04, 1.10, 0.13, gold, sidePivot, yAxis, 0.62 * s, 2.0, gold, carbon)
     for (let v = 0; v < 3; v++) {
-      b.box(4.68 * s, -0.04, 4.28 + v * 0.17, 0.04, 0.98, 0.085, carbon, zeroPivot, yAxis, 0, 3.0, ion, carbon)
+      b.box(4.68 * s, -0.04, 4.28 + v * 0.17, 0.045, 0.98, 0.09, carbon, zeroPivot, yAxis, 0, 3.0, ion, carbon)
     }
   }
 
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    metalness: 0.48,
-    roughness: 0.36
+    metalness: 0.44,
+    roughness: 0.34
   })
   mat.customProgramCacheKey = () => 'arclight-airbrake-v3'
   mat.onBeforeCompile = shader => {
@@ -659,7 +662,7 @@ function buildAirbrakes(airbrakeUniform, brakeLoadUniform, heatUniform) {
       float computeAngle(float b, float extra, float maxA) {
         if (extra > 2.5) return 0.0;
         if (extra > 1.5) return smoothstep(0.10, 0.88, b) * maxA;
-        return smoothstep(0.24, 1.0, b) * maxA;
+        return smoothstep(0.22, 1.0, b) * maxA;
       }
     ` + shader.vertexShader
       .replace('#include <beginnormal_vertex>', `
@@ -673,8 +676,8 @@ function buildAirbrakes(airbrakeUniform, brakeLoadUniform, heatUniform) {
         #include <begin_vertex>
         vPartKind = aExtra;
         vPanelUv = position.xz * 0.35 + position.xy * 0.25;
-        float slideT = smoothstep(0.0, 0.56, uAirbrake);
-        float swingT = smoothstep(0.24, 1.0, uAirbrake);
+        float slideT = smoothstep(0.0, 0.48, uAirbrake);
+        float swingT = smoothstep(0.22, 1.0, uAirbrake);
         float angP = computeAngle(uAirbrake, aExtra, aAxisAngle.w);
         vec3 offset = vec3(aSlide.x * slideT, aSlide.y * swingT, aSlide.z * slideT);
         vec3 pLocal = transformed;
@@ -695,27 +698,28 @@ function buildAirbrakes(airbrakeUniform, brakeLoadUniform, heatUniform) {
         #include <color_fragment>
         vec3 skinTex = texture2D(uSkinAlb, vPanelUv).rgb;
         float grain = dot(skinTex, vec3(0.2126, 0.7152, 0.0722));
-        diffuseColor.rgb *= (0.86 + 0.28 * grain);
+        diffuseColor.rgb *= (0.88 + 0.24 * grain);
       `)
       .replace('#include <emissivemap_fragment>', `
         #include <emissivemap_fragment>
-        float loadBoost = 0.42 + 0.95 * uBrakeLoad;
-        vec3 thermalSoak = vec3(1.25, 0.34, 0.06) * uHeat * 0.65;
+        float loadBoost = 0.55 + 1.05 * uBrakeLoad;
+        float activeBrake = smoothstep(0.08, 0.45, uAirbrake);
+        vec3 thermalSoak = vec3(1.15, 0.38, 0.08) * uHeat * activeBrake * 0.48;
         if (vPartKind > 0.5 && vPartKind < 1.5) {
-          float glow = smoothstep(0.18, 0.95, uAirbrake) * loadBoost;
-          vec3 plasmaBounce = mix(vec3(0.22, 0.78, 1.15), vec3(0.82, 0.97, 1.35), clamp(uBrakeLoad, 0.0, 1.0));
-          vec3 heatEdge = vec3(1.15, 0.44, 0.10) * (0.28 * uBrakeLoad);
-          totalEmissiveRadiance += (plasmaBounce + heatEdge) * glow * 1.15 + thermalSoak;
+          float glow = smoothstep(0.16, 0.90, uAirbrake) * loadBoost;
+          vec3 plasmaBounce = mix(vec3(0.26, 0.84, 1.25), vec3(0.88, 0.99, 1.42), clamp(uBrakeLoad, 0.0, 1.0));
+          vec3 heatEdge = vec3(1.18, 0.48, 0.12) * (0.34 * uBrakeLoad);
+          totalEmissiveRadiance += (plasmaBounce + heatEdge) * glow * 1.28 + thermalSoak;
         }
         if (vPartKind > 2.5 && vPartKind < 3.5) {
-          float ventGlow = smoothstep(0.14, 0.85, uAirbrake) * loadBoost;
-          totalEmissiveRadiance += mix(vec3(0.18, 0.75, 1.25), vec3(0.95, 0.98, 1.40), uBrakeLoad) * ventGlow * 1.45 + thermalSoak;
+          float ventGlow = smoothstep(0.12, 0.80, uAirbrake) * loadBoost;
+          totalEmissiveRadiance += mix(vec3(0.22, 0.82, 1.32), vec3(0.95, 0.99, 1.48), uBrakeLoad) * ventGlow * 1.62 + thermalSoak;
         }
       `)
   }
   const mesh = b.finish(mat)
   mesh.name = 'Thrust reverser clamshells & cascade vents'
-  mesh.visible = true
+  mesh.visible = false
   return mesh
 }
 
@@ -983,16 +987,16 @@ function propulsion() {
 
   // Append 10 crossed-plane volumetric thrust-reverser plasma spill fans (kind = 4) into the exact same draw call.
   const REVERSER_PLUMES = [
-    { pos: [3.43, 0.76, 5.56], dir: [0.18, 0.68, -0.71], scale: 1.08 },
-    { pos: [3.43, -0.84, 5.56], dir: [0.18, -0.68, -0.71], scale: 1.08 },
-    { pos: [3.43, 0.94, 4.46], dir: [0.22, 0.74, -0.63], scale: 0.96 },
-    { pos: [4.78, -0.04, 4.52], dir: [0.78, 0.08, -0.62], scale: 1.14 },
-    { pos: [4.48, 0.20, 1.22], dir: [0.34, 0.06, -0.94], scale: 0.86 },
-    { pos: [-3.43, 0.76, 5.56], dir: [-0.18, 0.68, -0.71], scale: 1.08 },
-    { pos: [-3.43, -0.84, 5.56], dir: [-0.18, -0.68, -0.71], scale: 1.08 },
-    { pos: [-3.43, 0.94, 4.46], dir: [-0.22, 0.74, -0.63], scale: 0.96 },
-    { pos: [-4.78, -0.04, 4.52], dir: [-0.78, 0.08, -0.62], scale: 1.14 },
-    { pos: [-4.48, 0.20, 1.22], dir: [-0.34, 0.06, -0.94], scale: 0.86 }
+    { pos: [3.43, 0.72, 5.66], dir: [0.22, 0.70, -0.68], scale: 1.32 },
+    { pos: [3.43, -0.80, 5.66], dir: [0.22, -0.70, -0.68], scale: 1.32 },
+    { pos: [3.43, 0.96, 4.46], dir: [0.24, 0.74, -0.63], scale: 1.18 },
+    { pos: [4.78, -0.04, 4.52], dir: [0.80, 0.08, -0.59], scale: 1.36 },
+    { pos: [4.48, 0.20, 1.22], dir: [0.34, 0.06, -0.94], scale: 1.05 },
+    { pos: [-3.43, 0.72, 5.66], dir: [-0.22, 0.70, -0.68], scale: 1.32 },
+    { pos: [-3.43, -0.80, 5.66], dir: [-0.22, -0.70, -0.68], scale: 1.32 },
+    { pos: [-3.43, 0.96, 4.46], dir: [-0.24, 0.74, -0.63], scale: 1.18 },
+    { pos: [-4.78, -0.04, 4.52], dir: [-0.80, 0.08, -0.59], scale: 1.36 },
+    { pos: [-4.48, 0.20, 1.22], dir: [-0.34, 0.06, -0.94], scale: 1.05 }
   ]
   for (let i = 0; i < REVERSER_PLUMES.length; i++) {
     const m = REVERSER_PLUMES[i]
@@ -1083,8 +1087,8 @@ function propulsion() {
           p.y = .5 + .5 * uv.y;
           if (reverser > 0.01) {
             float sc = rcsIdx;
-            float len = (0.95 + reverser * 3.25) * sc;
-            float spread = (0.28 + 0.68 * p.y) * (0.62 + 0.58 * reverser) * sc;
+            float len = (1.35 + reverser * 4.15) * sc;
+            float spread = (0.34 + 0.82 * p.y) * (0.68 + 0.62 * reverser) * sc;
             vec3 jet = position + rcsDir * (p.y * len) + rcsSide * (uv.x * spread);
             mv = modelViewMatrix * vec4(jet, 1.);
           }
@@ -1191,6 +1195,7 @@ export function createShip() {
     const brakeRate = targetBrake > airbrakeUniform.value ? 6.4 : 4.8
     airbrakeUniform.value += (targetBrake - airbrakeUniform.value) * (dt > 0 ? 1 - Math.exp(-brakeRate * dt) : 1)
     const brakeOpen = airbrakeUniform.value
+    airbrakes.visible = brakeOpen > 0.004
 
     // Velocity-coupled braking load: roaring spill plumes at speed, calm standby vent glow once stopped
     const speedMps = extras?.speed ?? (throttle01 * 680)
