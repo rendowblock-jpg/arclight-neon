@@ -415,3 +415,59 @@ test('Asteroid dyadic CLOD pyramid guarantees exact geomorph handoffs and zero s
   assert.match(atmoSrc, /attribute float aRank/, 'atmosphere-fx.js must fade ring shards smoothly via aRank')
   assert.equal(/uBox\.value\s*=/.test(atmoSrc), false, 'atmosphere-fx.js must keep ring wrap box constant to prevent teleporting')
 })
+
+test('PostFX uses quarter-res Dual-Kawase bloom pyramid and GPU-class MSAA budgets for Intel UHD 620', async () => {
+  const { classifyGpuRenderer } = await import('../src/view/postfx.js')
+  assert.equal(classifyGpuRenderer('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)'), 'software')
+  assert.equal(classifyGpuRenderer('ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11 vs_5_0 ps_5_0, D3D11)'), 'integrated')
+  assert.equal(classifyGpuRenderer('ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11 vs_5_0 ps_5_0, D3D11)'), 'discrete')
+
+  const makeFakeRenderer = (w, h) => ({
+    capabilities: { isWebGL2: true, maxSamples: 4 },
+    extensions: { has: () => true },
+    getPixelRatio: () => 1,
+    getDrawingBufferSize: out => out.set(w, h),
+    getRenderTarget: () => null,
+    setRenderTarget: () => {},
+    render: () => {}
+  })
+  const fakeScene = new THREE.Scene()
+  const fakeCam = new THREE.PerspectiveCamera(52, 16 / 9, 1, 1000)
+
+  // Integrated GPU (Intel UHD 620): Balanced uses 0 MSAA + 1/4->1/8 bloom; Ultra uses 2x MSAA + 1/4->1/8->1/16 bloom
+  const igpu = createPostPipeline(makeFakeRenderer(1366, 768), fakeScene, fakeCam, { tier: 'balanced', gpuClass: 'integrated' })
+  assert.equal(igpu.getAllocatedSamples(), 0, 'Integrated GPU Balanced tier must avoid RGBA16F MSAA resolve bandwidth')
+  assert.deepEqual(igpu.getBloomChainSizes(), {
+    down: [[341, 192], [170, 96]],
+    up: [[341, 192]]
+  }, 'Balanced bloom chain must start at 1/4 resolution and allocate only 2 down + 1 up mips')
+
+  igpu.setTier('ultra')
+  assert.equal(igpu.getAllocatedSamples(), 2, 'Integrated GPU Ultra tier must cap MSAA at 2x')
+  assert.deepEqual(igpu.getBloomChainSizes(), {
+    down: [[341, 192], [170, 96], [85, 48]],
+    up: [[341, 192], [170, 96]]
+  }, 'Ultra bloom chain must span 1/4 -> 1/8 -> 1/16')
+  igpu.dispose()
+
+  // Discrete GPU retains full 2x/4x MSAA, while Software GL forces 0 samples
+  const dgpu = createPostPipeline(makeFakeRenderer(1920, 1080), fakeScene, fakeCam, { tier: 'ultra', gpuClass: 'discrete' })
+  assert.equal(dgpu.getAllocatedSamples(), 4, 'Discrete GPU Ultra tier retains 4x MSAA')
+  dgpu.dispose()
+
+  const sw = createPostPipeline(makeFakeRenderer(1366, 768), fakeScene, fakeCam, { tier: 'ultra', gpuClass: 'software' })
+  assert.equal(sw.getAllocatedSamples(), 0, 'Software GL must always force 0 MSAA samples')
+  sw.dispose()
+})
+
+test('Cockpit Center MFD shows ECHO mode badge and Pause Menu groups Resolution inside Display', () => {
+  const ckSrc = fs.readFileSync(path.join(ROOT, 'src/cockpit.js'), 'utf8')
+  assert.match(ckSrc, /modTxt = 'ECHO'/, 'cockpit.js Center MFD must display ECHO mode badge when Echo is active')
+
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.js'), 'utf8')
+  const audioSecIdx = mainSrc.indexOf('Audio &amp; Avionics Voice')
+  const dispSecIdx = mainSrc.indexOf('Display &amp; Accessibility')
+  const resIdx = mainSrc.indexOf("menuButton('autoScale'")
+  assert.ok(audioSecIdx > 0 && dispSecIdx > audioSecIdx && resIdx > dispSecIdx, 'Resolution toggle must live in Display & Accessibility, not Audio')
+})
+

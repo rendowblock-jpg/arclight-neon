@@ -50,21 +50,33 @@ const BRIGHT_PASS_FRAG = `
   }
 
   void main() {
+    // 9-tap Karis-weighted box downsample across a 4x4 source footprint straight to 1/4 res.
+    // Cuts bloom fragment bandwidth ~4x on Intel UHD 620 while suppressing single-pixel fireflies.
     vec2 o = uTexel;
+    vec2 o2 = uTexel * 2.0;
     vec3 c0 = extractBright(texture2D(uSource, vUv).rgb);
     vec3 c1 = extractBright(texture2D(uSource, vUv + vec2(-o.x, -o.y)).rgb);
     vec3 c2 = extractBright(texture2D(uSource, vUv + vec2( o.x, -o.y)).rgb);
     vec3 c3 = extractBright(texture2D(uSource, vUv + vec2(-o.x,  o.y)).rgb);
     vec3 c4 = extractBright(texture2D(uSource, vUv + vec2( o.x,  o.y)).rgb);
+    vec3 c5 = extractBright(texture2D(uSource, vUv + vec2(-o2.x, 0.0)).rgb);
+    vec3 c6 = extractBright(texture2D(uSource, vUv + vec2( o2.x, 0.0)).rgb);
+    vec3 c7 = extractBright(texture2D(uSource, vUv + vec2(0.0, -o2.y)).rgb);
+    vec3 c8 = extractBright(texture2D(uSource, vUv + vec2(0.0,  o2.y)).rgb);
 
     float w0 = karisWeight(c0) * 2.0;
-    float w1 = karisWeight(c1);
-    float w2 = karisWeight(c2);
-    float w3 = karisWeight(c3);
-    float w4 = karisWeight(c4);
+    float w1 = karisWeight(c1) * 1.5;
+    float w2 = karisWeight(c2) * 1.5;
+    float w3 = karisWeight(c3) * 1.5;
+    float w4 = karisWeight(c4) * 1.5;
+    float w5 = karisWeight(c5);
+    float w6 = karisWeight(c6);
+    float w7 = karisWeight(c7);
+    float w8 = karisWeight(c8);
 
-    vec3 sum = c0 * w0 + c1 * w1 + c2 * w2 + c3 * w3 + c4 * w4;
-    float wSum = max(w0 + w1 + w2 + w3 + w4, 1e-5);
+    vec3 sum = c0 * w0 + c1 * w1 + c2 * w2 + c3 * w3 + c4 * w4
+             + c5 * w5 + c6 * w6 + c7 * w7 + c8 * w8;
+    float wSum = max(w0 + w1 + w2 + w3 + w4 + w5 + w6 + w7 + w8, 1e-5);
     gl_FragColor = vec4(sum / wSum, 1.0);
   }
 `
@@ -150,8 +162,16 @@ const COMPOSITE_FRAG = `
  * - 'balanced': Half-res 2-level selective HDR bloom (> 1.15 luminance).
  * - 'ultra'   : Full 3-level Dual-Kawase selective HDR bloom + subtle lens micro-vignette.
  */
+export function classifyGpuRenderer(rawRenderer = '') {
+  const s = String(rawRenderer || '')
+  if (/SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(s)) return 'software'
+  if (/Intel.*(?:UHD|HD|Iris|Graphics)|Mali-|Adreno|Apple.*GPU|PowerVR|Vega [3689]|Radeon\(TM\) Graphics/i.test(s)) return 'integrated'
+  return 'discrete'
+}
+
 export function createPostPipeline(renderer, scene, camera, options = {}) {
   let tier = VALID_TIERS.has(options.tier) ? options.tier : 'compat'
+  const gpuClass = options.gpuClass === 'software' || options.gpuClass === 'integrated' ? options.gpuClass : 'discrete'
   let curW = 1
   let curH = 1
   let disposed = false
@@ -231,8 +251,12 @@ export function createPostPipeline(renderer, scene, camera, options = {}) {
 
   function resolveSamples() {
     if (!renderer || !renderer.capabilities || !renderer.capabilities.isWebGL2) return 0
+    if (gpuClass === 'software') return 0
     const maxS = renderer.capabilities.maxSamples || 0
     if (maxS <= 0) return 0
+    if (gpuClass === 'integrated') {
+      return tier === 'ultra' ? Math.min(2, maxS) : 0
+    }
     return tier === 'ultra' ? Math.min(4, maxS) : Math.min(2, maxS)
   }
 
@@ -287,35 +311,46 @@ export function createPostPipeline(renderer, scene, camera, options = {}) {
     const targetW = Math.max(2, w | 0)
     const targetH = Math.max(2, h | 0)
     const desiredSamples = resolveSamples()
+    const needUltraMips = tier === 'ultra'
 
-    const halfW = Math.max(2, targetW >> 1)
-    const halfH = Math.max(2, targetH >> 1)
-    const qtrW = Math.max(2, halfW >> 1)
-    const qtrH = Math.max(2, halfH >> 1)
+    // Quarter-res starting Dual-Kawase pyramid (1/4 -> 1/8 -> 1/16) cuts bloom fill-rate ~4x
+    // while giving Ultra an even wider 1/16 atmospheric bloom veil.
+    const qtrW = Math.max(2, targetW >> 2)
+    const qtrH = Math.max(2, targetH >> 2)
     const octW = Math.max(2, qtrW >> 1)
     const octH = Math.max(2, qtrH >> 1)
+    const hexW = Math.max(2, octW >> 1)
+    const hexH = Math.max(2, octH >> 1)
 
     if (!sceneRT || allocatedSamples !== desiredSamples) {
       disposeTargets()
       sceneRT = makeRT(targetW, targetH, true, desiredSamples, true)
-      downMips[0] = makeRT(halfW, halfH, false)
-      downMips[1] = makeRT(qtrW, qtrH, false)
-      downMips[2] = makeRT(octW, octH, false)
-      upMips[0] = makeRT(halfW, halfH, false)
-      upMips[1] = makeRT(qtrW, qtrH, false)
+      downMips[0] = makeRT(qtrW, qtrH, false)
+      downMips[1] = makeRT(octW, octH, false)
+      downMips[2] = needUltraMips ? makeRT(hexW, hexH, false) : null
+      upMips[0] = makeRT(qtrW, qtrH, false)
+      upMips[1] = needUltraMips ? makeRT(octW, octH, false) : null
       allocatedSamples = desiredSamples
       curW = targetW
       curH = targetH
       return
     }
 
+    if (needUltraMips && (!downMips[2] || !upMips[1])) {
+      if (!downMips[2]) downMips[2] = makeRT(hexW, hexH, false)
+      if (!upMips[1]) upMips[1] = makeRT(octW, octH, false)
+    } else if (!needUltraMips && (downMips[2] || upMips[1])) {
+      if (downMips[2]) { downMips[2].dispose(); downMips[2] = null }
+      if (upMips[1]) { upMips[1].dispose(); upMips[1] = null }
+    }
+
     if (sceneRT.width !== targetW || sceneRT.height !== targetH) {
       sceneRT.setSize(targetW, targetH)
-      downMips[0].setSize(halfW, halfH)
-      downMips[1].setSize(qtrW, qtrH)
-      downMips[2].setSize(octW, octH)
-      upMips[0].setSize(halfW, halfH)
-      upMips[1].setSize(qtrW, qtrH)
+      downMips[0].setSize(qtrW, qtrH)
+      downMips[1].setSize(octW, octH)
+      if (downMips[2]) downMips[2].setSize(hexW, hexH)
+      upMips[0].setSize(qtrW, qtrH)
+      if (upMips[1]) upMips[1].setSize(octW, octH)
       curW = targetW
       curH = targetH
     }
@@ -475,6 +510,12 @@ export function createPostPipeline(renderer, scene, camera, options = {}) {
     setTier,
     getTier,
     getSceneTargetSize: () => sceneRT ? [sceneRT.width, sceneRT.height] : null,
+    getBloomChainSizes: () => !downMips[0] ? null : {
+      down: downMips.filter(Boolean).map(rt => [rt.width, rt.height]),
+      up: upMips.filter(Boolean).map(rt => [rt.width, rt.height])
+    },
+    getAllocatedSamples: () => allocatedSamples,
+    getGpuClass: () => gpuClass,
     getLastSceneStats: () => lastSceneStats,
     resize,
     render,

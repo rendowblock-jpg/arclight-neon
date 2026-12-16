@@ -14,6 +14,7 @@ import { createSettingsStore, DEFAULT_SETTINGS } from './platform/accessibility.
 import { createHolomap } from './view/holomap.js'
 import { getStationForSector, WORLD_DELTA_COPY } from './world/expedition.js'
 import { renderJournalHTML } from './view/journal.js'
+import { createGCoinSystem, GCOIN_UPGRADES, getUpgradeCost, loadGCoinFromStorage, saveGCoinToStorage } from './sim/gcoin.js'
 
 const settings = createSettingsStore()
 const audio = new FlightAudio()
@@ -22,6 +23,7 @@ const captions = createCaptionFeed($('#captions'))
 const flight = new Flight(name => {
   if (name === 'touchdown' || name === 'liftoff') return
   if (name === 'arrive') audio.setSector(flight.sector)
+  if (name === 'bump' || name === 'impact') gcoin.onHullCollision(flight.speed || 0, onGCoinEvent)
   audio.cue(name)
 }, {
   graph: WORLD_GRAPH,
@@ -63,6 +65,33 @@ let hidden = false
 let tour = null
 let showTelemetry = false
 let missionSnapshot = null
+const gcoin = createGCoinSystem(loadGCoinFromStorage())
+let gcoinSnapshot = gcoin.snapshot
+function pulseGCoinHud() {
+  const el = $('#gcoinHud')
+  if (!el) return
+  el.classList.remove('pulse')
+  void el.offsetWidth
+  el.classList.add('pulse')
+  setTimeout(() => el.classList.remove('pulse'), 320)
+}
+function onGCoinEvent(ev) {
+  if (!ev) return
+  if (ev.type === 'beacon-siphoned') {
+    pulseGCoinHud()
+    hud?.notice(`+${ev.rewardG} G SIPHONED · ${ev.multiplier.toFixed(ev.multiplier % 1 === 0 ? 1 : 2)}× STREAK · DOCK TO BANK`, 3800)
+    audio.cue('echo-fix')
+    saveGCoinToStorage(gcoin.serialize())
+  } else if (ev.type === 'vault-banked') {
+    pulseGCoinHud()
+    hud?.notice(`VAULT BANKED +${ev.amountG} G · TOTAL ${ev.bankedG.toLocaleString('en-US')} G`, 4200)
+    audio.cue('dock')
+    saveGCoinToStorage(gcoin.serialize())
+    if (section === 'vault') showVault()
+  } else if (ev.type === 'hold-damaged') {
+    hud?.notice(`HULL IMPACT · -${ev.lostG} UNBANKED G LOST`, 3200)
+  }
+}
 let arrivedWaypointThisFrame = false
 
 function onMissionEvent(ev) {
@@ -215,11 +244,13 @@ function updateDynamicResolution(frameMs, now) {
   let late = 0
   for (let i = 0; i < intervalRing.length; i++) if (intervalRing[i] > 22) late++
   const load = late / intervalRing.length
+  const minQuality = scene.tier === 'compat' ? 0.72 : 0.66
+  const downHoldMs = scene.tier === 'compat' ? 1050 : 850
   if (load > 0.105) {
     lowLoadStart = 0
     if (!highLoadStart) highLoadStart = now
-    if (now - highLoadStart >= 1050 && scene.quality > 0.72) {
-      scene.quality = Math.max(0.72, +(scene.quality - 0.08).toFixed(2))
+    if (now - highLoadStart >= downHoldMs && scene.quality > minQuality) {
+      scene.quality = Math.max(minQuality, +(scene.quality - 0.08).toFixed(2))
       scene.resize()
       lastScaleAdjust = now
       highLoadStart = 0
@@ -459,6 +490,29 @@ sheet.addEventListener('input', event => {
   settings.save()
 })
 
+function showVault() {
+  disposeHolomap()
+  const st = gcoin.state
+  const canBank = gcoinSnapshot?.canBankAtStation && st.unbankedG > 0
+  const upgHtml = GCOIN_UPGRADES.map(u => {
+    const lv = st.upgrades[u.id] || 0
+    const cost = getUpgradeCost(u.id, lv)
+    const disabled = cost === null || st.bankedG < cost
+    const btnLabel = cost === null ? 'MAXED' : `${cost} G · LV ${lv + 1}`
+    return `<div class="gc-upg"><div><h3>${u.name} <small style="color:#73e7ff;font-family:Mono">LV ${lv}/${u.maxLevel}</small></h3><p>${u.desc}</p></div><button data-action="buy-upg:${u.id}" ${disabled ? 'disabled' : ''}>${btnLabel}</button></div>`
+  }).join('')
+  const latest = st.receipts.slice(-3).reverse().map(r => `<div>• ${r.nonce} · +${r.bankedG} G (${r.checkpoints.length} beacons · ${r.elapsedSec}s)</div>`).join('') || '<div>No banked sorties yet — fly near a golden Orbital Vault Beacon to siphon G Coin, then dock at Meridian, Spindle, or Cairn to bank.</div>'
+  sheet.innerHTML =
+    (canBank ? primary('bank-gcoin', `Bank +${st.unbankedG.toLocaleString('en-US')} G at Station`) : primary('return', 'Resume flight')) +
+    `<div class="gc-vault-stats">
+      <div class="gc-stat"><small>BANKED VAULT</small><strong>${st.bankedG.toLocaleString('en-US')} G</strong></div>
+      <div class="gc-stat"><small>UNBANKED HOLD</small><strong style="color:#7de8ff">+${st.unbankedG.toLocaleString('en-US')} G</strong></div>
+      <div class="gc-stat"><small>RISK MULTIPLIER</small><strong style="color:#ffd56b">${st.multiplier.toFixed(st.multiplier % 1 === 0 ? 1 : 2)}×</strong></div>
+    </div>
+    <div class="pause-sec">Ship Upgrades (G Coin Sinks)</div>
+    <div class="gc-upg-list">${upgHtml}</div>
+    <div class="gc-receipts"><strong style="color:#d6e9fb">Verifiable Sortie Ledger (D1 Ready)</strong>${latest}</div>`
+}
 function showPause() {
   disposeHolomap()
   const tierShort = { compat: 'Compat', balanced: 'Balanced', ultra: 'Ultra' }[settings.state.graphicsTier] || 'Compat'
@@ -469,6 +523,7 @@ function showPause() {
       '<div class="pause-sec">Navigation &amp; Flight</div>' +
       menuButton('map', '3D Star chart', 'M') +
       menuButton('journal', 'Expedition journal', 'Tab') +
+      menuButton('vault', 'G Coin Vault', gcoin.state.bankedG.toLocaleString('en-US') + ' G') +
       menuButton('controls', 'Flight controls', 'H') +
       menuButton('assist', 'Flight assist', flight.assist ? 'Coupled' : 'Drift') +
       '<div class="pause-sec">Audio &amp; Avionics Voice</div>' +
@@ -476,14 +531,15 @@ function showPause() {
       menuButton('voiceToggle', 'Flight voice', settings.state.voiceComms ? 'ARIA-07' : 'Off') +
       menuButton('audio', 'Master sound', sound ? 'On' : 'Muted') +
       menuButton('monoToggle', 'Mono mix', settings.state.monoAudio ? 'On' : 'Off') +
-      menuButton('mixer', 'Audio mixer', '6 channels') +
-      menuButton('autoScale', 'Resolution', settings.state.autoScale ? 'Adaptive' : 'Fixed') +
+      '<button class="item span-2" data-action="mixer"><span>Audio mixer</span><span>6 channels</span></button>' +
       '<div class="pause-sec">Display &amp; Accessibility</div>' +
       menuButton('quality', 'Graphics', tierShort) +
+      menuButton('autoScale', 'Resolution', settings.state.autoScale ? 'Adaptive' : 'Fixed') +
       menuButton('captionsToggle', 'Captions', settings.state.captions ? 'On' : 'Off') +
       menuButton('motion', 'Reduced motion', settings.state.reducedMotion ? 'On' : 'Off') +
       menuButton('highContrast', 'High contrast', settings.state.highContrast ? 'On' : 'Off') +
       menuButton('largeType', 'Large type', settings.state.largeType ? 'On' : 'Off') +
+      menuButton('telemetry', 'Perf HUD', showTelemetry ? 'On' : 'Off') +
       menuButton('reset', 'Reset ship', 'R') +
     '</div>' +
     '<div class="credits">ARCLIGHT 07 &nbsp; / &nbsp; ' + flight.jumps + ' transit' + (flight.jumps === 1 ? '' : 's') +
@@ -507,7 +563,8 @@ function menu(name) {
     mixer: 'Audio mixer',
     map: '3D Star chart',
     journal: 'Expedition journal',
-    controls: 'Flight controls'
+    controls: 'Flight controls',
+    vault: 'G Coin Vault'
   })[name]
   $('#eyebrow').textContent = name === 'map' || name === 'journal' ? worlds[flight.sector].name : 'Arclight   /   07'
   if (name === 'map') showMap()
@@ -515,6 +572,7 @@ function menu(name) {
   if (name === 'pause') showPause()
   if (name === 'mixer') showMixer()
   if (name === 'controls') showControls()
+  if (name === 'vault') showVault()
   if (!dialog.open) dialog.showModal()
   dialog.scrollTop = 0
 }
@@ -556,6 +614,33 @@ function action(name) {
       hud.notice('Autopilot · ' + plan.goal.name)
     } else if (plan.ok && plan.mode === 'cross-sector') {
       hud.notice(`Autopilot · ${worlds[plan.goal.sectorIndex].name} → ${plan.goal.name}`)
+    }
+    return
+  }
+  if (name === 'vault') {
+    menu(section === 'vault' ? null : 'vault')
+    return
+  }
+  if (name === 'bank-gcoin') {
+    const activeSt = getStationForSector(flight.sector)
+    if (gcoinSnapshot?.canBankAtStation && gcoin.state.unbankedG > 0) {
+      gcoin.bankUnbanked(clock.simTime, activeSt?.id || 'relay', onGCoinEvent)
+      if (section === 'vault') showVault()
+    } else {
+      hud.notice('Approach Meridian, Spindle, or Cairn Station (< 1.2 km) to bank unbanked G Coin')
+    }
+    return
+  }
+  if (name.startsWith('buy-upg:')) {
+    const id = name.slice(8)
+    const res = gcoin.buyUpgrade(id)
+    if (res.ok) {
+      saveGCoinToStorage(gcoin.serialize())
+      pulseGCoinHud()
+      hud.notice('Upgrade installed · LV ' + res.level)
+      if (section === 'vault') showVault()
+    } else {
+      hud.notice(res.reason)
     }
     return
   }
@@ -603,6 +688,8 @@ function action(name) {
   if (name === 'telemetry') {
     showTelemetry = !showTelemetry
     if (telemetryEl) telemetryEl.hidden = !showTelemetry
+    audio.cue('click')
+    if (section === 'pause') showPause()
     return
   }
   if (name === 'track-station') {
@@ -901,6 +988,17 @@ function frame(now) {
     input,
     (simDt, simT, cmd) => {
       missionSnapshot = mission.tick(simDt, flight, cmd, DEFAULT_ROCK_CATALOG, simT, Boolean(tour))
+      const activeSt = getStationForSector(flight.sector)
+      gcoinSnapshot = gcoin.tick(
+        simDt,
+        simT,
+        flight.sector,
+        flight.pos,
+        flight.speed,
+        activeSt?.pos || null,
+        missionSnapshot?.docking?.state === 'docked',
+        onGCoinEvent
+      )
     }
   )
   if (!missionSnapshot) {
@@ -930,7 +1028,8 @@ function frame(now) {
   const renderMission = {
     ...missionSnapshot,
     headlight: mission.headlight,
-    echoRender: mission.toEchoRenderSnapshot(pose, stepInfo.simTime)
+    echoRender: mission.toEchoRenderSnapshot(pose, stepInfo.simTime),
+    gcoin: gcoinSnapshot
   }
 
   scene.draw(stepInfo.simTime, elapsed, pose, renderMission)
@@ -1079,6 +1178,7 @@ async function launch() {
   setTimeout(() => loading.remove(), 550)
   if (typeof location !== 'undefined' && location.search.includes('qa=1')) {
     window.__ARCLIGHT_QA__ = {
+      gcoin,
       flight,
       mission,
       scene,
