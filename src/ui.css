@@ -196,6 +196,7 @@ body.cockpit-view #actions button{padding:2px 5px;font-size:11px;gap:5px}
 body.cockpit-view #actions kbd{min-width:19px;height:18px;font-size:10px;padding:0 4px}
 .pause-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 .pause-grid .item{margin-top:0;padding:10px 13px;font-size:13.5px}
+.pause-grid .span-2{grid-column:1 / -1}
 .pause-sec{grid-column:1 / -1;font:600 10px Mono;letter-spacing:.14em;text-transform:uppercase;color:var(--blue);opacity:.82;margin-top:6px;padding-bottom:2px;border-bottom:1px solid #73e7ff22}
 .j-jump{border-color:#ffb35766;color:var(--amber)}
 .j-jump:hover{background:#ffb35722}
