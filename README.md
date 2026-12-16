@@ -1,6 +1,6 @@
 # ARCLIGHT · Orbital Flight & Echo Expedition
 
-Open **[Arclight.html](./Arclight.html)** directly in Chrome or Edge with WebGL 2 enabled for the zero-setup single-file offline release, or serve **[dist/index.html](./dist/index.html)** over localhost / HTTPS for the modular content-hashed distribution with atomic Service Worker offline caching. Sound initializes on the first keyboard or pointer interaction (**V** toggles mute).
+Play live on Cloudflare Workers at **[arclight.sahelflow.workers.dev](https://arclight.sahelflow.workers.dev/)**, open **[Arclight.html](./Arclight.html)** directly in Chrome or Edge with WebGL 2 enabled for the zero-setup single-file offline release, or serve **[dist/index.html](./dist/index.html)** over localhost / HTTPS for the modular content-hashed distribution with atomic Service Worker offline caching. Sound initializes on the first keyboard or pointer interaction (**V** toggles mute).
 
 ## First flight
 
@@ -40,9 +40,11 @@ Manual steering, throttle, boost, RCS, or braking immediately overrides autopilo
 
 ![Vesper Drift with ring shadows and Spindle orbital dock](guide/vesper.png)
 
-## Development & Qualification
+## Development, Scaling & Qualification
 
-[Local integration review and measured performance](worklog/2026-12-15-integration.md)
+- **[AGENTS.md](./AGENTS.md)** — Authoritative agent engineering handbook (invariants, dual-bundle CI rules, PBR & dyadic CLOD budgets, deployment).
+- **[Architecture & Scaling Manual](./docs/ARCHITECTURE-AND-SCALING.md)** — Subsystem map plus step-by-step playbooks for adding sectors, moons, audio/PBR assets, Ultra GPU tuning, and Cloudflare R2/D1/Durable Objects.
+- **[Production Baseline Checkpoint](./worklog/2026-12-16-production-baseline.md)** — Shipped capabilities and measured `57.93 FPS` (`1366x768`, Intel UHD 620) & `120 / 120` test verification.
 
 Node.js 22+ is required for building and testing from source:
 
