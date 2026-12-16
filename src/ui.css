@@ -196,6 +196,7 @@ body.cockpit-view #actions button{padding:2px 5px;font-size:11px;gap:5px}
 body.cockpit-view #actions kbd{min-width:19px;height:18px;font-size:10px;padding:0 4px}
 .pause-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 .pause-grid .item{margin-top:0;padding:10px 13px;font-size:13.5px}
+.pause-grid .span-2{grid-column:1 / -1}
 .pause-sec{grid-column:1 / -1;font:600 10px Mono;letter-spacing:.14em;text-transform:uppercase;color:var(--blue);opacity:.82;margin-top:6px;padding-bottom:2px;border-bottom:1px solid #73e7ff22}
 .j-jump{border-color:#ffb35766;color:var(--amber)}
 .j-jump:hover{background:#ffb35722}
@@ -288,3 +289,112 @@ a{color:#c9def4}
 .mix output{text-align:right;color:var(--amber);font:600 13px Mono}
 .mix~.primary{margin-top:14px}
 @media(max-height:800px){.pause-grid{gap:5px}.pause-grid .item{padding:8px 11px}.pause-sec{margin-top:3px}}
+
+/* === Cycle 1: G Coin Vault HUD, Choreographed Siphon Motion & Phone-First Ergonomics === */
+#gcoinHud{
+  position:absolute;left:var(--edge);top:78px;z-index:12;
+  display:flex;align-items:center;gap:9px;
+  padding:6px 11px 6px 8px;min-height:40px;
+  background:rgba(6,16,30,.76);backdrop-filter:blur(8px);
+  border:1px solid rgba(255,198,74,.42);border-radius:8px;
+  color:#f4f8ff;cursor:pointer;
+  transition:transform .24s cubic-bezier(.22,1.28,.36,1),border-color .22s ease,box-shadow .25s ease
+}
+#gcoinHud:hover{border-color:rgba(255,204,88,.85);box-shadow:0 0 18px rgba(255,184,56,.2)}
+#gcoinHud.pulse{transform:scale(1.07);border-color:#ffd05c;box-shadow:0 0 24px rgba(255,196,64,.42)}
+.gc-mark{
+  width:24px;height:24px;border-radius:50%;
+  display:grid;place-items:center;
+  font:700 13px Orbitron,Sans;color:#120d02;
+  background:linear-gradient(135deg,#ffe28a,#f5a623);
+  box-shadow:0 0 10px rgba(255,194,64,.45)
+}
+.gc-col{display:flex;flex-direction:column;align-items:flex-start;line-height:1.05}
+.gc-col b{font:700 14px Mono;color:#ffe6a3}
+.gc-col small{font:600 8px Mono;letter-spacing:.14em;color:#99b7d4}
+.gc-hold{
+  display:flex;align-items:center;gap:5px;
+  padding:3px 7px;border-radius:5px;
+  background:rgba(89,220,255,.14);border:1px solid rgba(89,220,255,.45);
+  font:700 12px Mono;color:#7de8ff
+}
+.gc-hold i{
+  font-style:normal;font-size:10px;padding:1px 5px;border-radius:4px;
+  background:rgba(255,194,64,.24);color:#ffd56b
+}
+#gcoinSiphon{
+  position:absolute;left:50%;bottom:74px;transform:translateX(-50%);z-index:13;
+  width:min(388px,calc(100vw - 24px));padding:9px 14px;
+  background:rgba(5,16,30,.86);backdrop-filter:blur(8px);
+  border:1px solid rgba(89,220,255,.55);border-radius:8px;
+  box-shadow:0 8px 26px rgba(0,0,0,.45),0 0 18px rgba(89,220,255,.18)
+}
+.gc-siph-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;font:600 11px Mono;color:#dff3ff;white-space:nowrap}
+.gc-siph-head .micro,#gcSiphReward{flex-shrink:0;white-space:nowrap}
+.gc-siph-head strong{color:#fff;font-family:Sans;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#gcSiphReward{color:#ffd466}
+#gcoinBankBtn{
+  position:absolute;left:50%;bottom:92px;transform:translateX(-50%);z-index:14;
+  padding:10px 18px;min-height:44px;border-radius:8px;
+  background:linear-gradient(135deg,rgba(255,189,58,.92),rgba(245,146,24,.92));
+  color:#110b02;border:1px solid #ffe7a8;font:700 12px Mono;letter-spacing:.08em;
+  box-shadow:0 0 22px rgba(255,184,56,.48);cursor:pointer;
+  animation:gcBankPulse 1.4s ease-in-out infinite
+}
+@keyframes gcBankPulse{0%,100%{transform:translateX(-50%) scale(1)}50%{transform:translateX(-50%) scale(1.04)}}
+.gc-vault-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
+.gc-stat{padding:10px;border-radius:7px;background:rgba(12,26,44,.75);border:1px solid rgba(130,192,240,.22);text-align:center}
+.gc-stat small{display:block;font:600 9px Mono;letter-spacing:.12em;color:#8cb0cf;margin-bottom:4px}
+.gc-stat strong{font:700 16px Mono;color:#ffe294}
+.gc-upg-list{display:grid;gap:8px;margin:10px 0 14px}
+.gc-upg{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:7px;background:rgba(9,20,36,.8);border:1px solid rgba(120,185,235,.22)}
+.gc-upg h3{margin:0 0 3px;font:600 13px Sans;color:#eef6ff}
+.gc-upg p{margin:0;font:400 11px Sans;color:#9bb6cf;line-height:1.35}
+.gc-upg button{min-height:38px;min-width:112px;flex-shrink:0;white-space:nowrap;padding:7px 12px;border-radius:6px;font:700 11px Mono;border:1px solid rgba(255,198,74,.55);background:rgba(255,188,52,.14);color:#ffd978;cursor:pointer}
+.gc-upg button:disabled{opacity:.42;cursor:not-allowed;border-color:rgba(150,180,210,.25);color:#8aa4be;background:transparent}
+.gc-receipts{font:500 10px Mono;color:#89abc9;border-top:1px solid rgba(120,180,235,.18);padding-top:10px;margin-top:8px}
+
+/* === Phone-First Ergonomics: Zero Overflow + >= 44px Tap Targets on 390x844 & 844x390 === */
+@media(max-width:600px){
+  :root{--edge:12px;--bottom:12px}
+  header{top:10px;gap:4px}
+  .brand{font-size:11px;gap:5px}
+  #location{font-size:9px;min-height:32px;display:inline-flex;align-items:center}
+  nav{gap:2px}
+  nav i{display:none}
+  nav button{min-width:44px;min-height:44px;height:44px;padding:0;display:inline-grid;place-items:center}
+  #gcoinHud{top:62px;left:var(--edge);min-height:44px;padding:6px 10px}
+  #bearing{top:112px;width:54vw}
+  #actions{
+    left:50%;bottom:12px;transform:translateX(-50%);
+    width:min(366px,calc(100vw - 24px));
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
+    gap:6px
+  }
+  #actions kbd{display:none}
+  #actions button{
+    min-height:44px;width:100%;padding:6px 4px;
+    font-size:11px;gap:0;justify-content:center;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    border:1px solid rgba(190,220,248,.34);background:rgba(5,16,30,.78);border-radius:7px
+  }
+  #scanner,#instruments{bottom:74px}
+  #gcoinSiphon{bottom:176px}
+  #gcoinBankBtn{bottom:124px}
+}
+@media(pointer:coarse){
+  #touch button{min-height:44px;min-width:64px;padding:10px 12px;font:600 11px Mono;border-radius:8px}
+  #actions button{min-height:44px}
+  nav button{min-width:44px;min-height:44px}
+}
+@media(pointer:coarse) and (max-width:600px) and (min-height:451px){
+  #touch{bottom:64px;gap:6px;width:min(366px,calc(100vw - 24px));display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  #touch button{min-width:0;width:100%;min-height:44px;padding:8px 4px}
+  #scanner,#instruments{bottom:122px}
+}
+@media(max-height:450px){
+  #gcoinHud{top:56px;min-height:36px;padding:4px 8px}
+  nav button{min-width:44px;min-height:44px}
+  #actions kbd{display:none}
+  #actions button{min-height:44px;padding:6px 10px}
+}

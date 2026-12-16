@@ -2,7 +2,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Arclight — Orbital Flight &amp; Echo Expedition</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 58 40'%3E%3Crect width='58' height='40' rx='8' fill='%23040b15'/%3E%3Cpath fill='%23ffb357' d='M.5 36 24 3h8L9 36zm14 0L34 8l22 28h-11L33.8 21l-5 7H34l6 8Z'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./ui-KTUSV6FR.css"></head><body>
+<link rel="stylesheet" href="./ui-AEA6ZA4T.css"></head><body>
 <canvas id="space" aria-label="Interactive orbital flight. Press F to fly to the selected gate, X for Echo survey, or H for controls."></canvas>
 <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true"><defs>
   <symbol id="logo" viewBox="0 0 58 40"><path fill="currentColor" d="M.5 36 24 3h8L9 36zm14 0L34 8l22 28h-11L33.8 21l-5 7H34l6 8Z"/></symbol>
@@ -65,6 +65,16 @@
     <span class="st-tag"><b id="stName"></b><span id="stRange"></span></span>
   </button>
   <button id="edge" data-action="pilot" aria-label="Toggle autopilot" hidden><svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M2 2l20 10L2 22l5-10z"/></svg><span></span></button>
+  <button id="gcoinHud" data-action="vault" title="Open G Coin Vault &amp; Upgrades">
+    <span class="gc-mark">G</span>
+    <span class="gc-col"><b id="gcBanked">0</b><small>VAULT</small></span>
+    <span id="gcHoldWrap" class="gc-hold" hidden><b id="gcUnbanked">+0</b><i id="gcMult">1.0×</i></span>
+  </button>
+  <div id="gcoinSiphon" hidden>
+    <div class="gc-siph-head"><span class="micro">G COIN SIPHON</span><strong id="gcSiphName">Vault Beacon</strong><span id="gcSiphReward">+120 G</span></div>
+    <div class="meter charge"><i id="gcSiphBar"></i></div>
+  </div>
+  <button id="gcoinBankBtn" data-action="bank-gcoin" hidden>BANK <strong id="gcBankAmt">+0 G</strong> AT STATION</button>
   <div id="echoBar" hidden>
     <div class="echo-bar-top"><span class="micro">ECHO SURVEY</span><strong id="echoSiteLabel">Silent Relay</strong><span id="echoStateLabel">SCANNING</span></div>
     <div class="echo-meters">
@@ -108,5 +118,5 @@
 <input id="importFile" type="file" accept=".json,application/json" hidden>
 <div id="loading"><svg><use href="#logo"/></svg><span>ARCLIGHT</span><div id="message">Initializing flight systems</div></div>
 <aside id="telemetry" hidden aria-hidden="true"></aside>
-<script type="module" src="./main-TFT4BSQ2.js"></script>
+<script type="module" src="./main-ZJ6TGY27.js"></script>
 <script>if('serviceWorker' in navigator && location.protocol!=='file:'){const hadCtrl=Boolean(navigator.serviceWorker.controller);let swReloaded=false;if(hadCtrl){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!swReloaded){swReloaded=true;location.reload()}})}navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update().catch(()=>{})).catch(()=>{})}</script></body></html>

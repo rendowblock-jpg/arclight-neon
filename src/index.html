@@ -65,6 +65,16 @@
     <span class="st-tag"><b id="stName"></b><span id="stRange"></span></span>
   </button>
   <button id="edge" data-action="pilot" aria-label="Toggle autopilot" hidden><svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M2 2l20 10L2 22l5-10z"/></svg><span></span></button>
+  <button id="gcoinHud" data-action="vault" title="Open G Coin Vault &amp; Upgrades">
+    <span class="gc-mark">G</span>
+    <span class="gc-col"><b id="gcBanked">0</b><small>VAULT</small></span>
+    <span id="gcHoldWrap" class="gc-hold" hidden><b id="gcUnbanked">+0</b><i id="gcMult">1.0×</i></span>
+  </button>
+  <div id="gcoinSiphon" hidden>
+    <div class="gc-siph-head"><span class="micro">G COIN SIPHON</span><strong id="gcSiphName">Vault Beacon</strong><span id="gcSiphReward">+120 G</span></div>
+    <div class="meter charge"><i id="gcSiphBar"></i></div>
+  </div>
+  <button id="gcoinBankBtn" data-action="bank-gcoin" hidden>BANK <strong id="gcBankAmt">+0 G</strong> AT STATION</button>
   <div id="echoBar" hidden>
     <div class="echo-bar-top"><span class="micro">ECHO SURVEY</span><strong id="echoSiteLabel">Silent Relay</strong><span id="echoStateLabel">SCANNING</span></div>
     <div class="echo-meters">

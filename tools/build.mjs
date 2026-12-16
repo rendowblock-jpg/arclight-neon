@@ -12,7 +12,7 @@ const pack = async entry => {
     write: false,
     bundle: true,
     target: 'es2021',
-    loader: { '.webp': 'dataurl', '.jpg': 'dataurl', '.woff2': 'dataurl', '.mp3': 'dataurl' },
+    loader: { '.webp': 'dataurl', '.jpg': 'dataurl', '.woff2': 'dataurl', '.mp3': 'dataurl', '.glb': 'dataurl' },
     legalComments: 'none'
   })
   return out.outputFiles[0].text

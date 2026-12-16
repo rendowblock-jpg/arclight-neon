@@ -1,6 +1,7 @@
 import { Vector3, Quaternion } from 'three'
 import { WORLD_GRAPH, distanceText } from './flight.js'
 import { getStationForSector, resolveEntityWorldPos } from './world/expedition.js'
+import { GCOIN_BEACONS } from './sim/gcoin.js'
 
 export const $ = s => document.querySelector(s)
 const dom = Object.fromEntries([...document.querySelectorAll('[id]')].map(el => [el.id, el]))
@@ -176,6 +177,24 @@ function drawRadar({ ctx: c, w, h }, pose, graph, mission, now) {
   c.lineTo(0, 3.4)
   c.lineTo(-5.8, 6)
   c.fill()
+  // Active sector G Coin Vault Beacon blips (satin gold diamonds)
+  const gcCd = mission?.gcoin?.cooldowns
+  for (let i = 0; i < GCOIN_BEACONS.length; i++) {
+    const b = GCOIN_BEACONS[i]
+    if (b.sector !== pose.sector) continue
+    if (gcCd && gcCd[i] > 0) continue
+    v.set(b.x, b.y, b.z).sub(pose.pos).applyQuaternion(rot)
+    let bx = (v.x / scale) * r * 0.88
+    let by = (v.z / scale) * r * 0.88
+    const bm = Math.hypot(bx, by)
+    if (bm > r * 0.88) { bx = (bx / bm) * r * 0.88; by = (by / bm) * r * 0.88 }
+    c.save()
+    c.translate(bx, by)
+    c.rotate(Math.PI * 0.25)
+    c.fillStyle = '#ffd05c'
+    c.fillRect(-2.7, -2.7, 5.4, 5.4)
+    c.restore()
+  }
   c.restore()
 }
 
@@ -521,6 +540,31 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
     labels.pilot.classList.toggle('on', auto)
     labels.pilot.setAttribute('aria-pressed', String(auto))
     text(labels.pilot.lastElementChild, auto ? 'Disengage' : 'Autopilot')
+    const gc = mission?.gcoin
+    if (gc) {
+      text(dom.gcBanked, gc.bankedG.toLocaleString('en-US') + ' G')
+      if (dom.gcHoldWrap) {
+        dom.gcHoldWrap.hidden = gc.unbankedG <= 0
+        if (gc.unbankedG > 0) {
+          text(dom.gcUnbanked, '+' + gc.unbankedG.toLocaleString('en-US') + ' G')
+          text(dom.gcMult, gc.multiplier.toFixed(gc.multiplier % 1 === 0 ? 1 : 2) + '×')
+        }
+      }
+      if (dom.gcoinSiphon) {
+        dom.gcoinSiphon.hidden = !gc.siphoning
+        if (gc.siphoning) {
+          text(dom.gcSiphName, gc.activeBeaconName || 'Vault Beacon')
+          text(dom.gcSiphReward, '+' + (gc.activeBeaconReward || 0) + ' G · ' + Math.round(gc.siphonProgress * 100) + '%')
+          if (dom.gcSiphBar) dom.gcSiphBar.style.transform = 'scaleX(' + Math.max(0.02, Math.min(1, gc.siphonProgress)) + ')'
+        }
+      }
+      if (dom.gcoinBankBtn) {
+        dom.gcoinBankBtn.hidden = !gc.canBankAtStation
+        if (gc.canBankAtStation) {
+          text(dom.gcBankAmt, '+' + gc.unbankedG.toLocaleString('en-US') + ' G')
+        }
+      }
+    }
   }
 
   return { draw, notice, resize }
