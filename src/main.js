@@ -215,11 +215,13 @@ function updateDynamicResolution(frameMs, now) {
   let late = 0
   for (let i = 0; i < intervalRing.length; i++) if (intervalRing[i] > 22) late++
   const load = late / intervalRing.length
+  const minQuality = scene.tier === 'compat' ? 0.72 : 0.66
+  const downHoldMs = scene.tier === 'compat' ? 1050 : 850
   if (load > 0.105) {
     lowLoadStart = 0
     if (!highLoadStart) highLoadStart = now
-    if (now - highLoadStart >= 1050 && scene.quality > 0.72) {
-      scene.quality = Math.max(0.72, +(scene.quality - 0.08).toFixed(2))
+    if (now - highLoadStart >= downHoldMs && scene.quality > minQuality) {
+      scene.quality = Math.max(minQuality, +(scene.quality - 0.08).toFixed(2))
       scene.resize()
       lastScaleAdjust = now
       highLoadStart = 0
@@ -476,14 +478,15 @@ function showPause() {
       menuButton('voiceToggle', 'Flight voice', settings.state.voiceComms ? 'ARIA-07' : 'Off') +
       menuButton('audio', 'Master sound', sound ? 'On' : 'Muted') +
       menuButton('monoToggle', 'Mono mix', settings.state.monoAudio ? 'On' : 'Off') +
-      menuButton('mixer', 'Audio mixer', '6 channels') +
-      menuButton('autoScale', 'Resolution', settings.state.autoScale ? 'Adaptive' : 'Fixed') +
+      '<button class="item span-2" data-action="mixer"><span>Audio mixer</span><span>6 channels</span></button>' +
       '<div class="pause-sec">Display &amp; Accessibility</div>' +
       menuButton('quality', 'Graphics', tierShort) +
+      menuButton('autoScale', 'Resolution', settings.state.autoScale ? 'Adaptive' : 'Fixed') +
       menuButton('captionsToggle', 'Captions', settings.state.captions ? 'On' : 'Off') +
       menuButton('motion', 'Reduced motion', settings.state.reducedMotion ? 'On' : 'Off') +
       menuButton('highContrast', 'High contrast', settings.state.highContrast ? 'On' : 'Off') +
       menuButton('largeType', 'Large type', settings.state.largeType ? 'On' : 'Off') +
+      menuButton('telemetry', 'Perf HUD', showTelemetry ? 'On' : 'Off') +
       menuButton('reset', 'Reset ship', 'R') +
     '</div>' +
     '<div class="credits">ARCLIGHT 07 &nbsp; / &nbsp; ' + flight.jumps + ' transit' + (flight.jumps === 1 ? '' : 's') +
@@ -603,6 +606,8 @@ function action(name) {
   if (name === 'telemetry') {
     showTelemetry = !showTelemetry
     if (telemetryEl) telemetryEl.hidden = !showTelemetry
+    audio.cue('click')
+    if (section === 'pause') showPause()
     return
   }
   if (name === 'track-station') {

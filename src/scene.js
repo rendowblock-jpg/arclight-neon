@@ -9,7 +9,7 @@ import { createShip } from './ship.js'
 import { createCockpit } from './cockpit.js'
 import { createCameraRig } from './view/camera.js'
 import { createLightingRig } from './view/lighting.js'
-import { createPostPipeline } from './view/postfx.js'
+import { createPostPipeline, classifyGpuRenderer } from './view/postfx.js'
 import { createStationSet, createRelayBeacon, createTrafficPool } from './view/stations.js'
 import { createEchoLayer } from './view/echo-fx.js'
 import { createNacreWorld } from './view/nacre-mesh.js'
@@ -38,19 +38,20 @@ const _stationFrameScratch = {
   up: new T.Vector3()
 }
 
-function detectSoftwareGl(gl) {
+function detectGpuClass(gl) {
   try {
     const ext = gl?.getExtension?.('WEBGL_debug_renderer_info')
     const raw = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl?.getParameter?.(gl.RENDERER)
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(String(raw || ''))
+    return classifyGpuRenderer(raw)
   } catch {
-    return false
+    return 'discrete'
   }
 }
 
 export async function createScene(canvas, flight, graph = WORLD_GRAPH, options = {}) {
   const renderer = new T.WebGLRenderer({ canvas, alpha: false, antialias: true, powerPreference: 'high-performance' })
-  const isSoftwareGl = detectSoftwareGl(renderer.getContext())
+  const gpuClass = detectGpuClass(renderer.getContext())
+  const isSoftwareGl = gpuClass === 'software'
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(52, 1, 1, 450000)
 
@@ -60,7 +61,7 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
   const planets = createPlanets(scene, sky.textures)
   const field = createField(scene)
   const rig = createCameraRig(camera)
-  const postfx = createPostPipeline(renderer, scene, camera, { tier: options.tier || 'compat' })
+  const postfx = createPostPipeline(renderer, scene, camera, { tier: options.tier || 'compat', gpuClass })
   const atmosphere = createAtmosphereFX(scene)
 
   // Authoritative orbital gates
@@ -98,6 +99,7 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     camera,
     renderer,
     isSoftwareGl,
+    gpuClass,
     rig,
     lighting,
     postfx,
@@ -127,7 +129,7 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     camera.aspect = w / h
     camera.updateProjectionMatrix()
     const maxPixels = state.tier === 'ultra' ? 4200000 : state.tier === 'balanced' ? 2400000 : 2100000
-    const maxDpr = isSoftwareGl ? 1.0 : (state.tier === 'compat' ? 1.25 : 1.65)
+    const maxDpr = isSoftwareGl ? 1.0 : (state.tier === 'compat' ? 1.25 : gpuClass === 'integrated' ? 1.35 : 1.65)
     state.ratio = Math.min(devicePixelRatio, maxDpr, Math.sqrt(maxPixels / (w * h))) * state.quality
     renderer.setPixelRatio(state.ratio)
     renderer.setSize(w, h, false)

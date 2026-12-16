@@ -858,6 +858,8 @@ function instruments(center,sides) {
       modTxt = 'LAND'; modCol = nacre.landed ? emerald : gold
     } else if ((pose.airbrake || 0) > 0.12) {
       modTxt = 'BRK'; modCol = orange
+    } else if (echo && echo.active && !mission?.finaleActive) {
+      modTxt = 'ECHO'; modCol = blue
     } else if (pose.auto) {
       modTxt = 'AUTO'; modCol = gold
     } else if (pose.assist === false) {
