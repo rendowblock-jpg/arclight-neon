@@ -4,6 +4,7 @@
 
 import { ElectroWaveEngine, SYNTHWAVE_TRACKS } from './audio/synthwave.js'
 import { AvionicsVoiceEngine, VOICE_CATALOG, VOICE_PERSONAS } from './audio/voice.js'
+import { DURATION as TRANSIT_SECONDS } from './flight.js'
 
 export { SYNTHWAVE_TRACKS, VOICE_CATALOG, VOICE_PERSONAS }
 
@@ -65,8 +66,6 @@ const NOTES = {
   engage: [440, 659.26, 880],
   disengage: [659.26, 440],
   select: [880, 1318.51],
-  approach: [329.63, 493.88, 659.26],
-  arrive: [220, 329.63, 440, 659.26, 987.77],
   liftoff: [146.83, 220, 293.66],
   'echo-recorded': [329.63, 493.88, 659.26],
   'echo-filed': [493.88, 659.26, 987.77],
@@ -1144,21 +1143,59 @@ export class FlightAudio {
     voice.stop(start + length + 0.01)
   }
 
-  sweep(t, from, to, length, peak, output = null, q = 0.85, x = 0) {
+  sweep(t, from, to, length, peak, output = null, q = 0.85, x = 0, shape = null) {
     if (!this._graphReady || !this.ctx || !this.noise) return
     const c = this.ctx
     const dest = output || this.buses.foley || this.flight
     if (!dest) return
     const src = c.createBufferSource()
     src.buffer = this.noise
-    const amp = envelope(c, pan(c, dest, this.effectivePan(x)), t, peak, 0.23 * length, length)
+    const spatial = pan(c, dest, this.effectivePan(x))
+    if (shape?.cross && spatial !== dest) {
+      spatial.pan.setValueAtTime(this.effectivePan(x), t)
+      spatial.pan.linearRampToValueAtTime(this.effectivePan(-x), t + length * 0.68)
+    }
+    const amp = envelope(c, spatial, t, peak, shape?.rise ?? 0.23 * length, length)
     if (!amp) return
     const band = filter(c, amp, 'bandpass', Math.max(20, from), q)
     band.frequency.setValueAtTime(Math.max(20, from), t)
     band.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + length * 0.75)
     src.connect(band)
-    src.start(t)
+    src.start(t, shape?.offset ?? 0)
     src.stop(t + length + 0.01)
+  }
+
+  _gateTransit(name, t) {
+    const { engine, foley } = this.buses
+    if (name === 'approach') {
+      // The pilot can still peel away. Let the intake die out on its own.
+      this.tone(t, 82, 55, 0.072, 0.46, 2.3, 0, engine)
+      this.sweep(t, 110, 680, 2.9, 0.34, engine, 0.72, 0, { rise: 1.12 })
+      this.sweep(t, 960, 3200, 1.55, 0.082, engine, 6.5, -0.44, { rise: 0.65, cross: true })
+      this.tone(t, 329.63, 329.63, 0.036, 0.032, 1.3, -0.18, foley, true)
+      this.tone(t + 0.19, 493.88, 493.88, 0.032, 0.032, 1.3, 0.18, foley, true)
+    } else if (name === 'jump') {
+      // Aperture impact. The upper partial carries the hit on small speakers.
+      this.sweep(t, 3900, 145, 0.42, 0.32, engine, 0.55, 0, { rise: 0.004 })
+      this.tone(t, 105, 31, 0.21, 0.012, 1.48, 0, engine)
+      this.tone(t, 210, 65, 0.061, 0.008, 0.64, 0, engine, false, 'triangle')
+
+      // Counter-moving bands use different slices of the shared four-second
+      // noise buffer. No new loops, timers, or per-frame spatial updates.
+      this.sweep(t + 0.028, 3200, 130, 1.84, 0.25, engine, 1.1, 0.61, { rise: 0.14, cross: true, offset: 1.8 })
+      this.sweep(t + 0.12, 195, 2850, 2.24, 0.19, engine, 1.4, -0.64, { rise: 0.82, cross: true })
+      this.tone(t + 0.16, 304, 329.63, 0.036, 0.74, 2.22, -0.38, engine, true)
+      this.tone(t + 0.25, 464, 493.88, 0.029, 0.82, 2.36, 0.38, engine, true)
+    } else {
+      // Flight switches sectors halfway through transit. Resolve the open
+      // fifth at the visible exit, leaving space for the new sector's pilot call.
+      const remaining = TRANSIT_SECONDS * 0.5
+      this.sweep(t, 2350, 180, remaining + 0.96, 0.23, engine, 0.78, 0, { rise: remaining * 0.88 })
+      this.tone(t, 164.81, 164.81, 0.068, remaining, remaining + 1.65, 0, engine)
+      this.tone(t, 329.63, 329.63, 0.034, remaining, remaining + 1.85, -0.28, foley, true)
+      this.tone(t, 493.88, 493.88, 0.03, remaining, remaining + 1.88, 0.28, foley, true)
+      this.tone(t + remaining - 0.04, 659.26, 659.26, 0.025, 0.04, 1.68, 0, foley, true)
+    }
   }
 
   _rcsPuff(t, peak = 0.065, x = 0, axis = 'attitude') {
@@ -1302,13 +1339,8 @@ export class FlightAudio {
         this.tone(bt + 0.004, 155, 58, 0.062, 0.003, 0.09, p, this.buses.foley, true, 'sine')
       })
       this.sweep(t + 0.055, 1150, 260, 0.42, 0.16, this.buses.foley, 1.25, 0)
-    } else if (name === 'jump') {
-      // Deep hyperspace charge + sub-bass boom + crystalline harmonic warp sweep
-      this.sweep(t, 160, 5200, 1.85, 0.56, this.buses.engine)
-      this.sweep(t + 0.32, 2600, 82, 2.35, 0.34, this.buses.engine)
-      this.tone(t, 152, 32, 0.22, 0.18, 2.15, 0, this.buses.engine, true)
-      this.tone(t, 220, 1180, 0.042, 0.28, 1.65, -0.25, this.buses.engine, true, 'triangle')
-      this.tone(t + 0.06, 330, 1320, 0.03, 0.32, 1.55, 0.25, this.buses.engine, true, 'sine')
+    } else if (name === 'approach' || name === 'jump' || name === 'arrive') {
+      this._gateTransit(name, t)
     } else if (name === 'brake') {
       // 2-stage thrust-reverser foley: hydraulic ram sub-thump + metallic latch + velocity-scaled cascade spill hiss
       const velScale = clamp(this.lastSpeedMps ? this.lastSpeedMps / 260 : 0.45)
@@ -1436,22 +1468,20 @@ export class FlightAudio {
         })
       }
     } else if (NOTES[name]) {
-      const long = name === 'arrive' || name === 'approach'
-      const step = long ? 0.23 : name === 'alert' || name === 'warning' ? 0.18 : 0.075
+      const step = name === 'alert' || name === 'warning' ? 0.18 : 0.075
       const busName = CUE_CAPTIONS[name]?.bus || 'ui'
       const destBus = this.buses[busName] || this.flight
-      if (name === 'arrive') this.sweep(t, 930, 60, 2.4, 0.28, this.buses.foley)
       NOTES[name].forEach((hz, i) => {
         this.tone(
           t + i * step,
           hz,
           hz,
           0.05 / (1 + 0.18 * i),
-          long ? 0.052 : 0.008,
-          long ? 1.9 : 0.38,
+          0.008,
+          0.38,
           i % 2 ? 0.23 : -0.23,
           destBus,
-          long || busName === 'alerts'
+          busName === 'alerts'
         )
       })
     }

@@ -269,6 +269,9 @@ export class Flight {
   tick(dt, keys = {}) {
     this.tickIndex++
     if (this.jump) {
+      this.bank = damp(this.bank, 0, 5, dt)
+      this.shake = damp(this.shake, 0, 7, dt)
+      this.airbrake = damp(this.airbrake, 0, 7, dt)
       const before = this.jump
       this.jump += dt
       this.warp = Math.sin(Math.PI * clamp(this.jump / DURATION))

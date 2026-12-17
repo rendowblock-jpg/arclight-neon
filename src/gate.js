@@ -1,3 +1,4 @@
+import { createApertureVeil } from './view/transit.js';
 import * as THREE from 'three';
 import { getPBRTexturesSync } from './view/pbr-textures.js';
 
@@ -199,120 +200,6 @@ function enhanceGatePBR(material) {
         reflectedLight.indirectSpecular *= mix(1.0, gtCreviceAO, 0.72);
       `);
   };
-}
-
-function createApertureVeil() {
-  const geo = new THREE.CircleGeometry(74.2, 64);
-  const mat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    depthTest: true,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    toneMapped: false,
-    uniforms: {
-      uTime: { value: 0 },
-      uIntensity: { value: 0 }
-    },
-    vertexShader: /* glsl */ `
-      varying vec2 vRingPos;
-      void main() {
-        vRingPos = position.xy / 74.2;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform float uTime;
-      uniform float uIntensity;
-      varying vec2 vRingPos;
-
-      float gvHash(vec2 p) {
-        p = fract(p * vec2(123.34, 456.21));
-        p += dot(p, p + 45.32);
-        return fract(p.x * p.y);
-      }
-
-      float gvNoise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        float a = gvHash(i);
-        float b = gvHash(i + vec2(1.0, 0.0));
-        float c = gvHash(i + vec2(0.0, 1.0));
-        float d = gvHash(i + vec2(1.0, 1.0));
-        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-      }
-
-      float gvFbm(vec2 p) {
-        float v = 0.0;
-        float a = 0.54;
-        mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-        for (int i = 0; i < 3; i++) {
-          v += a * gvNoise(p);
-          p = rot * p * 2.04 + vec2(1.7, 9.2);
-          a *= 0.48;
-        }
-        return v;
-      }
-
-      void main() {
-        float r = length(vRingPos);
-        if (r > 1.0) discard;
-
-        float angle = r > 1e-4 ? atan(vRingPos.y, vRingPos.x) : 0.0;
-        float speed = 0.24 + uIntensity * 0.96;
-        float twist = (1.0 - r) * (2.6 + uIntensity * 3.8);
-        float a1 = angle - uTime * speed + twist;
-        float a2 = angle + uTime * (speed * 0.68) - twist * 0.74;
-
-        // Seamless 360-degree domain-warped swirling cyan plasma filaments.
-        vec2 q1 = vec2(cos(a1), sin(a1)) * (2.3 + r * 1.35)
-                + vec2(r * 3.6 - uTime * (0.20 + uIntensity * 0.58), uTime * 0.11);
-        vec2 q2 = vec2(cos(a2), sin(a2)) * (4.1 + r * 1.75)
-                + vec2(-r * 4.4 + uTime * (0.29 + uIntensity * 0.72), -uTime * 0.14);
-        float f1 = gvFbm(q1);
-        float f2 = gvFbm(q2 + vec2(f1 * 1.55, -f1 * 1.25));
-
-        float ridge = max(1.0 - abs(f2 * 2.0 - 1.0), 1e-4);
-        float filaments = pow(ridge, 2.8) * (0.52 + 0.48 * f1);
-
-        // Concentric harmonic phase ripples propagating inward from the bore wall.
-        float ripA = max(0.5 + 0.5 * sin(r * 34.0 - uTime * (2.3 + uIntensity * 5.8) + f1 * 2.6), 1e-4);
-        float ripB = max(0.5 + 0.5 * sin(r * 64.0 - uTime * (3.6 + uIntensity * 8.2) - f2 * 2.2), 1e-4);
-        float ripples = pow(ripA, 3.0) * 0.72 + pow(ripB, 4.0) * 0.36;
-
-        // Radial energy tendrils creeping inward from the superconducting ring wall (r = 0.72..1.0).
-        float tendrilWave = sin(angle * 14.0 + (1.0 - r) * 8.5 - uTime * (0.85 + uIntensity * 2.6) + f1 * 3.4);
-        float tendrilCore = pow(max(1.0 - abs(tendrilWave), 1e-4), 4.0);
-        float tendrils = tendrilCore * smoothstep(mix(0.71, 0.56, uIntensity), 0.96, r);
-
-        // Keep the center 65% crystal-clear / ultra-subtle; energy anchors at r = 0.72..1.0.
-        float outerFeather = smoothstep(1.0, 0.962, r);
-        float innerStart = mix(0.72, 0.61, uIntensity);
-        float rimCollar = smoothstep(innerStart, 0.97, r);
-        float rimWall = smoothstep(0.84, 0.985, r);
-        float centerShimmer = (0.004 + 0.028 * uIntensity) * (0.5 + 0.5 * ripples) * smoothstep(0.0, 0.70, r);
-
-        float surge = 1.0 + uIntensity * 1.48;
-        float rimEnergy = rimCollar * (0.17 + 0.54 * filaments + 0.24 * ripples + 0.44 * tendrils)
-                        + rimWall * (0.22 + 0.20 * f2);
-        float energy = (centerShimmer + rimEnergy * (0.45 + 0.55 * uIntensity) * surge) * outerFeather;
-
-        if (energy < 0.002) discard;
-
-        vec3 deepCerulean = vec3(0.05, 0.50, 1.0);
-        vec3 arcCyan = vec3(0.27, 0.93, 1.0);
-        vec3 plasmaIce = vec3(0.84, 0.98, 1.0);
-        vec3 col = mix(deepCerulean, arcCyan, clamp(filaments * 0.85 + ripples * 0.35 + rimWall * 0.38, 0.0, 1.0));
-        col = mix(col, plasmaIce, clamp(tendrils * 0.62 + filaments * uIntensity * 0.45 + rimWall * uIntensity * 0.34, 0.0, 0.85));
-
-        gl_FragColor = vec4(col * energy, clamp(energy, 0.0, 1.0));
-      }
-    `
-  });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.name = 'gate_aperture_veil';
-  return mesh;
 }
 
 function buildMeshes() {
@@ -631,7 +518,7 @@ export function createGate() {
   group.name = 'Orbital transit array';
   group.add(hull, markings, lampsRunner, glow, veil);
   let runnerAngle = 0;
-  function update(time, dt, intensity = 0) {
+  function update(time, dt, intensity = 0, axial = 3000, reduced = false) {
     const charge = THREE.MathUtils.clamp(intensity, 0, 1);
     runnerAngle -= dt * (.11 + charge * .55);
     lampsRunner.material.uniforms.uRunnerCS.value.set(Math.cos(runnerAngle), Math.sin(runnerAngle));
@@ -639,8 +526,13 @@ export function createGate() {
     lampsRunner.material.uniforms.uRunnerColor.value.setRGB(1.08 + charge * 0.48, 1.14 + charge * 0.56, 1.22 + charge * 0.68);
     glow.material.uniforms.uCoronaOpacity.value = .85 + .07 * Math.sin(time * 1.7) + charge * 1.62;
     glow.material.uniforms.uBeaconOpacity.value = .55 + .42 * Math.pow(.5 + .5 * Math.cos(time * 3), 7);
-    veil.material.uniforms.uTime.value = time;
-    veil.material.uniforms.uIntensity.value = charge;
+    const u = veil.material.uniforms;
+    u.energy.value = charge;
+    u.calm.value = reduced ? 1 : 0;
+    if (!reduced) u.phase.value += dt * (.16 + charge * .64);
+    const d = Math.abs(axial);
+    u.recess.value = -Math.sign(axial) * 27 * charge * THREE.MathUtils.smoothstep(d, 0, 550);
+    u.contact.value = charge * (1 - THREE.MathUtils.smoothstep(d, 0, 390));
   }
   function dispose() {
     for (const child of [hull, markings, lampsRunner, glow, veil]) {

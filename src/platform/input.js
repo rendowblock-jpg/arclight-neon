@@ -1,4 +1,5 @@
 import { clamp } from '../flight.js'
+import { bindTouchDeck } from './touch.js'
 
 const ACTION_KEYS = {
   KeyF: 'pilot',
@@ -62,9 +63,12 @@ export function createInputController({
   const pointer = { id: null, x: 0, y: 0, yaw: 0, pitch: 0, look: false }
   const prevPadButtons = new Set()
   const stickKnob = stickEl?.querySelector('i')
+  let deck
 
   function release() {
+    deck?.release()
     keys.clear()
+    if (pointer.id !== null && canvas.hasPointerCapture(pointer.id)) canvas.releasePointerCapture(pointer.id)
     pointer.id = null
     pointer.yaw = 0
     pointer.pitch = 0
@@ -119,15 +123,16 @@ export function createInputController({
 
   function sampleControls() {
     const pad = pollGamepad()
+    const steering = deck?.steer.active
     return {
-      yaw: clamp(held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') + pointer.yaw + pad.yaw, -1, 1),
-      pitch: clamp(held('ArrowUp') - held('ArrowDown') + pointer.pitch + pad.pitch, -1, 1),
-      roll: clamp(held('KeyQ') - held('KeyE') + pad.roll, -1, 1),
-      thrust: clamp(held('KeyW') - held('KeyS') + pad.thrust, -1, 1),
+      yaw: clamp(held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') + (steering ? deck.steer.x : pointer.yaw) + pad.yaw, -1, 1),
+      pitch: clamp(held('ArrowUp') - held('ArrowDown') + (steering ? deck.steer.y : pointer.pitch) + pad.pitch, -1, 1),
+      roll: clamp(held('KeyQ') - held('KeyE') + pad.roll - (deck?.drive.x ?? 0), -1, 1),
+      thrust: clamp(held('KeyW') - held('KeyS') + pad.thrust + (deck?.drive.y ?? 0), -1, 1),
       strafeX: clamp(held('KeyO') - held('KeyU') + pad.strafeX, -1, 1),
       strafeY: clamp(held('KeyI') - held('KeyK') + pad.strafeY, -1, 1),
-      boost: held('ShiftLeft', 'ShiftRight') || pad.boost,
-      brake: held('Space') || pad.brake,
+      boost: held('ShiftLeft', 'ShiftRight') || Number(deck?.holds.boost ?? false) || pad.boost,
+      brake: held('Space') || Number(deck?.holds.brake ?? false) || pad.brake,
       matchVel: held('KeyB')
     }
   }
@@ -203,7 +208,19 @@ export function createInputController({
       release()
       onVisibilityChange(document.hidden)
     })
-    window.addEventListener('resize', onResize)
+    let deckWidth = innerWidth, portrait = innerHeight > innerWidth
+    const resized = () => {
+      // A rotating screen invalidates both pad centers and canvas drag origins.
+      if (Math.abs(innerWidth - deckWidth) > 12 || portrait !== (innerHeight > innerWidth)) {
+        deck?.release()
+        if (pointer.id !== null) endDrag()
+        deckWidth = innerWidth
+        portrait = innerHeight > innerWidth
+      }
+      onResize()
+    }
+    window.addEventListener('resize', resized)
+    window.visualViewport?.addEventListener('resize', resized)
 
     canvas.addEventListener('contextmenu', ev => ev.preventDefault())
     canvas.addEventListener('wheel', ev => {
@@ -245,25 +262,23 @@ export function createInputController({
       }
     })
 
-    canvas.addEventListener('lostpointercapture', ev => {
-      if (ev.pointerId !== pointer.id) return
+    function endDrag(ev) {
+      if (pointer.id === null || (ev && ev.pointerId !== pointer.id)) return
+      if (canvas.hasPointerCapture(pointer.id)) canvas.releasePointerCapture(pointer.id)
       pointer.id = null
       pointer.yaw = pointer.pitch = 0
       pointer.look = false
       if (stickEl) stickEl.hidden = true
       if (stickKnob) stickKnob.style.transform = ''
-    })
-
-    for (const b of document.querySelectorAll('[data-hold]')) {
-      b.addEventListener('pointerdown', ev => {
-        b.setPointerCapture(ev.pointerId)
-        onWake()
-        onManualTakeover()
-        keys.add(b.dataset.hold)
-        if (b.dataset.hold === 'Space') onBrakeCue()
-      })
-      b.addEventListener('lostpointercapture', () => keys.delete(b.dataset.hold))
     }
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, endDrag)
+
+    const touch = document.getElementById('touch')
+    if (touch) deck = bindTouchDeck(touch, {
+      blocked: () => isBlocked() || isJumping(),
+      takeover: () => { onWake(); onManualTakeover() },
+      brakeCue: onBrakeCue
+    })
   }
 
   return {

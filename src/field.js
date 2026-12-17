@@ -838,12 +838,15 @@ function makeStreaks(scene) {
         vec3 p = fract(position - cameraPosition / 750.0 + 0.5) - 0.5;
         vec3 mv = mat3(viewMatrix) * (p * 750.0 + velocity * tail.y * (0.011 + 0.017 * boost));
         vec3 tube = vec3(position.xy * 610.0, -mod(500.0 * position.z - time * 550.0, 560.0) - 22.0 + tail.y * 132.0);
-        if (jump > 0.01) mv = tube;
+        if (jump > 0.01) {
+          mv = tube;
+          mv.z = min(-8., mv.z);
+        }
         float speed = clamp(length(velocity) / 118.0, 0.0, 1.0);
         float radialFade = 1.0 - smoothstep(185.0, 368.0, length(p) * 750.0);
         vTail = tail.y;
         vLum = (0.12 + tail.x * 0.52) * (0.14 + 0.86 * tail.y) *
-          (jump > 0.01 ? jump : radialFade * speed);
+          (jump > 0.01 ? jump * smoothstep(24.,78.,length(tube.xy)) : radialFade * speed);
         gl_Position = projectionMatrix * vec4(mv, 1.0);
       }
     `,
@@ -861,8 +864,8 @@ function makeStreaks(scene) {
   streaks.frustumCulled = false
   scene.add(streaks)
 
-  const updateStreaks = (pose, t) => {
-    streaks.visible = pose.speed > 1 || pose.jump > 0
+  const updateStreaks = (pose, t, reduced) => {
+    streaks.visible = pose.jump > 0 ? !reduced : pose.speed > 1
     uniforms.velocity.value.copy(pose.vel)
     uniforms.boost.value = pose.boost || 0
     uniforms.jump.value = pose.warp || 0
@@ -1074,7 +1077,7 @@ export function createField(scene, catalog = DEFAULT_ROCK_CATALOG) {
       rec.instances.instanceMatrix.needsUpdate = true
     }
 
-    streaks(pose, time)
+    streaks(pose, time, extras?.reduced)
   }
 
   updateField.setScanWave = wave => {

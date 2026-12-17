@@ -18,7 +18,7 @@ import { createNacreWorld } from './view/nacre-mesh.js'
 import { createAtmosphereFX } from './view/atmosphere-fx.js'
 import { getStationForSector, getSiteById, resolveEntityWorldPos, resolveStationFrame } from './world/expedition.js'
 import { NACRE_SECTOR_INDEX } from './world/nacre-terrain.js'
-import { WORLD_GRAPH, clamp } from './flight.js'
+import { WORLD_GRAPH, DURATION, clamp } from './flight.js'
 
 const _tmpPos = new T.Vector3()
 const _shipFwd = new T.Vector3()
@@ -95,6 +95,10 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
   const echoLayer = createEchoLayer(scene)
   const nacreWorld = createNacreWorld(scene)
 
+  const covered = []
+  const icy = new T.Color(0x6eeaff)
+  const amber = new T.Color(0xffbd72)
+  const oldKey = new T.Color(), oldBack = new T.Color()
   let prevSector = -1
   // Keep a single instance per inspected craft, with only the live ship in the flight scene.
   const fleet = new Map()
@@ -278,6 +282,7 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
       trafficPool.update(time, dt, orbitalPair(mission.traffic, PLANET_BODIES[sector][0], time, pos), camera)
     }
     _fieldExtras.camera = camera
+    _fieldExtras.reduced = rig.reducedMotion
     field(pose, time, _fieldExtras)
     const motion = rig.reducedMotion ? 0 : 1
 
@@ -312,7 +317,11 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
       upgrades: mission?.gcoin?.upgrades
     })
     for (let i = 0; i < sectorGates.length; i++) {
-      gates[i].update(time, dt, 1 - clamp((pos.distanceTo(sectorGates[i].pos) - 400) / 2600))
+      const g = sectorGates[i]
+      const distance = _tmpPos.subVectors(pos,g.pos).length()
+      const axial = _tmpPos.dot(g.axis)
+      gates[i].group.visible = !pose.jump || pose.jump > DURATION * .5
+      gates[i].update(time, dt, 1 - T.MathUtils.smoothstep(distance, 1600, 3800), axial, rig.reducedMotion)
     }
 
     // Update depth-tested Echo cyberspace shaders & continuous Nacre terrain
@@ -345,7 +354,35 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     }
 
     sky(sector, time, canvas.height, sector === NACRE_SECTOR_INDEX, camera.position)
-    postfx.render()
+    if (!pose.jump) {
+      postfx.render()
+      return
+    }
+    // Keep the ship, cockpit and streaks. Hide the entire outside sky
+    // while the sealed tunnel is opaque, including the sector handover.
+    const progress = pose.jump / DURATION
+    if (progress < .84) {
+      for (const obj of scene.children) {
+        if (!obj.visible || obj === camera || obj === ship.group || obj.isLight ||
+            obj === atmosphere.passage || obj.name === 'velocity_streaks') continue
+        covered.push(obj)
+        obj.visible = false
+      }
+    }
+    const { key, back } = lighting
+    oldKey.copy(key.color)
+    oldBack.copy(back.color)
+    const warm = T.MathUtils.smoothstep(progress,.69,.91)
+    const strength = (1 - T.MathUtils.smoothstep(progress,.92,1)) * (rig.reducedMotion ? .3 : .88)
+    key.color.lerp(icy,strength).lerp(amber,warm*strength)
+    back.color.lerp(icy,strength).lerp(amber,warm*strength)
+    try {
+      postfx.render()
+    } finally {
+      key.color.copy(oldKey)
+      back.color.copy(oldBack)
+      while (covered.length) covered.pop().visible = true
+    }
   }
 
   state.stats = () => {

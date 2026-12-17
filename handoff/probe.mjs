@@ -7,6 +7,7 @@ import {createHash} from 'node:crypto'
 import {cpus,platform,release} from 'node:os'
 const file=process.argv[2]||'reference/Arclight.html'
 const width=Number(process.argv[3])||1366,height=Number(process.argv[4])||768
+const profileTransit=process.argv.includes('--transit')
 const data=await readFile(file)
 const channel=process.env.CHROME_CHANNEL||'chrome'
 const browser=await chromium.launch({channel,headless:true})
@@ -18,7 +19,7 @@ try{
   page.on('pageerror',e=>errors.push(String(e).slice(0,380)))
   page.on('console',m=>{if(['error','warning'].includes(m.type()))(m.type()==='error'?errors:warn).push(m.text().slice(0,300))})
   const start=performance.now()
-  await page.goto(pathToFileURL(resolve(file)).href)
+  await page.goto(pathToFileURL(resolve(file)).href+(profileTransit?'?qa=1':''))
   await page.waitForFunction(()=>document.body.dataset.ready==='true',null,{timeout:30000})
   const readyMs=Math.round(performance.now()-start)
   await page.waitForTimeout(1000)
@@ -28,10 +29,18 @@ try{
   })
   await page.evaluate(()=>{
     const canvas=document.querySelector('#space'),frames=[],changes=[]
-    window.probe={frames,changes,active:true}
+    const qa=window.__ARCLIGHT_QA__, transits=[]
+    window.probe={frames,changes,transits,tier:qa?.scene?.tier,active:true}
+    let inside=false
     let previous=null,size=''
     function sample(t){
       if(previous!==null)frames.push(Math.round((t-previous)*1000)/1000)
+      if(qa){
+        const jumping=qa.flight.jump>0
+        if(jumping && !inside)transits.push({start:frames.length})
+        if(!jumping && inside)transits.at(-1).end=frames.length
+        inside=jumping
+      }
       previous=t
       const next=canvas.width+'x'+canvas.height
       if(next!==size){size=next;changes.push([frames.length,size])}
@@ -47,7 +56,7 @@ try{
     sectors.push({name,frame:await page.evaluate(()=>window.probe.frames.length)})
   }
   await page.waitForFunction(()=>!document.body.classList.contains('touring'))
-  const {frames,changes}=await page.evaluate(()=>{window.probe.active=false;return window.probe})
+  const {frames,changes,tier,transits}=await page.evaluate(()=>{window.probe.active=false;return window.probe})
   const sorted=[...frames].sort((a,b)=>a-b)
   const q=p=>sorted[Math.ceil(sorted.length*p)-1]
   const elapsed=frames.reduce((x,n)=>x+n,0)
@@ -56,6 +65,14 @@ try{
     intervals:frames.length,elapsedMs:Math.round(elapsed),fps:+(1000*frames.length/elapsed).toFixed(2),
     intervalsMs:{p50:q(.5),p95:q(.95),p99:q(.99),max:q(1),over34:frames.filter(x=>x>34).length,over50:frames.filter(x=>x>50).length},
     changes,httpAttempts,errors,warnings:warn,metric:'requestAnimationFrame intervals, not GPU or presentation timestamps'}
+  if(profileTransit){
+    report.tier=tier
+    report.transits=transits.map(({start,end})=>{
+      const samples=frames.slice(start,end).sort((a,b)=>a-b)
+      return {start,end,frames:samples.length,p95Ms:samples[Math.ceil(samples.length*.95)-1],maxMs:samples.at(-1)}
+    })
+    if(transits.length!==3 || transits.some(t=>!t.end))process.exitCode=1
+  }
   console.log(JSON.stringify(report,null,2))
   if(errors.length||httpAttempts||!frames.length)process.exitCode=1
 }finally{await browser.close()}

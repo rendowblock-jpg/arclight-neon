@@ -465,8 +465,8 @@ function showControls() {
   disposeHolomap()
   if (touch.matches) {
     sheet.innerHTML = `<div class="touch-guide">
-      <h2>Steer</h2><p>Drag anywhere in open space to turn. Release to steady the ship.</p>
-      <h2>Thrust</h2><p>Hold THR+ to accelerate or THR− to slow down and reverse. Release to keep the setting. Hold Brake to stop.</p>
+      <h2>Left thumb · Steer</h2><p>Move the left stick to pitch and turn. Small movements give finer control. You can also drag in open space.</p>
+      <h2>Right thumb · Power and roll</h2><p>Push up to increase throttle or down to reduce it and reverse. Release to keep the setting. Slide sideways to roll. Hold Boost for a burst or Brake to stop.</p>
       <h2>Navigate</h2><p>Tap a gate to engage autopilot. Choose a station in the journal and tap Fly to Dock. Follow the highlighted action when you arrive.</p>
       <h2>Explore</h2><p>Tap Camera to change views. Use Echo to find signals. Open the hangar to change ships.</p>
       </div>` + primary('return', 'Resume flight')
@@ -1230,9 +1230,9 @@ async function launch() {
   scene.draw(clock.simTime, 0, clock.renderPose, initMission)
   hud.draw(0, clock.renderPose, initMission)
   if (touch.matches) {
-    canvas.setAttribute('aria-label', 'Drag to steer. Hold THR+ to fly. Open Pause for flight controls.')
+    canvas.setAttribute('aria-label', 'Left stick to steer. Right stick up for throttle, sideways to roll. Open Pause for flight controls.')
     $('#gcoinBankBtn').lastChild.textContent = ''
-    hud.notice('Drag to steer  ·  Hold THR+ to fly', 3800)
+    hud.notice('Left stick steers  ·  Right up to fly', 3800)
   }
 
   const loading = $('#loading')

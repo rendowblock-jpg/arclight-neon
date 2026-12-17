@@ -1,3 +1,4 @@
+import { createPassage } from './transit.js'
 import * as T from 'three'
 import { randStream } from '../world/rng.js'
 import { getPBRTexturesSync } from './pbr-textures.js'
@@ -6,7 +7,7 @@ import { getPBRTexturesSync } from './pbr-textures.js'
  * Studio-grade near-field environmental atmosphere (3 draw calls max, zero per-frame CPU loops):
  * 1. Near-field cosmic & upper-atmosphere vapor motes (responds to planetshine + low-orbit skimming).
  * 2. GPU-animated Vesper Drift crystalline ice shards + dynamic camera-wrapped 3D ring-plane crystal field.
- * 3. Chromatic radial hyperspace warp sheath active only during gate transit.
+ * 3. Closed perspective transit tunnel active only during gate transit.
  */
 export function createAtmosphereFX(scene) {
   // 1. Multi-shell 3D volumetric space dust, foreground parallax stars & velocity micro-streaks (1 draw call)
@@ -133,7 +134,7 @@ export function createAtmosphereFX(scene) {
 
   // 2. Dynamic GPU-wrapped Vesper Ring-Plane & Transit Lane Ice Crystal Field (1 instanced draw call)
   // Sculpted jagged glacial ice-rock shards textured with Nano Banana PBR albedo/normal maps so close-range
-  // ring flight looks crisp, high-contrast and photorealistic — zero low-poly flat white balls!
+  // ring flight looks crisp, high-contrast and photorealistic â€” zero low-poly flat white balls!
   const iceRand = randStream(4409)
   const iceCount = 240
   const rawIce = new T.IcosahedronGeometry(1, 2)
@@ -307,48 +308,8 @@ export function createAtmosphereFX(scene) {
   iceInst.instanceMatrix.needsUpdate = true
   scene.add(iceInst)
 
-  // 3. Chromatic Hyperspace Warp Sheath (1 draw call, visible only during warp)
-  const warpGeo = new T.CylinderGeometry(36, 12, 340, 28, 1, true)
-  warpGeo.rotateX(Math.PI / 2)
-  const warpUniforms = {
-    uTime: { value: 0 },
-    uWarp: { value: 0 }
-  }
-  const warpMat = new T.ShaderMaterial({
-    uniforms: warpUniforms,
-    transparent: true,
-    depthWrite: false,
-    side: T.BackSide,
-    blending: T.AdditiveBlending,
-    toneMapped: false,
-    vertexShader: `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: `
-      uniform float uTime, uWarp;
-      varying vec2 vUv;
-      void main() {
-        float s1 = max(0.5 + 0.5 * sin(vUv.x * 132.0 + sin(vUv.y * 8.0 - uTime * 14.0)), 1e-4);
-        float s2 = max(0.5 + 0.5 * sin(vUv.x * 240.0 - vUv.y * 18.0 + uTime * 22.0), 1e-4);
-        float streak1 = pow(s1, 6.0);
-        float streak2 = pow(s2, 8.0);
-        float envelope = sin(vUv.y * 3.14159);
-        vec3 cyan = vec3(0.18, 0.76, 1.0);
-        vec3 gold = vec3(1.0, 0.84, 0.56);
-        vec3 col = mix(cyan, gold, pow(max(uWarp, 1e-4), 1.6) * 0.55 + streak2 * 0.35);
-        float alpha = (0.12 + 0.62 * streak1 + 0.45 * streak2) * envelope * uWarp * 0.85;
-        gl_FragColor = vec4(col, alpha);
-      }
-    `
-  })
-  const warpMesh = new T.Mesh(warpGeo, warpMat)
-  warpMesh.visible = false
-  warpMesh.frustumCulled = false
-  scene.add(warpMesh)
+  const passage = createPassage()
+  scene.add(passage.mesh)
 
   const sectorDustColors = [
     new T.Color(0x88cfff), // Kepler sapphire
@@ -432,15 +393,7 @@ export function createAtmosphereFX(scene) {
       lastIceTime = NaN
     }
 
-    // Chromatic hyperspace warp sheath
-    const showWarp = !reducedMotion && pose.warp > 0.02
-    warpMesh.visible = showWarp
-    if (showWarp) {
-      warpMesh.position.copy(pose.pos)
-      warpMesh.quaternion.copy(pose.q)
-      warpUniforms.uTime.value = time
-      warpUniforms.uWarp.value = pose.warp
-    }
+    passage.update(pose.jump, reducedMotion)
   }
 
   function dispose() {
@@ -448,9 +401,10 @@ export function createAtmosphereFX(scene) {
     dustMat.dispose()
     iceGeo.dispose()
     iceMat.dispose()
-    warpGeo.dispose()
-    warpMat.dispose()
+    scene.remove(passage.mesh)
+    passage.mesh.geometry.dispose()
+    passage.mesh.material.dispose()
   }
 
-  return { update, dispose }
+  return { update, dispose, passage: passage.mesh }
 }

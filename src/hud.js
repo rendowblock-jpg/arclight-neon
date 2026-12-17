@@ -1,5 +1,5 @@
 import { Vector3, Quaternion } from 'three'
-import { WORLD_GRAPH, distanceText } from './flight.js'
+import { WORLD_GRAPH, DURATION, distanceText } from './flight.js'
 import { getStationForSector, resolveEntityWorldPos } from './world/expedition.js'
 import { GCOIN_BEACONS } from './sim/gcoin.js'
 
@@ -210,7 +210,11 @@ function projectToScreen(worldPos, camera, W, H) {
   return _projOut
 }
 
-function drawTracker(pose, camera, pending = null) {
+function drawTracker(pose, camera, pending, compact, local) {
+  if (local) {
+    dom.tracker.hidden = dom.edge.hidden = true
+    return
+  }
   const nav = pose.nav
   const distance = nav.rangeM
   const W = innerWidth, H = innerHeight
@@ -220,7 +224,8 @@ function drawTracker(pose, camera, pending = null) {
   v.applyMatrix4(camera.projectionMatrix)
   const x = W * 0.5 * (1 + v.x)
   const y = H * 0.5 * (1 - v.y)
-  const show = !away && x > 26 && x < W - 26 && y > 90 && y < H - 90
+  const deckTop = H > W ? H - 250 : H - 145
+  const show = !away && x > 26 && x < W - 26 && y > 72 && y < (compact ? deckTop : H - 90)
   dom.tracker.hidden = !show || distance < 400
   dom.edge.hidden = show
   if (!show) {
@@ -228,8 +233,11 @@ function drawTracker(pose, camera, pending = null) {
     let ex = W * 0.5 + r * Math.cos(theta)
     let ey = H * 0.5 + r * Math.sin(theta)
     // Keep edge arrow clear of bottom-left speed/throttle cluster and bottom-right radar scope.
-    if (ex < 265 && ey > H - 210) ey = H - 210
-    if (ex > W - 225 && ey > H - 220) ey = H - 220
+    if (compact) {
+      ex = Math.max(46, Math.min(W - 46, ex))
+      ey = Math.min(deckTop - 24, Math.max(H > W ? 138 : 80, ey))
+    } else if (ex < 265 && ey > H - 210) ey = H - 210
+    if (!compact && ex > W - 225 && ey > H - 220) ey = H - 220
     dom.edge.style.left = ex + 'px'
     dom.edge.style.top = ey + 'px'
     labels.arrow.style.transform = 'rotate(' + theta + 'rad)'
@@ -240,14 +248,14 @@ function drawTracker(pose, camera, pending = null) {
   const left = x + Math.min(radius + 35, 215) > W - 136
   const dx = left ? -1 : 1
   const length = Math.min(Math.max(65, radius + 28), W * 0.22, 235)
-  const dy = y > H * 0.68 ? -38 : y < 160 ? 44 : -34
-  const center = distance < 1800
+  const dy = compact && y + 66 > deckTop ? -32 : y > H * 0.68 ? -38 : y < 160 ? 44 : -34
+  const center = distance < 2700
   dom.tracker.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)'
   dom.tag.style.left = (dx * (length + 8)) + 'px'
   dom.tag.style.top = dy + 'px'
   dom.tag.style.transform = 'translate(' + (left ? '-100%' : '0') + ',-50%)'
   dom.tag.style.alignItems = left ? 'flex-end' : 'flex-start'
-  dom.tag.hidden = center || (W < 475 && x < W * 0.32)
+  dom.tag.hidden = center || (compact && (H < 315 || y + dy < 65 || y + dy > deckTop - 20)) || (W < 475 && x < W * 0.32)
   dom.line.setAttribute('d', dom.tag.hidden ? '' : 'M ' + (dx * 15) + ' 0 h ' + (dx * (length - 49)) + ' l ' + (dx * 34) + ' ' + dy)
   const targetLabel = pending && nav.targetKind === 'gate'
     ? `${nav.targetName} → ${pending.name}`
@@ -278,13 +286,13 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
   function draw(now, pose = flight, mission = null) {
     const { warp, jump, q, auto, assist, speed, throttle, boost, charge, nav } = pose
     if (performance.now() > until) dom.notice.style.opacity = 0
-    dom.transit.style.opacity = scene.reducedMotion ? 0 : (warp ? Math.pow(warp, 7) : 0)
+    dom.transit.style.opacity = 0
     dom.hud.style.opacity = jump ? 0 : 1
     dom.hud.inert = Boolean(jump) || document.body.classList.contains('touring') || scene.photoMode
     document.body.classList.toggle('cockpit-view', scene.view === 2)
     const pending = mission?.pendingAutopilot || null
     const warpDestLabel = pending ? `${nav.sectorName} → ${pending.name}` : nav.sectorName
-    text(dom.warpTitle, jump && warp < 0.85 ? (jump > 1.32 ? warpDestLabel : 'In transit') : '')
+    text(dom.warpTitle, jump > DURATION * .71 ? warpDestLabel : '')
     if (jump) {
       if (dom.prograde) dom.prograde.hidden = true
       if (dom.echoMarker) dom.echoMarker.hidden = true
@@ -302,7 +310,10 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
       drawRadar(radar, pose, graph, mission, now)
       last = now
     }
-    drawTracker(pose, scene.camera, pending)
+    const surface = mission?.nacre
+    const local = surface?.landed || surface?.landingAssist || (surface?.inGravityWell && surface.aglM < 350)
+      || mission?.docking?.state === 'approaching' || mission?.docking?.state === 'docked' || mission?.docking?.state === 'cleared'
+    drawTracker(pose, scene.camera, pending, touch.matches, local)
 
     // Boresight reticle
     forward.set(0, 0, -1).applyQuaternion(q)
@@ -396,7 +407,7 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
       const unc = echo?.uncertaintyEllipsoid
       const suppressMarker = echo?.selectedState === 'filed' || (echo?.selectedState === 'recorded' && (unc?.radiusM ?? 0) <= 0)
       const cp = echo?.active && !suppressMarker && unc?.center
-      const scr = cp ? projectToScreen(_echoPos.set(cp[0], cp[1], cp[2]), scene.camera, W, H) : null
+      const scr = cp && !local ? projectToScreen(_echoPos.set(cp[0], cp[1], cp[2]), scene.camera, W, H) : null
       dom.echoMarker.hidden = !scr
       if (scr) {
         dom.echoMarker.style.transform = `translate3d(${scr.x}px,${scr.y}px,0)`
@@ -411,7 +422,7 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
       const wp = mission?.waypoint
       const wpDist = wp ? pose.pos.distanceTo(wp.pos) : Infinity
       const hideClose = wpDist < 140 || Boolean(mission?.nacre?.landed) || mission?.docking?.state === 'docked' || (auto && nav?.targetId === wp?.id)
-      const scr = wp && !hideClose ? projectToScreen(wp.pos, scene.camera, W, H) : null
+      const scr = wp && !local && !hideClose ? projectToScreen(wp.pos, scene.camera, W, H) : null
       dom.waypointMarker.hidden = !scr
       if (scr) {
         dom.waypointMarker.style.transform = `translate3d(${scr.x}px,${scr.y}px,0)`
@@ -427,7 +438,7 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
       const dockedOrLanded = Boolean(mission?.nacre?.landed) || mission?.docking?.state === 'docked'
       let stScr = null
       let stDist = Infinity
-      if (sectorStation && !alreadyTracked && !dockedOrLanded) {
+      if (!local && sectorStation && !alreadyTracked && !dockedOrLanded) {
         resolveEntityWorldPos(sectorStation, now, _stationScrPos)
         stDist = pose.pos.distanceTo(_stationScrPos)
         if (stDist > 340 && stDist < 22000) {
@@ -517,7 +528,9 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
     }
 
     text(dom.sector, nav.sectorName)
-    text(dom.speed, String(Math.round(speed)))
+    const relative = surface?.landed || surface?.landingAssist
+    text(dom.speedUnit, relative ? 'm/s PAD' : 'm/s')
+    text(dom.speed, String(Math.round(relative ? Math.hypot(surface.sinkRateMps || 0, surface.lateralSpeedMps || 0) : speed)))
     const brakingNow = (pose.airbrake || 0) > 0.12
     const statusText = mission?.nacre?.landed
       ? 'Surface hold'

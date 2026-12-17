@@ -11,6 +11,8 @@
     "qualify": "node tools/qualify.mjs",
     "check:flight": "node tools/preview.mjs tour 1366 768",
     "check:cinematic": "node tools/preview.mjs cinematic 1600 900",
+    "check:thumbs": "node tools/check-thumb-flight.mjs",
+    "check:transit": "node tools/check-portal-transit.mjs",
     "check:touch": "node tools/preview.mjs touch 390 844",
     "check:cockpit": "node tools/preview.mjs cockpit 1600 900",
     "probe:1366": "node handoff/probe.mjs Arclight.html 1366 768",

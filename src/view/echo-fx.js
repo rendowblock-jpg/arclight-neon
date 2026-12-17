@@ -280,6 +280,8 @@ export function createEchoLayer(scene) {
           alpha = core * dash * fadeFar * 0.88 * uOpacity;
           col *= (1.1 + 0.38 * dash);
         }
+        // Depth per fragment keeps long site ribbons clear of the landing camera.
+        alpha *= smoothstep(38.0, 138.0, 1.0 / max(gl_FragCoord.w, 1e-6));
         if (alpha < 0.005) discard;
         gl_FragColor = vec4(col * alpha, alpha);
       }
@@ -1044,12 +1046,13 @@ export function createEchoLayer(scene) {
       }
 
       uncWireMat.uniforms.uTime.value = time
-      uncWireMat.uniforms.uOpacity.value = blend
+      const nearSignal = THREE.MathUtils.smoothstep(curUncCenter.distanceTo(scanUniforms.uScanOrigin.value), 20, 135)
+      uncWireMat.uniforms.uOpacity.value = blend * (.18 + .82 * nearSignal)
       uncWireMat.uniforms.uConfidence.value = curConfidence
       uncWireMat.uniforms.uReduced.value = reducedF
 
       uncCoreMat.uniforms.uTime.value = time
-      uncCoreMat.uniforms.uOpacity.value = blend
+      uncCoreMat.uniforms.uOpacity.value = blend * nearSignal
       uncCoreMat.uniforms.uConfidence.value = curConfidence
       uncCoreMat.uniforms.uReduced.value = reducedF
     } else {

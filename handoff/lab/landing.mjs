@@ -10,8 +10,8 @@ const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL || 'chro
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 async function runCase(name){
 const dir=resolve('review/flight-lab/'+run+'-'+name);fs.mkdirSync(dir,{recursive:true})
-const mobile=/phone|wide|menu|pad|bar|full|rim|cairn/.test(name), [width,height]=/bar|rim/.test(name)?[760,277]:/full|cairn/.test(name)?[800,357]:name==='wide'?[844,390]:mobile?[390,844]:[1366,768]
-const dpr=/bar|full|rim|cairn/.test(name)?2:1; const page=await browser.newPage({viewport:{width,height},isMobile:mobile,hasTouch:mobile,deviceScaleFactor:dpr,serviceWorkers:'block'})
+const mobile=/phone|wide|menu|pad|bar|full|rim|cairn|cross/.test(name), [width,height]=/bar|rim|cross/.test(name)?[760,277]:/full|cairn/.test(name)?[800,357]:name==='wide'?[844,390]:mobile?[390,844]:[1366,768]
+const dpr=/bar|full|rim|cairn|cross/.test(name)?2:1; const page=await browser.newPage({viewport:{width,height},isMobile:mobile,hasTouch:mobile,deviceScaleFactor:dpr,serviceWorkers:'block'})
 page.setDefaultTimeout(7000)
 const c=await page.context().newCDPSession(page)
 const log={name,width,height,events:[],errors:[],trace:[]}
@@ -74,15 +74,24 @@ if(name==='desktop'){
  log.layout=await page.evaluate(()=>[...document.querySelectorAll('#contextAction,#touch button,#bearing,#echo,#scanner,#actions,#instruments,#gcoinHud')].map(e=>[e.id||e.textContent.trim(),...[e.getBoundingClientRect()].flatMap(r=>[r.x,r.y,r.width,r.height].map(Math.round))]))
  if(await page.locator('#contextAction').isVisible())await tap('#contextAction')
  await sleep(21800);await tap('#actions [data-action="echo"]');await sleep(3500)
-}else if(name==='gate'){
- await key('f');await sleep(19600)
+}else if(name==='gate'||name==='cross'){
+ if(mobile)await tap('#actions [data-action="pilot"]')
+ else await key('f')
+ await page.waitForFunction(()=>__ARCLIGHT_QA__.flight.jumps>0 && !__ARCLIGHT_QA__.flight.jump,null,{timeout:60000})
+ await sleep(750)
+ if(mobile) {
+   const s=await point('#steerPad'),d=await point('#drivePad')
+   await touch('Start',[s,d]);await touch('Move',[{x:s.x+18,y:s.y-4},{x:d.x,y:d.y-31}])
+   await sleep(1100);await touch('End',[])
+ } else await hold('w',1000)
+ await sleep(600)
 }else if(name==='fleet'){
  await key('F2');await sleep(850)
  for(const id of ['03','04','09','12']){
  mark('inspect '+id);await page.locator('[data-craft="'+id+'"]').click();await sleep(1320)}
  await page.locator('#craftFly').click();await sleep(1000);await hold('w',1550);await hold('a',800);await hold('Space',1800)
 }else if(/phone|wide|bar|full/.test(name)){
- const thr=await point('[data-hold="KeyW"]'),stick={x:width*.24,y:height*.49}
+ const thr=await point('[data-hold="KeyW"]'),stick=await point('#steerPad')
  mark('two fingers: steer and thrust')
  await touch('Start',[stick]);await touch('Start',[stick,thr]);await sleep(440);await touch('Move',[{x:stick.x+32,y:stick.y-12},thr]);await sleep(940);await touch('End',[]);await sleep(800)
  await push('ShiftLeft',1320);await push('Space',1800)

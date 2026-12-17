@@ -2,7 +2,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Arclight — Orbital Flight &amp; Echo Expedition</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 58 40'%3E%3Crect width='58' height='40' rx='8' fill='%23040b15'/%3E%3Cpath fill='%23ffb357' d='M.5 36 24 3h8L9 36zm14 0L34 8l22 28h-11L33.8 21l-5 7H34l6 8Z'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./ui-ROK5MAMU.css"></head><body>
+<link rel="stylesheet" href="./ui-HDPVKPJL.css"></head><body>
 <canvas id="space" aria-label="Interactive orbital flight. Press F to fly to the selected gate, X for Echo survey, or H for controls."></canvas>
 <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true"><defs>
   <symbol id="logo" viewBox="0 0 58 40"><path fill="currentColor" d="M.5 36 24 3h8L9 36zm14 0L34 8l22 28h-11L33.8 21l-5 7H34l6 8Z"/></symbol>
@@ -90,20 +90,30 @@
   <div id="notice" role="status"></div>
   <section id="instruments">
     <div class="micro mode"><svg viewBox="0 0 23 14"><path d="M0 0h4l6 7-6 7H0l6-7zm9 0h4l6 7-6 7H9l6-7z" fill="currentColor"/></svg><span id="status">Manual flight</span><span id="assistBadge">CPL</span></div>
-    <div class="speed"><span id="speed">0</span> <small>m/s</small></div>
+    <div class="speed"><span id="speed">0</span> <small id="speedUnit">m/s</small></div>
     <div class="readout"><span>Throttle</span><div class="meter thrust"><i></i></div><span id="throttle">0%</span></div>
     <div class="readout"><span>Boost</span><div class="meter charge"><i></i></div><span id="charge">100%</span></div>
   </section>
   <div id="actions">
-    <button data-action="map"><kbd>M</kbd>Star map</button>
-    <button data-action="pilot"><kbd>F</kbd><span>Autopilot</span></button>
-    <button data-action="view"><kbd>C</kbd>Camera</button>
-    <button data-action="echo" title="Echo cyberspace survey (X)"><kbd>X</kbd>Echo</button>
+    <button data-action="map"><kbd>M</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="11" ry="5" transform="rotate(-35 12 12)"/><circle cx="12" cy="12" r="2"/><circle cx="5" cy="5" r="1"/></svg>Star map</button>
+    <button data-action="pilot"><kbd>F</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 21l8-5 8 5Z"/></svg><span>Autopilot</span></button>
+    <button data-action="view"><kbd>C</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7h5l2-3h6l2 3h5v13H2Z"/><circle cx="12" cy="13" r="4"/></svg>Camera</button>
+    <button data-action="echo" title="Echo cyberspace survey (X)"><kbd>X</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8Q4 12 8 16M16 8Q20 12 16 16M5 5Q-2 12 5 19M19 5Q26 12 19 19"/><circle cx="12" cy="12" r="1"/></svg>Echo</button>
   </div>
   <div id="scanner"><canvas id="radar"></canvas><span id="scale">10 km</span></div>
   <div id="touch">
-    <button data-hold="KeyW">THR+</button><button data-hold="KeyS">THR−</button>
-    <button data-hold="ShiftLeft">Boost</button><button data-hold="Space">Brake</button>
+    <div class="thumb" id="steerPad" role="group" aria-label="Steering stick. Drag to pitch and turn.">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><path d="m44 16 6-5 6 5 M44 84l6 5 6-5 M16 44l-5 6 5 6 M84 44l5 6-5 6"/></svg>
+      <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 18l9-3 9 3Z"/></svg></i>
+    </div>
+    <div class="thumb" id="drivePad" role="group" aria-label="Power stick. Drag vertically for throttle, sideways to roll.">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><path d="M17 62q-4-12 0-24l-5 4m5-4 2 6 M83 38q4 12 0 24l5-4m-5 4-2-6"/></svg>
+      <span data-hold="KeyW" aria-hidden="true">+</span>
+      <span data-hold="KeyS" aria-hidden="true">−</span>
+      <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h14M5 13h14M7 17h10"/></svg></i>
+    </div>
+    <button data-hold="ShiftLeft"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 11 7-6 7 6M5 19l7-6 7 6"/></svg>Boost</button>
+    <button data-hold="Space"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5q-6 7 0 14M20 5q6 7 0 14"/><circle cx="12" cy="12" r="7"/><path d="M9 12h6"/></svg>Brake</button>
   </div>
 </div>
 <div id="stick" hidden><i></i></div>
@@ -119,7 +129,7 @@
 <input id="importFile" type="file" accept=".json,application/json" hidden>
 <div id="loading"><svg><use href="#logo"/></svg><span>ARCLIGHT</span><div id="message">Initializing flight systems</div></div>
 <aside id="telemetry" hidden aria-hidden="true"></aside>
-<script type="module" src="./main-5ALNZYXO.js"></script>
+<script type="module" src="./main-HKXUTZOR.js"></script>
 <script>if('serviceWorker' in navigator && location.protocol!=='file:' && !location.search.includes('nosw=1')){const hadCtrl=Boolean(navigator.serviceWorker.controller);let swReloaded=false;if(hadCtrl){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!swReloaded){swReloaded=true;location.reload()}})}navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update().catch(()=>{})).catch(()=>{})}</script></body></html>
 
 <!-- fflate

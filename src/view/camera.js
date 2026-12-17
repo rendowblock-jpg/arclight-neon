@@ -128,6 +128,7 @@ export function createCameraRig(camera) {
     // Bring the lens forward along the same sightline. Leave wide/cockpit intact.
     const landscape = env?.handheld && !far && !fp && !rig.photoMode
       ? clamp((camera.aspect - 1.6) / .65) * clamp((540 - height) / 160) : 0
+    if (env?.handheld && !fp && !rig.photoMode) _offset.y -= portrait * (far ? 11 : 7.8)
     if (!fp) _offset.multiplyScalar((env?.cameraScale || 1) * (1 - .13 * landscape))
     else _offset.x += env?.pilotOffset || 0
     camera.position.copy(pos).add(_offset.applyQuaternion(_orient))
@@ -139,7 +140,7 @@ export function createCameraRig(camera) {
       ))
     )
 
-    const fov = 52 + portrait * 38 + motion * (boost * 9.5 + warp * 28 - brakeKinetic * 3.8)
+    const fov = 52 + portrait * 38 + motion * (boost * 9.5 + warp * (20 - 13 * portrait) - brakeKinetic * 3.8)
     camera.fov = dt ? damp(camera.fov, fov, 5, dt) : fov
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()

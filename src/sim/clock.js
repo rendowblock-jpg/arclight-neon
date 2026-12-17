@@ -36,7 +36,7 @@ export function capturePose(flight) {
 
 export function interpolatePose(prev, curr, alpha, out) {
   const sameSector = prev && prev.sector === curr.sector && prev.jumps === curr.jumps
-  const t = sameSector ? Math.max(0, Math.min(1, alpha)) : 1
+  const t = sameSector && Boolean(prev.jump) === Boolean(curr.jump) ? Math.max(0, Math.min(1, alpha)) : 1
   if (!out) {
     out = {
       pos: new Vector3(),

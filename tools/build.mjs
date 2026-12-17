@@ -30,7 +30,7 @@ export async function assemble(outputPath = 'Arclight.html') {
   ])
   const notices = [license, ...fonts].join('\n\n').replaceAll('--', '–')
   const page = html.replace('/*css*/', () => css).replace('/*js*/', () => js)
-  const payload = page + '\n<!--\n' + notices + '\n-->'
+  const payload = (page + '\n<!--\n' + notices + '\n-->').replaceAll('\r\n', '\n')
   let sha256 = createHash('sha256').update(Buffer.from(payload, 'utf8')).digest('hex')
   if (process.argv.includes('--verify')) {
     const checkedIn = await file(outputPath)

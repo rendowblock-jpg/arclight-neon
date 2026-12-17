@@ -10,7 +10,11 @@ export async function cinematic(page,snap){
   assert.equal(await page.locator('#tour').isVisible(),false)
   await press('j')
   await wait(5800);await snap('cinema')
-  await page.waitForFunction(()=>parseFloat(document.getElementById('transit').style.opacity)>.03,null,{timeout:20000})
+  // The passage renders in WebGL. Only an actual jump hides the flight HUD.
+  await page.waitForFunction(() => {
+    const hud = document.getElementById('hud')
+    return hud.inert && hud.style.opacity === '0' && document.getElementById('transit').style.opacity === '0'
+  }, null, { timeout: 20000 })
   await snap('jump')
   for(const [index,name] of ['Vesper Drift','Umbra Expanse','Kepler Reach'].entries()){
     await page.waitForFunction(label=>document.getElementById('sector').textContent===label,name,{timeout:32000})

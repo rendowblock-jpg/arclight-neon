@@ -46,6 +46,34 @@ function makeFakeAudioContext() {
   }
 }
 
+test('gate audio schedules one pass per cue and respects pause and mute', () => {
+  const audio = new FlightAudio()
+  const ctx = makeFakeAudioContext()
+  audio.ctx = ctx
+  audio.enabled = true
+  audio.build()
+  let starts = 0
+  for (const method of ['createOscillator','createBufferSource']) {
+    const create = ctx[method]
+    ctx[method] = () => ({...create(),start(){starts++}})
+  }
+  for (const [name,count] of [['approach',5],['jump',7],['arrive',5]]) {
+    starts = 0
+    audio.cue(name,{noVoice:true})
+    audio.cue(name,{noVoice:true})
+    assert.equal(starts,count,name)
+  }
+  starts = 0
+  ctx.currentTime += 4
+  audio.paused = true
+  audio.cue('jump',{noVoice:true})
+  audio.paused = false
+  audio.enabled = false
+  audio.cue('arrive',{noVoice:true})
+  assert.equal(starts,0)
+  audio.dispose()
+})
+
 test('voice release queues the next line and cannot interrupt a later active clip', () => {
   const voice = new AvionicsVoiceEngine()
   const started = []
