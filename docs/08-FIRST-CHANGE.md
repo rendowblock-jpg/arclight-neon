@@ -1,5 +1,9 @@
 # First change · make physical outcomes independent of drawing
 
+**[Current assignment · Two-thumb flight and gate transit](../handoff/NEON-FLIGHT-2026-12-17.md)** · [Startup and verification](../START-HERE.md) · [Measured baseline](../worklog/2026-12-17-flight-review.md)
+
+> Historical document. The current assignment supersedes the original kickoff instructions and priority order below.
+
 **Review title:** Resolve asteroid contact during flight simulation and keep drawing read-only.
 
 The example is intentionally narrow. Land a testable engineering fix without rearranging the interface or rewriting the engine. Use A01, A02, B01 and B02 in that order. Keep B03, the clock change, in the next review.

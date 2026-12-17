@@ -1,5 +1,7 @@
 # ARCLIGHT-NEON — Architecture & Scaling Manual
 
+**[Current assignment · Two-thumb flight and gate transit](../handoff/NEON-FLIGHT-2026-12-17.md)** · [Startup and verification](../START-HERE.md) · [Measured baseline](../worklog/2026-12-17-flight-review.md)
+
 This document maps every subsystem in **ARCLIGHT-NEON** (`src/`, `assets/`, `tools/`, `tests/`) and provides concrete extension recipes for scaling content, graphics fidelity, audio, and cloud backend features without breaking determinism, offline support, or Intel UHD 620 frame pacing.
 
 ---

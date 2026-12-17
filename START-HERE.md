@@ -1,21 +1,50 @@
-# ARCLIGHT · Production handoff
+# Arclight · Start from main
 
-**For the owner.** Open the entire Arclight-Neon folder in Antigravity. Select **Gemini 4 Neon** directly and set its thinking level to **Extra** before starting the turn. This is Google's [Extra High setting](https://antigravity.google/docs/models/). Availability depends on the account. Paste the contents of NEON.md into the new conversation. No CLI, remote machine or plugin is required. To preserve the supplied handoff, keep the ZIP outside the working folder.
+**17 December 2026 · [Neon’s assignment](handoff/START-HERE.txt) · [Full flight brief](handoff/NEON-FLIGHT-2026-12-17.md)**
 
-**For Neon.** This folder contains the real, editable source of the flying prototype plus an immutable reference, not a request to dream up a replacement. The owner values the existing view, flight and craft. Expand them into a launchable exploration game. The design is a recommendation and the backlog is a proposed sequence. Validate with the owner before materially changing scope. No public release has been authorized.
+Everything for this handoff travels with the checkout. A fresh cloud workspace can clone [the repository](https://github.com/rendowblock-jpg/arclight-neon) on `main`. For an existing checkout, inspect changes before synchronizing.
 
-## First three minutes
+~~~sh
+git status --short --branch
+git fetch origin main
+git log -3 --oneline --decorate origin/main
+~~~
 
-1. Confirm your root contains package.json, src/flight.js, handoff/verify.mjs and reference/Arclight.html. The source Windows location is `C:\Users\DMR\Documents\ChatGPT\New project\Arclight-Neon`. A moved or extracted package uses its own root. Do not work on the original sibling Arclight folder.
-2. Open reference/Arclight.html locally. Press J for the full circuit and C twice from chase to see the cockpit. Compare the five actual frames in guide/. The supplied README.md describes only this existing simulation.
-3. Run the clean bootstrap in docs/08-FIRST-CHANGE.md. Review the collision evidence. Make the first implementation change there. Capture a before and after and keep the previous artifact recoverable.
+On a clean, non-divergent local main, run `git pull --ff-only origin main`. If the cloud workspace has its own branch, preserve its commits and integrate current main using that workspace’s normal workflow. Record `git rev-parse HEAD origin/main` before changing files.
 
-## Reading order
+## Verify what you pulled
+
+1. Read [AGENTS.md](AGENTS.md), [the assessment](docs/09-FLIGHT-DIRECTION.md) and [measured results](worklog/2026-12-17-flight-review.md). Use [the current game](Arclight.html) for comparisons. The file under `reference/` is the immutable Classic.
+2. From the root, use Node 22 or 24 and the lockfile. In a Linux cloud shell check the review files with `(cd handoff && sha256sum -c SHA256SUMS)`. This covers footage, draft patches and recording helpers. The old `handoff/manifest.json` and `PLAN.html` describe the original snapshot. Leave them intact.
+3. Run these commands before any rebuild. The assessment baseline passed 142 tests. On newer revisions record actual counts. A valid patch check means the text fits, without proving the feature works.
+
+~~~sh
+npm ci
+npm run verify:ref
+npm test
+npm run verify:bundles
+git apply --check handoff/drafts/01-thumbs.patch handoff/drafts/02-gate-sound.patch handoff/drafts/03-probe.patch
+~~~
+
+4. Watch the [portal concept](handoff/media/Flow-portal.mp4), [phone flight](handoff/media/p1-bar.mp4) and [landing](handoff/media/hold-rim.mp4) with audio. Follow the [implementation and acceptance sequence](handoff/NEON-FLIGHT-2026-12-17.md). Review patches individually. If the checkout has advanced since this snapshot, compare the changes before reusing any draft.
+
+## Record the baseline
+
+Use a machine with Chrome, WebGL2, FFmpeg and the installed dependencies. The helpers write to ignored `review/flight-lab/`. Run from the repository root. Use a distinct label for each build.
+
+~~~sh
+node handoff/lab/landing.mjs baseline bar rim
+node handoff/lab/encode.mjs baseline-bar baseline-rim
+~~~
+
+The default target is the tracked offline file. Set `ARCLIGHT_URL` to a local modular server root to capture that variant. The lab uses QA positioning and scripted inputs. Check the traces, visible result and audio. Change the bar coordinates to actual pad centers after implementing dual sticks. Run the hardware probe separately from screen recording.
+
+## Reference library
 
 | File | Why it matters |
 | --- | --- |
-| NEON.md | Ready-to-paste task for the Extra High session |
-| docs/08-FIRST-CHANGE.md | Reproduction, file boundaries, regression cases and first review |
+| [Architecture](docs/ARCHITECTURE-AND-SCALING.md) | Subsystems, invariants and extension points |
+| docs/08-FIRST-CHANGE.md | Historical collision exercise, already addressed |
 | docs/01-VISION.md | Player experience, opening expedition, Echo, places, controls and sound |
 | docs/02-ENGINEERING.md | Directly measured baseline, source map and architecture choices |
 | docs/03-SIMULATION.md | Fixed time, navigation, collisions, docking and surface reference frames |
@@ -23,12 +52,8 @@
 | docs/05-CONTENT.md | Signal geometry, progression, authoring, offline use and save recovery |
 | docs/06-QUALITY.md | Test matrix, evidence, release and rollback |
 | docs/07-PRODUCTION.md | Estimates, milestones, staffing, decision rights and risk handling |
-| handoff/backlog.json | All 42 tasks with dependencies, outputs and acceptance checks |
+| handoff/backlog.json | Original 42 tasks with dependencies, outputs and acceptance checks |
 | handoff/expedition.json | Example launch content and an ideal, checkable survey fix |
 | handoff/SESSION.md | Template for the next context handoff |
 
-## What counts as progress
-
-The current build is a verified starting point. The production edition is planned. Keep the interactive plan as a snapshot, append work logs separately and update a working backlog as work lands. Every stage needs a playable result or a measurable risk retired. A green test alone cannot approve art, handling or launch. No future feature in the plan is represented as shipped.
-
-The original build embeds the necessary textures and fonts. The project includes the seven runtime texture inputs. Optional upstream baking sources and the original review scratch directory are excluded. Node and npm are needed for development. The first clean package install needs network or a populated package cache. The simulator and the plan reader work offline after extraction.
+[The earlier cloud report](handoff/ASTRA-RETURN-SUPER-REPORT.md) explains PR 7. [The older work plan](handoff/CLOUD-SUPER-HANDOFF.md) retains context for later phases. Log new work in dated files under `worklog/`.

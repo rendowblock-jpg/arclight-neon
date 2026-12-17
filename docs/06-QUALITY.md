@@ -1,5 +1,7 @@
 # Qualification and release
 
+**[Current assignment · Two-thumb flight and gate transit](../handoff/NEON-FLIGHT-2026-12-17.md)** · [Startup and verification](../START-HERE.md) · [Measured baseline](../worklog/2026-12-17-flight-review.md)
+
 The team must prove that a pilot can return to the same world after a crash, an update or a lost connection. The following checks are proposed acceptance criteria. Only the measurements in [the engineering audit](02-ENGINEERING.md) describe the current build. This handoff grants no public release authority.
 
 ## Protect the reference

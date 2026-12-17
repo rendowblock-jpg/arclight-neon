@@ -1,0 +1,175 @@
+diff --git a/tools/check-thumb-flight.mjs b/tools/check-thumb-flight.mjs
+new file mode 100644
+index 0000000..8cb7f95
+--- /dev/null
++++ b/tools/check-thumb-flight.mjs
+@@ -0,0 +1,169 @@
++// node tools/check-thumb-flight.mjs [Arclight.html]
++// Real CDP input streams in a touch emulation context. No phone GPU claims.
++import assert from 'node:assert/strict'
++import { mkdir } from 'node:fs/promises'
++import { resolve } from 'node:path'
++import { pathToFileURL } from 'node:url'
++import { chromium } from 'playwright-core'
++import { NACRE_CENTER, NACRE_SECTOR_INDEX } from '../src/world/nacre-terrain.js'
++
++const dir = 'review/thumb-flight'
++await mkdir(dir, { recursive: true })
++const url = pathToFileURL(resolve(process.argv[2] || 'Arclight.html'))
++url.search = 'qa=1&nosw=1'
++const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome' })
++const page = await browser.newPage({
++  viewport: { width: 760, height: 277 }, isMobile: true, hasTouch: true,
++  deviceScaleFactor: 2, offline: true
++})
++const errors = []
++page.on('pageerror', error => errors.push(error.message))
++page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
++page.on('request', req => { if (/^https?:/.test(req.url())) errors.push(req.url()) })
++const cdp = await page.context().newCDPSession(page)
++const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
++const shot = name => page.screenshot({ path: dir + '/' + name + '.png' })
++const throttle = () => page.evaluate(() => window.__ARCLIGHT_QA__.flight.throttle)
++const left = '#steerPad'
++const right = '#drivePad'
++const echo = '#actions [data-action="echo"]'
++
++// Verify the simulation's actual commands, independently of the pad artwork.
++async function expectAxes(yaw, pitch, roll) {
++  await page.waitForFunction(([y, p, r]) => {
++    const { rcs } = window.__ARCLIGHT_QA__.flight
++    return Math.sign(rcs.yaw) === y && Math.sign(rcs.pitch) === p && Math.sign(rcs.roll) === r
++  }, [yaw, pitch, roll], { timeout: 5000 })
++}
++
++async function expectReleased() {
++  await expectAxes(0, 0, 0)
++  assert.equal(await page.locator('#steerPad.engaged,#drivePad.engaged').count(), 0)
++  // Throttle is a persistent setting. Only its rate of change should reset.
++  const held = await throttle()
++  const tick = await page.evaluate(() => window.__ARCLIGHT_QA__.clock.totalTicks)
++  await page.waitForFunction(t => window.__ARCLIGHT_QA__.clock.totalTicks > t + 24, tick)
++  assert.equal(await throttle(), held, 'thrust command latched after release')
++}
++
++async function startPair() {
++  const pair = await page.evaluate(([l, r]) => [l, r].map((sel, i) => {
++    const pad = document.querySelector(sel)
++    const b = pad.getBoundingClientRect()
++    const x = b.x + b.width / 2, y = b.y + b.height / 2
++    if (!pad.contains(document.elementFromPoint(x, y))) throw Error(sel + ' center obstructed')
++    return { id: i + 1, x, y, size: b.width }
++  }), [left, right])
++  const move = d => pair.map(({ id, x, y, size }) => ({ id, x: x + size * d, y: y - size * d }))
++  await touch('touchStart', ...move(0))
++  await page.waitForFunction(() => document.querySelectorAll('#steerPad.engaged,#drivePad.engaged').length === 2)
++  const points = move(.18)
++  await touch('touchMove', ...points)
++  await expectAxes(1, 1, -1)
++  return points
++}
++
++async function inspectLanding(width, height) {
++  await page.setViewportSize({ width, height })
++  await page.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [width, height])
++  await shot('rim-' + width + 'x' + height)
++  const result = await page.evaluate(selectors => {
++    const failures = []
++    const boxes = selectors.map(sel => {
++      const el = document.querySelector(sel)
++      const b = el.getBoundingClientRect()
++      if (b.width < 1 || b.height < 1 || b.left < -1 || b.top < -1 ||
++          b.right > innerWidth + 1 || b.bottom > innerHeight + 1) failures.push(sel + ' missing or clipped')
++      if (el.matches('button,#steerPad,#drivePad') &&
++          !el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))) {
++        failures.push(sel + ' obstructed')
++      }
++      return b
++    })
++    for (let i = 0; i < boxes.length; i++) {
++      for (let j = i + 1; j < boxes.length; j++) {
++        const a = boxes[i], b = boxes[j]
++        if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
++            Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) {
++          failures.push(selectors[i] + ' overlaps ' + selectors[j])
++        }
++      }
++    }
++    const canvas = document.querySelector('#space')
++    return { buffer: [canvas.width, canvas.height], failures }
++  }, [left, right, echo, '#contextAction', '#echoBar', '#approachHud', '[data-hold="ShiftLeft"]', '[data-hold="Space"]'])
++  console.log(width + 'x' + height + ' DPR 2', result)
++  return result.failures.map(message => width + 'x' + height + ' ' + message)
++}
++
++try {
++  page.setDefaultTimeout(12000)
++  await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 90000 })
++  await page.waitForFunction(() => document.body.dataset.ready === 'true' && !document.querySelector('#loading'),
++    null, { timeout: 90000 })
++  await shot('launch')
++  const [steer, drive] = await startPair()
++  await page.waitForFunction(() => window.__ARCLIGHT_QA__.flight.throttle > .01)
++  const commands = await page.evaluate(() => window.__ARCLIGHT_QA__.flight.rcs)
++  for (const k of ['pitch', 'yaw', 'roll']) assert.ok(Math.abs(commands[k]) < .95, k + ' should be analog')
++  await shot('two-hands')
++
++  // End one ID at a time. Sending an empty end list lifts every finger.
++  await touch('touchEnd', steer)
++  await expectAxes(0, 0, -1)
++  const setting = await throttle()
++  await page.waitForFunction(t => window.__ARCLIGHT_QA__.flight.throttle > t, setting)
++  await touch('touchEnd', drive)
++  await expectReleased()
++
++  const [, secondDrive] = await startPair()
++  await touch('touchEnd', secondDrive)
++  await expectAxes(1, 1, 0)
++  await touch('touchCancel')
++  await expectReleased()
++  await startPair()
++  await page.evaluate(() => window.dispatchEvent(new Event('blur')))
++  await expectReleased()
++  await touch('touchEnd')
++  await startPair()
++  await page.setViewportSize({ width: 390, height: 844 })
++  await expectReleased()
++  await touch('touchEnd')
++  await startPair()
++  await touch('touchCancel')
++  await expectReleased()
++  console.log('Independent hands, cancellation, blur and rotation passed', commands)
++
++  // Start close to Rim so the real touch actions can engage landing assist and Echo.
++  await page.setViewportSize({ width: 760, height: 277 })
++  await page.evaluate(({ sector, center }) => {
++    const q = window.__ARCLIGHT_QA__
++    q.teleport(sector, [0, 0, 0], [0, 0, -1000])
++    const p = q.mission.trackEntityById('rim-pad', q.clock.simTime).pos
++    const up = p.clone().sub(center).normalize()
++    const tangent = up.clone().cross({ x: 1, y: 0, z: 0 }).normalize()
++    q.teleport(sector, p.clone().addScaledVector(up, 28).addScaledVector(tangent, 14).toArray(),
++      p.clone().addScaledVector(tangent, -34).toArray())
++  }, { sector: NACRE_SECTOR_INDEX, center: NACRE_CENTER })
++  await page.waitForFunction(() => document.querySelector('#contextLabel').textContent.includes('Land Assist'))
++  await page.locator(echo).tap()
++  await page.locator('#contextAction').tap()
++  await page.waitForFunction(() => window.__ARCLIGHT_QA__.mission.nacre.landingAssist &&
++    !document.querySelector('#echoBar').hidden)
++  for (const [w, h] of [[760, 277], [800, 357], [844, 390], [390, 844]]) {
++    errors.push(...await inspectLanding(w, h))
++  }
++  await page.setViewportSize({ width: 760, height: 277 })
++  await page.waitForFunction(() => window.__ARCLIGHT_QA__.mission.nacre.landed, null, { timeout: 60000 })
++  await shot('touchdown')
++  await page.locator('#contextAction').tap()
++  await page.waitForFunction(() => !window.__ARCLIGHT_QA__.mission.nacre.landed)
++  assert.deepEqual(errors, [])
++  console.log('Touch landing and liftoff passed. Screenshots in', dir)
++} catch (error) {
++  await shot('failure').catch(() => {})
++  if (errors.length) console.error(errors)
++  throw error
++} finally {
++  await browser.close()
++}

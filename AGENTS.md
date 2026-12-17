@@ -1,8 +1,10 @@
 # ARCLIGHT-NEON — Agent Engineering Handbook
 
+**[Current assignment · Two-thumb flight and gate transit](handoff/NEON-FLIGHT-2026-12-17.md)** · [Startup and verification](START-HERE.md) · [Measured baseline](worklog/2026-12-17-flight-review.md)
+
 Read [Flight direction and acceptance criteria](docs/09-FLIGHT-DIRECTION.md) when resuming work. It records the owner's landscape-first priorities, rendering strategy, evidence requirements and the distinction between repository and deployed builds.
 
-Authoritative operating guide for coding agents working in `Arclight-Neon`. Read this file alongside [handoff/CLOUD-SUPER-HANDOFF.md](./handoff/CLOUD-SUPER-HANDOFF.md) (active continuation spec & priorities) and [docs/ARCHITECTURE-AND-SCALING.md](./docs/ARCHITECTURE-AND-SCALING.md) before modifying simulation, rendering, audio, or build tooling.
+Use this handbook and [architecture](docs/ARCHITECTURE-AND-SCALING.md) for engineering rules. Review media and unfinished patches belong outside the playable build.
 
 ---
 
@@ -56,7 +58,7 @@ Run these before every commit (PowerShell or POSIX):
 
 ```bash
 npm run verify:ref      # Verify immutable reference/Arclight.html SHA-256
-npm test                # Run all 14 suites (120 unit/sim/audio/continuity tests)
+npm test                # Run unit, simulation, audio and continuity tests
 npm run build           # Rebuild standalone offline Arclight.html
 npm run build:modular   # Rebuild dist/ + sw.js + pack-manifest.json + _headers
 npm run verify:bundles  # Mandatory before push: confirm bundles match source & hashes

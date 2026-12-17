@@ -1,5 +1,7 @@
 # Session checkpoint template
 
+**[Current assignment · Two-thumb flight and gate transit](../handoff/NEON-FLIGHT-2026-12-17.md)** · [Startup and verification](../START-HERE.md) · [Measured baseline](../worklog/2026-12-17-flight-review.md)
+
 Copy this to a new dated file under worklog/ for each handoff. Keep the reference snapshot intact.
 
 - Active task IDs, completed dependencies and scope

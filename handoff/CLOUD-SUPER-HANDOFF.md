@@ -1,15 +1,8 @@
 # ARCLIGHT-NEON — Cloud Agent Super Handoff & Engineering Execution Spec
 
-> **CLOUD DELIVERY UPDATE (2026-12-17):** **Priority 1 + Owner Visual Polish (Flush Aerospace Thrust-Reversers & Deep-Space 3D Parallax)** are **COMPLETE & MERGED TO `main`** (Compat draw calls `65–75 -> 39–40`, `142/142` tests, CI Runs #46–#49 green). See the full return handoff to Astra 6.3 in [`handoff/ASTRA-RETURN-SUPER-REPORT.md`](./ASTRA-RETURN-SUPER-REPORT.md) and [`worklog/2026-12-17-p1-cloud-delivery.md`](../worklog/2026-12-17-p1-cloud-delivery.md). **Next active work order: Priority 2.**
+**[Current assignment · Two-thumb flight and gate transit](../handoff/NEON-FLIGHT-2026-12-17.md)** · [Startup and verification](../START-HERE.md) · [Measured baseline](../worklog/2026-12-17-flight-review.md)
 
-
-**Supersedes / extends**: [AGENTS.md](../AGENTS.md) · [docs/ARCHITECTURE-AND-SCALING.md](../docs/ARCHITECTURE-AND-SCALING.md) · [tools/fleet/README.md](../tools/fleet/README.md) · [worklog/2026-12-17-fleet.md](../worklog/2026-12-17-fleet.md)
-
-This document is the authoritative continuation manual for any **Cloud Agent** picking up **ARCLIGHT-NEON** from `origin/main` after the `codex/flightcraft-fleet` + 2026-12-17 desktop/mobile/planet polish integration.
-
-Read this entire specification **before writing a single line of code**. Its purpose is to enforce the exact engineering discipline, visual quality bar, hardware budget awareness, and multi-surface verification loop used to build the five-ship Blender fleet and orbital environment.
-
----
+> Historical document. The current assignment supersedes the original kickoff instructions and priority order below.
 
 ## 1. Current Verified Repository & Live State
 

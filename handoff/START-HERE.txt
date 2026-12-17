@@ -1,0 +1,11 @@
+NEON / CLOUD AGENT / 17 DECEMBER 2026
+
+Work from the latest main of rendowblock-jpg/arclight-neon. Everything for this handoff is tracked in Git. No ZIP, local stash, Windows path or extra upload is needed.
+
+Read START-HERE.md at the repository root, AGENTS.md and handoff/NEON-FLIGHT-2026-12-17.md. Watch the three clips under handoff/media with audio. Compare against worklog/2026-12-17-flight-review.md. The prior assessment and Windows fix are already integrated.
+
+Deliver independent two-thumb flight first, then the real-time portal crossing with the selected ship visible, synchronized sound and a readable destination reveal. Preserve desktop, cockpit, reduced motion, all routes and offline play. Judge the result in motion at 760x277 CSS pixels and on desktop.
+
+The three files under handoff/drafts are optional unfinished patches. They are excluded from the playable build. Complete the missing touch CSS and validate the input, probe and audio before treating them as working. No new transit shader has been implemented. Earlier Priority 2 and collision kickoff instructions are historical.
+
+Report the exact revision, pack, test results, before and after clips, measured performance, unresolved risks and devices actually tested. Keep production unchanged unless separately authorized.

@@ -1,5 +1,9 @@
 # ARCLIGHT · Orbital Flight & Echo Expedition
 
+**[Current assignment · Two-thumb flight and gate transit](handoff/NEON-FLIGHT-2026-12-17.md)** · [Startup and verification](START-HERE.md) · [Measured baseline](worklog/2026-12-17-flight-review.md)
+
+Read [Neon’s brief](handoff/START-HERE.txt). Footage and unfinished drafts are included in Git. The current playable build still uses the earlier controls and gate effect.
+
 **Start here for development** · [Creative direction, engineering priorities and acceptance criteria](docs/09-FLIGHT-DIRECTION.md) · [Cloud return report](handoff/ASTRA-RETURN-SUPER-REPORT.md)
 
 Play live on Cloudflare Workers at **[arclight.sahelflow.workers.dev](https://arclight.sahelflow.workers.dev/)**, open **[Arclight.html](./Arclight.html)** directly in Chrome or Edge with WebGL 2 enabled for the zero-setup single-file offline release, or serve **[dist/index.html](./dist/index.html)** over localhost / HTTPS for the modular content-hashed distribution with atomic Service Worker offline caching. Sound initializes on the first keyboard or pointer interaction (**V** toggles mute).
@@ -47,8 +51,7 @@ Manual steering, throttle, boost, RCS, or braking immediately overrides autopilo
 
 ## Development, Scaling & Qualification
 
-- **[Astra 6.3 Return Super Report (P1 Complete)](./handoff/ASTRA-RETURN-SUPER-REPORT.md)** — Detailed Priority 1 + Flight-Feel engineering report (`39–40` Compat draw calls across all 6 hulls, `142 / 142` tests, flush thrust-reversers, 3D deep-space parallax) and Priority 2 launch blueprint.
-- **[Cloud Agent Super Handoff](./handoff/CLOUD-SUPER-HANDOFF.md)** — Authoritative next-stage execution spec, Astra quality protocol, draw-call/hardware budgets, and ordered Priorities 1–5.
+- [PR 7 return report](handoff/ASTRA-RETURN-SUPER-REPORT.md) and [earlier cloud plan](handoff/CLOUD-SUPER-HANDOFF.md) preserve prior decisions.
 - **[AGENTS.md](./AGENTS.md)** — Authoritative agent engineering handbook (invariants, dual-bundle CI rules, PBR & dyadic CLOD budgets, deployment).
 - **[Architecture & Scaling Manual](./docs/ARCHITECTURE-AND-SCALING.md)** — Subsystem map plus step-by-step playbooks for adding sectors, moons, audio/PBR assets, Ultra GPU tuning, and Cloudflare R2/D1/Durable Objects.
 - **[Production Baseline Checkpoint](./worklog/2026-12-16-production-baseline.md)** — Shipped capabilities and measured `57.93 FPS` (`1366x768`, Intel UHD 620) & `120 / 120` test verification.

@@ -1,0 +1,250 @@
+diff --git a/src/index.html b/src/index.html
+index 8b0016f..ff13c11 100644
+--- a/src/index.html
++++ b/src/index.html
+@@ -95,15 +95,25 @@
+     <div class="readout"><span>Boost</span><div class="meter charge"><i></i></div><span id="charge">100%</span></div>
+   </section>
+   <div id="actions">
+-    <button data-action="map"><kbd>M</kbd>Star map</button>
+-    <button data-action="pilot"><kbd>F</kbd><span>Autopilot</span></button>
+-    <button data-action="view"><kbd>C</kbd>Camera</button>
+-    <button data-action="echo" title="Echo cyberspace survey (X)"><kbd>X</kbd>Echo</button>
++    <button data-action="map"><kbd>M</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="11" ry="5" transform="rotate(-35 12 12)"/><circle cx="12" cy="12" r="2"/><circle cx="5" cy="5" r="1"/></svg>Star map</button>
++    <button data-action="pilot"><kbd>F</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 21l8-5 8 5Z"/></svg><span>Autopilot</span></button>
++    <button data-action="view"><kbd>C</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7h5l2-3h6l2 3h5v13H2Z"/><circle cx="12" cy="13" r="4"/></svg>Camera</button>
++    <button data-action="echo" title="Echo cyberspace survey (X)"><kbd>X</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8Q4 12 8 16M16 8Q20 12 16 16M5 5Q-2 12 5 19M19 5Q26 12 19 19"/><circle cx="12" cy="12" r="1"/></svg>Echo</button>
+   </div>
+   <div id="scanner"><canvas id="radar"></canvas><span id="scale">10 km</span></div>
+   <div id="touch">
+-    <button data-hold="KeyW">THR+</button><button data-hold="KeyS">THR−</button>
+-    <button data-hold="ShiftLeft">Boost</button><button data-hold="Space">Brake</button>
++    <div class="thumb" id="steerPad" role="group" aria-label="Steering stick. Drag to pitch and turn.">
++      <svg viewBox="0 0 100 100" aria-hidden="true"><path d="m44 16 6-5 6 5 M44 84l6 5 6-5 M16 44l-5 6 5 6 M84 44l5 6-5 6"/></svg>
++      <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 18l9-3 9 3Z"/></svg></i>
++    </div>
++    <div class="thumb" id="drivePad" role="group" aria-label="Power stick. Drag vertically for throttle, sideways to roll.">
++      <svg viewBox="0 0 100 100" aria-hidden="true"><path d="M17 62q-4-12 0-24l-5 4m5-4 2 6 M83 38q4 12 0 24l5-4m-5 4-2-6"/></svg>
++      <button data-hold="KeyW" aria-label="Increase throttle">+</button>
++      <button data-hold="KeyS" aria-label="Decrease throttle and reverse">−</button>
++      <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h14M5 13h14M7 17h10"/></svg></i>
++    </div>
++    <button data-hold="ShiftLeft"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 11 7-6 7 6M5 19l7-6 7 6"/></svg>Boost</button>
++    <button data-hold="Space"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5q-6 7 0 14M20 5q6 7 0 14"/><circle cx="12" cy="12" r="7"/><path d="M9 12h6"/></svg>Brake</button>
+   </div>
+ </div>
+ <div id="stick" hidden><i></i></div>
+diff --git a/src/main.js b/src/main.js
+index 823fc9f..a14a88c 100644
+--- a/src/main.js
++++ b/src/main.js
+@@ -465,8 +465,8 @@ function showControls() {
+   disposeHolomap()
+   if (touch.matches) {
+     sheet.innerHTML = `<div class="touch-guide">
+-      <h2>Steer</h2><p>Drag anywhere in open space to turn. Release to steady the ship.</p>
+-      <h2>Thrust</h2><p>Hold THR+ to accelerate or THR− to slow down and reverse. Release to keep the setting. Hold Brake to stop.</p>
++      <h2>Left thumb · Steer</h2><p>Move the left stick to pitch and turn. Small movements give finer control. You can also drag in open space.</p>
++      <h2>Right thumb · Power and roll</h2><p>Push up to increase throttle or down to reduce it and reverse. Release to keep the setting. Slide sideways to roll. Hold Boost for a burst or Brake to stop.</p>
+       <h2>Navigate</h2><p>Tap a gate to engage autopilot. Choose a station in the journal and tap Fly to Dock. Follow the highlighted action when you arrive.</p>
+       <h2>Explore</h2><p>Tap Camera to change views. Use Echo to find signals. Open the hangar to change ships.</p>
+       </div>` + primary('return', 'Resume flight')
+@@ -1230,9 +1230,9 @@ async function launch() {
+   scene.draw(clock.simTime, 0, clock.renderPose, initMission)
+   hud.draw(0, clock.renderPose, initMission)
+   if (touch.matches) {
+-    canvas.setAttribute('aria-label', 'Drag to steer. Hold THR+ to fly. Open Pause for flight controls.')
++    canvas.setAttribute('aria-label', 'Left stick to steer. Right stick up for throttle, sideways to roll. Open Pause for flight controls.')
+     $('#gcoinBankBtn').lastChild.textContent = ''
+-    hud.notice('Drag to steer  ·  Hold THR+ to fly', 3800)
++    hud.notice('Left stick steers  ·  Right up to fly', 3800)
+   }
+ 
+   const loading = $('#loading')
+diff --git a/src/platform/input.js b/src/platform/input.js
+index d5d0f12..0465bd1 100644
+--- a/src/platform/input.js
++++ b/src/platform/input.js
+@@ -1,4 +1,5 @@
+ import { clamp } from '../flight.js'
++import { bindTouchDeck } from './touch.js'
+ 
+ const ACTION_KEYS = {
+   KeyF: 'pilot',
+@@ -62,9 +63,12 @@ export function createInputController({
+   const pointer = { id: null, x: 0, y: 0, yaw: 0, pitch: 0, look: false }
+   const prevPadButtons = new Set()
+   const stickKnob = stickEl?.querySelector('i')
++  let deck
+ 
+   function release() {
++    deck?.release()
+     keys.clear()
++    if (pointer.id !== null && canvas.hasPointerCapture(pointer.id)) canvas.releasePointerCapture(pointer.id)
+     pointer.id = null
+     pointer.yaw = 0
+     pointer.pitch = 0
+@@ -119,15 +123,16 @@ export function createInputController({
+ 
+   function sampleControls() {
+     const pad = pollGamepad()
++    const steering = deck?.steer.active
+     return {
+-      yaw: clamp(held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') + pointer.yaw + pad.yaw, -1, 1),
+-      pitch: clamp(held('ArrowUp') - held('ArrowDown') + pointer.pitch + pad.pitch, -1, 1),
+-      roll: clamp(held('KeyQ') - held('KeyE') + pad.roll, -1, 1),
+-      thrust: clamp(held('KeyW') - held('KeyS') + pad.thrust, -1, 1),
++      yaw: clamp(held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') + (steering ? deck.steer.x : pointer.yaw) + pad.yaw, -1, 1),
++      pitch: clamp(held('ArrowUp') - held('ArrowDown') + (steering ? deck.steer.y : pointer.pitch) + pad.pitch, -1, 1),
++      roll: clamp(held('KeyQ') - held('KeyE') + pad.roll - (deck?.drive.x ?? 0), -1, 1),
++      thrust: clamp(held('KeyW') - held('KeyS') + pad.thrust + (deck?.drive.y ?? 0), -1, 1),
+       strafeX: clamp(held('KeyO') - held('KeyU') + pad.strafeX, -1, 1),
+       strafeY: clamp(held('KeyI') - held('KeyK') + pad.strafeY, -1, 1),
+-      boost: held('ShiftLeft', 'ShiftRight') || pad.boost,
+-      brake: held('Space') || pad.brake,
++      boost: held('ShiftLeft', 'ShiftRight') || Number(deck?.holds.boost ?? false) || pad.boost,
++      brake: held('Space') || Number(deck?.holds.brake ?? false) || pad.brake,
+       matchVel: held('KeyB')
+     }
+   }
+@@ -203,7 +208,14 @@ export function createInputController({
+       release()
+       onVisibilityChange(document.hidden)
+     })
+-    window.addEventListener('resize', onResize)
++    const resized = () => {
++      // A rotating screen invalidates both pad centers and canvas drag origins.
++      deck?.release()
++      if (pointer.id !== null) endDrag()
++      onResize()
++    }
++    window.addEventListener('resize', resized)
++    window.visualViewport?.addEventListener('resize', resized)
+ 
+     canvas.addEventListener('contextmenu', ev => ev.preventDefault())
+     canvas.addEventListener('wheel', ev => {
+@@ -245,25 +257,23 @@ export function createInputController({
+       }
+     })
+ 
+-    canvas.addEventListener('lostpointercapture', ev => {
+-      if (ev.pointerId !== pointer.id) return
++    function endDrag(ev) {
++      if (pointer.id === null || (ev && ev.pointerId !== pointer.id)) return
++      if (canvas.hasPointerCapture(pointer.id)) canvas.releasePointerCapture(pointer.id)
+       pointer.id = null
+       pointer.yaw = pointer.pitch = 0
+       pointer.look = false
+       if (stickEl) stickEl.hidden = true
+       if (stickKnob) stickKnob.style.transform = ''
+-    })
+-
+-    for (const b of document.querySelectorAll('[data-hold]')) {
+-      b.addEventListener('pointerdown', ev => {
+-        b.setPointerCapture(ev.pointerId)
+-        onWake()
+-        onManualTakeover()
+-        keys.add(b.dataset.hold)
+-        if (b.dataset.hold === 'Space') onBrakeCue()
+-      })
+-      b.addEventListener('lostpointercapture', () => keys.delete(b.dataset.hold))
+     }
++    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, endDrag)
++
++    const touch = document.getElementById('touch')
++    if (touch) deck = bindTouchDeck(touch, {
++      blocked: () => isBlocked() || isJumping(),
++      takeover: () => { onWake(); onManualTakeover() },
++      brakeCue: onBrakeCue
++    })
+   }
+ 
+   return {
+diff --git a/src/platform/touch.js b/src/platform/touch.js
+new file mode 100644
+index 0000000..092da94
+--- /dev/null
++++ b/src/platform/touch.js
+@@ -0,0 +1,82 @@
++// Fixed thumb decks. Keep each pointer's capture and channels independent from
++// keyboard state, the free-drag canvas and the other thumb. No DOM work per tick.
++function axis(distance, deadzone) {
++  const t = Math.min(1, (Math.abs(distance) - deadzone) / (1 - deadzone))
++  return t <= 0 ? 0 : Math.sign(distance) * t * (0.44 + 0.56 * t)
++}
++
++export function bindTouchDeck(root, { blocked, takeover, brakeCue }) {
++  const controls = []
++
++  function own(el, move, reset) {
++    let owner = null
++    function end(event) {
++      if (owner === null || (event && owner !== event.pointerId)) return
++      const id = owner
++      owner = null
++      el.classList.remove('engaged')
++      reset()
++      if (el.hasPointerCapture(id)) el.releasePointerCapture(id)
++    }
++    el.addEventListener('pointerdown', event => {
++      if (owner !== null || event.button !== 0 || blocked()) return
++      event.preventDefault()
++      el.setPointerCapture(event.pointerId)
++      owner = event.pointerId
++      takeover()
++      el.classList.add('engaged')
++      move(event, true)
++    })
++    el.addEventListener('pointermove', event => {
++      if (owner === event.pointerId) move(event, false)
++    })
++    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(type, end)
++    el.addEventListener('contextmenu', event => event.preventDefault())
++    controls.push(end)
++  }
++
++  function stick(id, drive) {
++    const el = root.querySelector(id)
++    const knob = el.querySelector('i')
++    const state = { x: 0, y: 0, active: false }
++    let cx, cy, travel
++    own(el, (event, start) => {
++      if (start) {
++        const rect = el.getBoundingClientRect()
++        cx = rect.left + rect.width * 0.5
++        cy = rect.top + rect.height * 0.5
++        travel = Math.max(1, rect.width * 0.35)
++        state.active = true
++      }
++      const dx = (event.clientX - cx) / travel
++      const dy = (cy - event.clientY) / travel
++      const factor = 1 / Math.max(1, Math.hypot(dx, dy))
++      // Slightly wider roll detent lets a pilot adjust power without banking.
++      state.x = axis(dx * factor, drive ? 0.22 : 0.1)
++      state.y = axis(dy * factor, drive ? 0.15 : 0.1)
++      knob.style.transform = `translate(${dx * factor * travel}px,${-dy * factor * travel}px)`
++    }, () => {
++      state.x = state.y = 0
++      state.active = false
++      knob.style.transform = ''
++    })
++    return state
++  }
++
++  const steer = stick('#steerPad', false)
++  const drive = stick('#drivePad', true)
++  const holds = { boost: false, brake: false }
++  function bindHold(key, name) {
++    own(root.querySelector(`[data-hold="${key}"]`), (_, start) => {
++      if (!start) return
++      holds[name] = true
++      if (name === 'brake') brakeCue()
++    }, () => { holds[name] = false })
++  }
++  bindHold('ShiftLeft', 'boost')
++  bindHold('Space', 'brake')
++  return {
++    steer, drive, holds,
++    release() { for (const end of controls) end() }
++  }
++}

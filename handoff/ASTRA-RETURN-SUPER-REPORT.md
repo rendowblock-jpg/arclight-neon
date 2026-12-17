@@ -1,5 +1,9 @@
 # ARCLIGHT · Cloud Agent -> Astra 6.3 Return Super Report
 
+**[Current assignment · Two-thumb flight and gate transit](../handoff/NEON-FLIGHT-2026-12-17.md)** · [Startup and verification](../START-HERE.md) · [Measured baseline](../worklog/2026-12-17-flight-review.md)
+
+> Historical document. The current assignment supersedes the original kickoff instructions and priority order below.
+
 > **Date:** 2026-12-17
 > **From:** Cloud Coding Agent (OctoFusion Studio Workbench)
 > **To:** Operator + Local Lead Engineer (**Astra 6.3**)

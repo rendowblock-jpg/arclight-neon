@@ -2,3 +2,8 @@
 /Arclight.html -text
 /reference/Arclight.html -text
 /dist/** -text
+# Preserve literal patch context and checksum inputs across platforms.
+/handoff/drafts/*.patch -text -diff
+/handoff/media/* -text
+/handoff/lab/*.mjs text eol=lf
+/handoff/SHA256SUMS text eol=lf
