@@ -2,7 +2,8 @@ import * as T from 'three'
 import { createSky } from './sky.js'
 import { loadPBRTextures } from './view/pbr-textures.js'
 import { PBR_URLS } from './view/pbr-assets.js'
-import { createPlanets } from './view/planets.js'
+import { createPlanets, PLANET_BODIES } from './view/planets.js'
+import { createOrbitalPair, pixelBudget } from './view/orbit.js'
 import { createGate } from './gate.js'
 import { createField } from './field.js'
 import { createShip } from './ship.js'
@@ -86,6 +87,8 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
   scene.add(gcoinBeacons.group)
 
   const trafficPool = createTrafficPool(4)
+  const orbitalPair = createOrbitalPair()
+  const touchDisplay = window.matchMedia('(pointer: coarse)')
   scene.add(trafficPool.group)
 
   // Depth-tested Echo cyberspace layer & continuous Nacre spherical terrain world
@@ -148,7 +151,9 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     camera.updateProjectionMatrix()
     const maxPixels = state.tier === 'ultra' ? 4200000 : state.tier === 'balanced' ? 2400000 : 2100000
     const maxDpr = isSoftwareGl ? 1.0 : (state.tier === 'compat' ? 1.25 : gpuClass === 'integrated' ? 1.35 : 1.65)
-    state.ratio = Math.min(devicePixelRatio, maxDpr, Math.sqrt(maxPixels / (w * h))) * state.quality
+    state.ratio = pixelBudget(w,h,devicePixelRatio,maxDpr,maxPixels,state.quality,
+      touchDisplay.matches && !isSoftwareGl && state.tier === 'compat')
+    _rigEnv.handheld = touchDisplay.matches
     renderer.setPixelRatio(state.ratio)
     renderer.setSize(w, h, false)
     postfx.resize(w, h, state.ratio)
@@ -249,7 +254,7 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
 
     // Update living scheduled orbital traffic aligned to current camera
     if (mission?.traffic) {
-      trafficPool.update(time, dt, mission.traffic, camera)
+      trafficPool.update(time, dt, orbitalPair(mission.traffic, PLANET_BODIES[sector][0], time, pos), camera)
     }
     _fieldExtras.camera = camera
     field(pose, time, _fieldExtras)
@@ -272,6 +277,8 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     ship.group.rotateX(motion * (Math.sin(time * 0.75) * 0.008 - brakeLoad * 0.048))
     gcoinBeacons.update(time, dt, pose, mission?.gcoin, ship.group, ship.craft.pod, camera)
     ship.update(time, dt, clamp(Math.max(pose.throttle || 0, pose.assist ? speed/680 : 0)), Math.max(boost, warp), {
+      planet: PLANET_BODIES[sector][0],
+      lightState,
       siphoning: mission?.gcoin?.siphoning,
       airbrake: brakeOpenNow,
       speed,

@@ -701,8 +701,12 @@ void main() {
   // integrated GPUs. Filter local relief in surface space, including at night.
   if (!uDetail) {
     vec2 st = vUv + vec2(uTime * 0.000024, 0.0);
+    float nearGround = 1.0 - smoothstep(1150.0, 8400.0, camDist);
     float ridge = noise3(lDir * 370.0);
-    float fine = noise3(lDir * 1220.0);
+    float fine = noise3(OCT_ROT * lDir * 1220.0 + vec3(ridge * 0.64));
+    // The same filtered 6 m signal supplies hill facets and the lights of
+    // separate buildings. Rotate the octaves so their axes never line up.
+    float blocks = noise3(OCT_ROT * lDir * 4220.0 + vec3(fine * 0.9));
     vec2 loc = st + (vec2(ridge, fine) - 0.5) * 0.00046;
     vec3 base = texture2D(uTerrain, loc).rgb;
     float sea = smoothstep(0.003, 0.030, base.b - base.r) * (1.0 - smoothstep(0.009, 0.027, base.r));
@@ -713,15 +717,33 @@ void main() {
     vec3 east = normalize(vec3(-lDir.z, 0.0001, lDir.x));
     vec2 offset = vec2(dot(east, uSunLocalDir), dot(cross(east,lDir),uSunLocalDir));
     float cloudCover = texture2D(uWeather, storm + offset * vec2(0.003,0.0047) / max(0.24,light)).r;
-    vec3 slope = perturbNormal(N, vWorldPos, (ridge * 20.0 + fine * 4.5) * (1.0 - 0.94 * sea), 0.75);
-    vec3 land = base * vec3(0.68,0.79,0.84) * (0.63 + 0.72 * ridge);
-    vec3 ocean = vec3(0.003,0.029,0.112) * (0.85 + 0.26 * fine);
+    float highland = 1.0 - abs(2.0 * ridge - 1.0);
+    float rock = mix(ridge, highland * highland, 0.54 * nearGround);
+    float height = rock * 20.0 + fine * 4.5 + nearGround * blocks * 1.65;
+    vec3 slope = perturbNormal(N, vWorldPos, height * (1.0 - 0.94 * sea), 0.75);
+    vec3 land = base * vec3(0.68,0.79,0.84) * (0.63 + 0.72 * rock);
+    float shelf = 4.0 * sea * (1.0 - sea);
+    vec3 ocean = vec3(0.003,0.029,0.112) * (0.85 + 0.26 * fine)
+               + vec3(0.024,0.18,0.16) * shelf * nearGround;
     vec3 color = mix(land, ocean, sea);
     float glint = safePow(dot(slope, normalize(uSunDir + V)), 56.0) * sea * 0.50;
     color = (color * (0.38 + 2.8 * max(dot(slope,uSunDir),0.0)) + glint) * (0.025 + 0.98 * day) * (1.0 - 0.63 * cloudCover);
     float cities = texture2D(uLights, loc).r;
-    float points = smoothstep(0.59,0.81,noise3(lDir * 4220.0));
-    color += vec3(1.45,0.69,0.26) * cities * cities * (0.18 + points * 2.1) * (1.0 - day);
+    // Cool skylight on the twilight foothills gives relief between towns.
+    float dusk = nearGround * (1.0 - day) * smoothstep(-0.42,0.02,light);
+    color += vec3(0.019,0.037,0.066) * dusk * (0.14 + max(0.0, dot(slope,uSunDir)))
+           * (0.42 + fine) * (1.0 - 0.64 * sea);
+    float points = smoothstep(0.59,0.81,blocks);
+    // Roads follow connected contour lines. Fade them when their width
+    // falls below a pixel, leaving only the measured distant city mask.
+    float contour = ridge + (fine - 0.5) * 0.23;
+    float spread = max(0.009, fwidth(contour));
+    float street = 1.0 - smoothstep(0.0, 0.018 + spread, abs(contour - 0.5));
+    street *= nearGround * min(1.0, 0.024 / spread) * smoothstep(0.048,0.28,cities);
+    vec3 lamps = mix(vec3(1.45,0.69,0.26),vec3(0.69,0.87,1.0),
+                     nearGround * smoothstep(0.54,0.82,fine));
+    color += (lamps * cities * cities * (0.18 + points * 2.1)
+             + vec3(0.76,0.34,0.10) * street * (0.48 + blocks)) * (1.0 - day);
     float haze = (0.20 + 0.8 * day) * (0.048 + 0.74 * limb * limb * limb);
     color = mix(color, vec3(0.048,0.32,0.87),haze);
     color += vec3(0.22,0.60,0.91) * safePow(limb, 12.0) * (0.38 + 0.62 * day);
@@ -935,15 +957,22 @@ void main() {
 
   if (!uDetail) {
     float front = texture2D(uWeather, st).r;
-    float wisps = texture2D(uWeather, st * 2.6 + vec2(0.633,0.35)).r;
+    float wisps = texture2D(uWeather, st * vec2(2.5,2.6) + vec2(0.633,0.35)).r;
+    // A finer, shearing layer on the lifted shell supplies breakup and
+    // self-shadowing. Integer longitude repeats keep the meridian closed.
+    float curls = texture2D(uWeather, st * vec2(11.0,14.0)
+                         + vec2(0.32,0.61 + uTime * 0.00018)).r;
     float density = front * (0.91 + 0.39 * wisps) + 0.19 * wisps;
+    density *= 1.0 + cloudClose * (curls - 0.28) * 0.88;
     float relief = front - texture2D(uWeather, st + vec2(0.0015,0.00065)).r;
+    relief += cloudClose * ((wisps - 0.28) * 0.29 + (curls - 0.28) * 0.32);
     float light = dot(N, uSunDir);
     float day = smoothstep(-0.055,0.30,light);
     vec3 lit = mix(vec3(0.29,0.43,0.66),vec3(0.96,0.99,1.0),smoothstep(-0.32,0.29,relief));
     lit = lit * (0.51 + 1.08 * max(0.0,light));
     lit = mix(lit,vec3(0.22,0.55,0.97),0.6*(1.0-ndv)*(1.0-ndv));
-    gl_FragColor = vec4(mix(vec3(0.014,0.034,0.072),lit,day),
+    vec3 moonlit = vec3(0.014,0.034,0.072) * (1.0 + cloudClose * clamp(relief * 2.6,-0.5,0.74));
+    gl_FragColor = vec4(mix(moonlit,lit,day),
       smoothstep(0.018,0.87,density) * smoothstep(0.0,0.15,ndv) * 0.96);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -1433,12 +1462,21 @@ void main() {
     vec2 marsUv = vec2(baseUv.x * 1.18 - 0.08 + (cFine - 0.5) * 0.0012 * lowOrbit, clamp(baseUv.y * 0.92 + 0.04, 0.012, 0.988));
     vec3 marsTex = texture2D(uMars, marsUv).rgb;
     float canyons = 1.0 - abs(cMacro * 2.0 - 1.0);
-    float terrainH = canyons * (36.0 + 48.0 * lowOrbit) + cFine * (10.0 + 22.0 * lowOrbit);
+    // Nested rock shelves and wind-scoured gullies. One filtered lattice
+    // lookup rides the coarse fault lines, with no extra geometry or pass.
+    float strata = noise3(OCT_ROT * lDir * 830.0 + vec3(cFine * 2.4));
+    float shelfHeight = canyons * 0.55 + cFine * 0.45 + (strata - 0.5) * 0.094;
+    float scarp = smoothstep(0.34,0.43,shelfHeight) + smoothstep(0.54,0.60,shelfHeight);
+    float gully = 1.0 - smoothstep(0.0,0.12,abs(strata - 0.5));
+    float terrainH = canyons * (36.0 + 48.0 * lowOrbit) + cFine * (10.0 + 22.0 * lowOrbit)
+                   + lowOrbit * (scarp * 14.0 + strata * 6.0 - gully * 2.4 * ultraClose);
     vec3 Np = perturbNormal(N, vWorldPos, terrainH, 0.92);
     float dustVa = 0.18 + 0.64 * abs(fract(baseUv.y * 1.45 + 0.12 - uTime * 0.00003) * 2.0 - 1.0);
     float veil = texture2D(uWeather, vec2(baseUv.x * 2.2 + uTime * 0.00008, dustVa)).r;
     float veilSoft = smoothstep(0.28, 0.90, veil * (0.76 + 0.42 * cMacro));
     vec3 desertCol = marsTex * vec3(0.62, 0.24, 0.14) * (0.72 + 0.42 * canyons) * (0.82 + 0.34 * cFine);
+    desertCol *= 1.0 + lowOrbit * ((scarp - 1.0) * 0.16 + (strata - 0.5) * 0.36 - gully * 0.19);
+    desertCol += vec3(0.075,0.041,0.020) * lowOrbit * smoothstep(0.62,0.78,shelfHeight);
     vec3 albedo = desertCol + vec3(0.42, 0.18, 0.10) * veilSoft * mix(0.40, 0.22, lowOrbit);
     float ndlGeom = dot(N, uSunDir);
     float ndlBump = max(0.0, dot(Np, uSunDir));

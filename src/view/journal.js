@@ -13,7 +13,7 @@ export function renderJournalHTML({
   worldDeltas: propWorldDeltas,
   hints: propHints,
   pendingRoute = null
-}) {
+}, touch = false) {
   const sites = echoSnapshot?.sites || {}
   const receipts = echoSnapshot?.receipts || []
   const worldDeltas = echoSnapshot?.worldDeltas || propWorldDeltas || []
@@ -111,6 +111,6 @@ export function renderJournalHTML({
         <button class="j-btn" data-action="save-import">Import JSON</button>
       </div>
     </div>
-    <p class="help">Press <kbd>X</kbd> in flight to activate Echo cyberspace survey, record two spatial bearings (&ge; 350 m apart, 12–155&deg;), inspect the located source, and dock at a station (<kbd>Enter</kbd>) to file the record.</p>
+    <p class="help">${touch ? 'Tap Echo' : 'Press <kbd>X</kbd>'} in flight. Take two bearings at least 350 m apart and 12–155&deg; apart. Inspect the source, then dock at a station and ${touch ? 'tap Transmit Echo Recording' : 'press <kbd>Enter</kbd>'} to file it.</p>
   `
 }

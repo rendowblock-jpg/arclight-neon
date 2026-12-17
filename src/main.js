@@ -19,6 +19,7 @@ import { createGCoinSystem, GCOIN_UPGRADES, getUpgradeCost, loadGCoinFromStorage
 import { designation, savedCraft, rememberCraft, getCraft } from './world/fleet.js'
 import { openHangar } from './view/hangar.js'
 const settings = createSettingsStore()
+const touch = window.matchMedia('(pointer: coarse)')
 const audio = new FlightAudio()
 audio.setVoicePack(VOICE_PACK_URLS)
 const captions = createCaptionFeed($('#captions'))
@@ -33,7 +34,7 @@ const flight = new Flight(name => {
     if (ev?.kind === 'arrive-waypoint') {
       arrivedWaypointThisFrame = true
       const nm = ev.payload?.name || 'Waypoint'
-      const hint = ev.payload?.kind === 'station' ? ' — press Enter for docking clearance' : ev.payload?.kind === 'pad' ? ' — Nacre entry ready' : ''
+      const hint = ev.payload?.kind === 'station' ? (touch.matches ? ' · Request docking clearance' : ' — press Enter for docking clearance') : ev.payload?.kind === 'pad' ? ' — Nacre entry ready' : ''
       hud?.notice(`Arrived · ${nm}${hint}`, 3600)
     }
   }
@@ -153,7 +154,7 @@ function onMissionEvent(ev) {
     hud?.notice(caption, 3600)
   } else if (ev.kind === 'dock-captured') {
     audio.cue('dock')
-    hud?.notice('Docked — press Enter to transmit or undock', 3600)
+    hud?.notice(touch.matches ? 'Docked · Use the highlighted flight action' : 'Docked — press Enter to transmit or undock', 3600)
     checkpointSave('docked').catch(() => {})
   } else if (ev.kind === 'dock-undock-start') {
     audio.cue('unclamp')
@@ -366,6 +367,7 @@ function setIcon(actionName, icon, title) {
 }
 
 function menuButton(task, name, extra = '') {
+  if (touch.matches && ['map','journal','controls','reset','tour'].includes(task)) extra = ''
   return '<button class="item" data-action="' + task + '"><span>' + name + '</span>' + (extra ? '<span>' + extra + '</span>' : icons.next) + '</button>'
 }
 
@@ -392,7 +394,9 @@ function showMap() {
       `<button data-action="route1" class="${chosen === 1 ? 'selected' : ''}"><span>${b.gate} Gate</span><span>${distanceText(gates[1].pos.distanceTo(flight.pos))}</span></button>` +
     '</div>' +
     menuButton('tour', 'Launch cinematic orbital tour', 'J') +
-    '<p class="help">Select a destination, then set your target or engage autopilot. Drag to orbit and scroll to zoom.</p>'
+    (touch.matches
+      ? '<p class="help">Tap a destination to set a target or engage autopilot. Drag to orbit and tap + or − to zoom.</p>'
+      : '<p class="help">Select a destination, then set your target or engage autopilot. Drag to orbit and scroll to zoom.</p>')
 
   const stage = $('#holoStage')
   if (stage) {
@@ -446,7 +450,7 @@ function showMap() {
 
 function showJournal() {
   disposeHolomap()
-  sheet.innerHTML = renderJournalHTML(mission.toJournalProps(saveStatus, flight.sector))
+  sheet.innerHTML = renderJournalHTML(mission.toJournalProps(saveStatus, flight.sector), touch.matches)
   if (journalNotice) {
     const line = document.createElement('strong')
     line.setAttribute('role', 'status')
@@ -457,6 +461,15 @@ function showJournal() {
 
 function showControls() {
   disposeHolomap()
+  if (touch.matches) {
+    sheet.innerHTML = `<div class="touch-guide">
+      <h2>Steer</h2><p>Drag anywhere in open space to turn. Release to steady the ship.</p>
+      <h2>Thrust</h2><p>Hold THR+ to accelerate or THR− to slow down and reverse. Release to keep the setting. Hold Brake to stop.</p>
+      <h2>Navigate</h2><p>Tap a gate to engage autopilot. Choose a station in the journal and tap Fly to Dock. Follow the highlighted action when you arrive.</p>
+      <h2>Explore</h2><p>Tap Camera to change views. Use Echo to find signals. Open the hangar to change ships.</p>
+      </div>` + primary('return', 'Resume flight')
+    return
+  }
   const entries = [
     ['Throttle / Reverse', 'W S'],
     ['Turn / Pitch / Roll', 'A D ↑ ↓ Q E'],
@@ -524,12 +537,13 @@ function showPause() {
     primary('return', 'Resume flight') +
     '<div class="pause-grid">' +
       '<div class="pause-sec">Navigation &amp; Flight</div>' +
-      menuButton('fleet', 'Fleet hangar', flight.craft.name + ' · F2') +
+      menuButton('fleet', 'Fleet hangar', flight.craft.name + (touch.matches ? '' : ' · F2')) +
       menuButton('map', '3D Star chart', 'M') +
       menuButton('journal', 'Expedition journal', 'Tab') +
       menuButton('vault', 'G Coin Vault', gcoin.state.bankedG.toLocaleString('en-US') + ' G') +
       menuButton('controls', 'Flight controls', 'H') +
       menuButton('assist', 'Flight assist', flight.assist ? 'Coupled' : 'Drift') +
+      (touch.matches ? menuButton('touch-light', 'Toggle searchlight') + menuButton('touch-gear', 'Toggle landing gear') : '') +
       '<div class="pause-sec">Audio &amp; Avionics Voice</div>' +
       menuButton('musicMode', 'Score', scoreShort) +
       menuButton('voiceToggle', 'Flight voice', settings.state.voiceComms ? 'ARIA-07' : 'Off') +
@@ -774,6 +788,10 @@ function action(name) {
     audio.cue('click')
     hud.notice(on ? 'Searchlight  ·  On' : 'Searchlight  ·  Auto')
     return
+  }
+  if (name === 'touch-light' || name === 'touch-gear') {
+    menu(null)
+    return action(name === 'touch-light' ? 'headlight' : 'gear')
   }
   if (name === 'gear') {
     if (section || flight.jump) return
@@ -1209,6 +1227,11 @@ async function launch() {
   const initMission = { ...missionSnapshot, gcoin:gcoinSnapshot, headlight: mission.headlight, echoRender: mission.toEchoRenderSnapshot(clock.renderPose, clock.simTime) }
   scene.draw(clock.simTime, 0, clock.renderPose, initMission)
   hud.draw(0, clock.renderPose, initMission)
+  if (touch.matches) {
+    canvas.setAttribute('aria-label', 'Drag to steer. Hold THR+ to fly. Open Pause for flight controls.')
+    $('#gcoinBankBtn').lastChild.textContent = ''
+    hud.notice('Drag to steer  ·  Hold THR+ to fly', 3800)
+  }
 
   const loading = $('#loading')
   loading.style.opacity = 0

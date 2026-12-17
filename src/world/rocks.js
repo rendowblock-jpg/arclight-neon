@@ -16,6 +16,7 @@ function cellKey(cx, cy, cz) {
 
 function buildSpatialIndex(rocks) {
   const buckets = new Map()
+  const bounds = new Int32Array(rocks.length * 6)
   for (let i = 0; i < rocks.length; i++) {
     const rock = rocks[i]
     const eff = rock.r * ROCK_RADIUS_FACTOR + SHIP_COLLISION_MARGIN + 20
@@ -25,6 +26,7 @@ function buildSpatialIndex(rocks) {
     const maxY = Math.floor((rock.pos.y + eff) / GRID_CELL)
     const minZ = Math.floor((rock.pos.z - eff) / GRID_CELL)
     const maxZ = Math.floor((rock.pos.z + eff) / GRID_CELL)
+    bounds.set([minX, maxX, minY, maxY, minZ, maxZ], i * 6)
     for (let x = minX; x <= maxX; x++) {
       for (let y = minY; y <= maxY; y++) {
         for (let z = minZ; z <= maxZ; z++) {
@@ -53,6 +55,21 @@ function buildSpatialIndex(rocks) {
     const maxY = Math.floor((Math.max(p0.y, p1.y) + pad) / GRID_CELL)
     const minZ = Math.floor((Math.min(p0.z, p1.z) - pad) / GRID_CELL)
     const maxZ = Math.floor((Math.max(p0.z, p1.z) + pad) / GRID_CELL)
+
+    // The box of a long diagonal Echo ray can span millions of empty cells.
+    // Intersect each rock's *cell bounds* instead, preserving exactly the same
+    // candidates (including padded edge cells) in their stable catalog order.
+    const cellCount = (maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1)
+    if (cellCount > rocks.length) {
+      for (let i = 0, j = 0; i < rocks.length; i++, j += 6) {
+        if (bounds[j] > maxX || bounds[j + 1] < minX ||
+            bounds[j + 2] > maxY || bounds[j + 3] < minY ||
+            bounds[j + 4] > maxZ || bounds[j + 5] < minZ) continue
+        results.push(rocks[i])
+      }
+      return results
+    }
+
     for (let x = minX; x <= maxX; x++) {
       for (let y = minY; y <= maxY; y++) {
         for (let z = minZ; z <= maxZ; z++) {

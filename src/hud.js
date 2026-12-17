@@ -6,8 +6,8 @@ import { GCOIN_BEACONS } from './sim/gcoin.js'
 export const $ = s => document.querySelector(s)
 const dom = Object.fromEntries([...document.querySelectorAll('[id]')].map(el => [el.id, el]))
 const labels = {
-  thrust: $('.thrust i'),
-  power: $('.charge i'),
+  thrust: $('#instruments .thrust i'),
+  power: $('#instruments .charge i'),
   pilot: $('#actions [data-action="pilot"]'),
   echoBtn: $('#actions [data-action="echo"]'),
   edge: $('#edge span'),
@@ -260,6 +260,8 @@ function drawTracker(pose, camera, pending = null) {
 }
 
 export function createHUD(flight, scene, graph = WORLD_GRAPH) {
+  const touch = window.matchMedia('(pointer: coarse)')
+  let lastHint = '', lastTouch = false
   let tape, radar, until = 0, last = 0, lastApproachHtml = ''
   const resize = () => {
     tape = prepare(dom.tape)
@@ -344,7 +346,7 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
           holdLabel = 'RX 2s'
         } else if (echo.surfaceReceiverReady) {
           stText = 'PAD READY'
-          holdLabel = 'PRESS X'
+          holdLabel = touch.matches ? 'ECHO' : 'PRESS X'
           holdFill = 0
         } else if (echo.occluded) {
           stText = 'OCCLUDED'
@@ -380,7 +382,14 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
         text(dom.echoHoldLabel, holdLabel)
         if (dom.echoSigBar) dom.echoSigBar.style.transform = `scaleX(${echo.homingStrength || 0})`
         if (dom.echoHoldBar) dom.echoHoldBar.style.transform = `scaleX(${holdFill})`
-        text(dom.echoHint, echo.hintText || 'Aim at signal trace to acquire first bearing.')
+        const hint = echo.hintText || 'Aim at signal trace to acquire first bearing.'
+        if (hint !== lastHint || lastTouch !== touch.matches) {
+          lastHint = hint
+          lastTouch = touch.matches
+          text(dom.echoHint, lastTouch
+            ? hint.replace('press X', 'tap Echo').replace('strafe U/O/I/K', 'fly').replace(' with U/O/I/K', '').replace(' (U/O/I/K)', '')
+            : hint)
+        }
       }
     }
     if (dom.echoMarker) {
@@ -446,7 +455,7 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
           `<b>MERIDIAN FINALE · ALIGNED</b>` +
           `<div class="ok">${tierTxt}</div>` +
           `<div>${srcTxt}</div>` +
-          `<div>PRESS [ENTER] TO UNDOCK</div>`
+          `<div>${touch.matches ? 'TAP UNDOCK FROM BAY' : 'PRESS [ENTER] TO UNDOCK'}</div>`
       } else if (dock && (dock.state === 'cleared' || dock.state === 'approaching' || dock.state === 'docked')) {
         const envCls = dock.inEnvelope || dock.state === 'docked' ? 'ok' : ''
         nextHtml =
@@ -466,7 +475,7 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
           ? (echo?.surfaceReceiverActive
             ? `RIM PAD LOCKED · GROUND RX ${Math.round((echo.holdProgress || 0) * 100)}%`
             : echo?.surfaceReceiverReady
-              ? 'RIM PAD LOCKED · PRESS [X] ECHO 2s'
+              ? (touch.matches ? 'RIM PAD LOCKED · TAP ECHO FOR 2s SCAN' : 'RIM PAD LOCKED · PRESS [X] ECHO 2s')
               : 'TOUCHDOWN LOCKED')
           : nacre.warning || (nacre.landingAssist
             ? `ASSIST ${(nacre.assistPhase || 'GUIDE').toUpperCase()} · ${padShort} ${padDist}`
@@ -481,7 +490,7 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
           `<b>NACRE SURFACE · ${(nacre.padId || nacre.biome || 'ORBIT').toUpperCase()}</b>` +
           `<div class="${velWarn ? 'warn' : ''}">AGL ${Math.max(0, Math.round(nacre.aglM))} m · SINK ${nacre.sinkRateMps.toFixed(1)} · LAT ${(nacre.lateralSpeedMps || 0).toFixed(1)} m/s</div>` +
           `<div class="${slpCls}">SLOPE ${nacre.slopeDeg.toFixed(1)}° · GEAR ${Math.round(nacre.gearDeploy * 100)}%</div>` +
-          `<div>${nacreHint}</div>`
+          `<div>${touch.matches ? nacreHint.replace('[ENTER] ASSIST', 'TAP LAND ASSIST').replace('[ENTER]', 'LAND ASSIST') : nacreHint}</div>`
       } else if (mission?.planet && (mission.planet.altitudeM < 3250 || mission.planet.inRingPlane)) {
         const pl = mission.planet
         const altTxt = pl.altitudeM >= 1000 ? `${(pl.altitudeM / 1000).toFixed(2)} km` : `${Math.max(0, Math.round(pl.altitudeM))} m`
@@ -504,7 +513,7 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
     if (dom.contextAction) {
       const ctx = mission?.contextAction
       dom.contextAction.hidden = !ctx
-      if (ctx) text(dom.contextLabel, ctx.label)
+      if (ctx) text(dom.contextLabel, touch.matches && ctx.id === 'liftoff' ? 'Liftoff' : ctx.label)
     }
 
     text(dom.sector, nav.sectorName)

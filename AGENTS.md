@@ -1,6 +1,6 @@
 # ARCLIGHT-NEON — Agent Engineering Handbook
 
-Authoritative operating guide for coding agents working in `Arclight-Neon`. Read this file alongside [docs/ARCHITECTURE-AND-SCALING.md](./docs/ARCHITECTURE-AND-SCALING.md) before modifying simulation, rendering, audio, or build tooling.
+Authoritative operating guide for coding agents working in `Arclight-Neon`. Read this file alongside [handoff/CLOUD-SUPER-HANDOFF.md](./handoff/CLOUD-SUPER-HANDOFF.md) (active continuation spec & priorities) and [docs/ARCHITECTURE-AND-SCALING.md](./docs/ARCHITECTURE-AND-SCALING.md) before modifying simulation, rendering, audio, or build tooling.
 
 ---
 

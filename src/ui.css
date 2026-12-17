@@ -293,23 +293,6 @@ a{color:#c9def4}
   #actions kbd{display:none}
   #actions button{border:1px solid #ccdbec61;padding:9px;background:#050f1e99}
 }
-@media(pointer:coarse) and (max-width:600px) and (min-height:451px){
-  #touch{left:50%;top:auto;bottom:60px;transform:translateX(-50%);flex-direction:row;justify-content:center;gap:9px;width:max-content}
-  #touch button{padding:10px 14px}
-  #scanner,#instruments{bottom:112px}
-  #scanner{width:clamp(62px,11.5vh,96px)}
-  #instruments{width:138px}
-  .readout{grid-template-columns:5.4em 1fr 3em;font-size:9px}
-  .speed{font-size:29px}
-}
-@media(pointer:coarse) and (max-width:600px) and (max-height:740px){
-  #instruments{bottom:111px}
-  .speed{font-size:22px;margin:0}
-  .readout{margin-top:4px}
-  #bearing{top:48px;height:45px}
-  #tape{height:30px}
-  #degrees{font-size:12px}
-}
 @media(max-height:450px){
   #touch{flex-direction:row;top:64%}
   #bearing{display:none}
@@ -330,7 +313,7 @@ a{color:#c9def4}
   position:absolute;left:var(--edge);top:78px;z-index:12;
   display:flex;align-items:center;gap:9px;
   padding:6px 11px 6px 8px;min-height:40px;
-  background:rgba(6,16,30,.76);backdrop-filter:blur(8px);
+  background:rgba(6,16,30,.84);
   border:1px solid rgba(255,198,74,.42);border-radius:8px;
   color:#f4f8ff;cursor:pointer;
   transition:transform .24s cubic-bezier(.22,1.28,.36,1),border-color .22s ease,box-shadow .25s ease
@@ -360,7 +343,7 @@ a{color:#c9def4}
 #gcoinSiphon{
   position:absolute;left:50%;bottom:74px;transform:translateX(-50%);z-index:13;
   width:min(388px,calc(100vw - 24px));padding:9px 14px;
-  background:rgba(5,16,30,.86);backdrop-filter:blur(8px);
+  background:rgba(5,16,30,.9);
   border:1px solid rgba(89,220,255,.55);border-radius:8px;
   box-shadow:0 8px 26px rgba(0,0,0,.45),0 0 18px rgba(89,220,255,.18)
 }
@@ -422,14 +405,235 @@ a{color:#c9def4}
   #actions button{min-height:44px}
   nav button{min-width:44px;min-height:44px}
 }
-@media(pointer:coarse) and (max-width:600px) and (min-height:451px){
-  #touch{bottom:64px;gap:6px;width:min(366px,calc(100vw - 24px));display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
-  #touch button{min-width:0;width:100%;min-height:44px;padding:8px 4px}
-  #scanner,#instruments{bottom:122px}
-}
 @media(max-height:450px){
   #gcoinHud{top:56px;min-height:36px;padding:4px 8px}
   nav button{min-width:44px;min-height:44px}
   #actions kbd{display:none}
   #actions button{min-height:44px;padding:6px 10px}
+}
+
+/* Touch flight. Match the visible viewport, including notches and the home indicator. */
+@media (pointer:coarse){
+  :root{
+    --port:max(10px,env(safe-area-inset-left));
+    --starboard:max(10px,env(safe-area-inset-right));
+    --roof:max(5px,env(safe-area-inset-top));
+    --base:max(7px,env(safe-area-inset-bottom))
+  }
+  #contextAction kbd,#tour button kbd,.al-holo-hint{display:none}
+  #hud header{left:var(--port);right:var(--starboard);top:var(--roof);align-items:center;z-index:12}
+  #hud nav{gap:0;margin:0}
+  #hud nav button span{display:none}
+  #hud nav button{padding:0}
+  #hud nav button[data-action=fleet]{display:flex}
+  #hud .brand{font-size:11px;gap:6px}
+  #hud #location{min-height:0;padding:5px 0 0;gap:6px;font-size:9px}
+  #hud #approachHud,#hud #echoBar{
+    min-width:0;gap:2px;padding:7px 9px;border-radius:7px;
+    background:#031222df;box-shadow:0 2px 10px #02061144;
+    font:500 11px/1.25 Mono;font-variant-numeric:tabular-nums
+  }
+  #hud .echo-bar-top{font-size:10px;gap:4px}
+  #hud .echo-bar-top strong{font-size:13px}
+  #echoHint{font-size:11px;line-height:1.25}
+  #hud .echo-m{font-size:9px}
+  #hud #notice{font-size:10px;letter-spacing:.065em;line-height:1.35;padding:6px 9px}
+  #hud #actions,#hud #touch{
+    position:absolute;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;
+    padding:0;top:auto;border:none;background:none;box-shadow:none;z-index:15
+  }
+  #hud :is(#actions,#touch) button{
+    min-width:0;width:100%;min-height:44px;padding:0 2px;gap:0;white-space:nowrap;
+    background:#04111ee6;border:1px solid #b2cef548;border-radius:8px;
+    font:600 12px Sans;box-shadow:inset 0 1px #def4ff09;touch-action:none
+  }
+  #hud #touch button{background:#10243bec;border-color:#8ebee964}
+  #hud #touch [data-hold=ShiftLeft]{color:#9aecff}
+  #hud #touch [data-hold=Space]{color:#ffc479}
+  #hud #actions .on{color:#ffce80;border-color:#ffb357;background:#392614ed}
+  #hud :is(#actions,#touch) button:active{color:#021727;background:#8fecff;border-color:#c2f7ff}
+  #hud #contextAction{height:auto;min-height:44px;padding:6px;font:700 12px/1.2 Sans;color:#ffca7b;background:#211909f5;z-index:14}
+  #hud #instruments .mode{font-size:9px;letter-spacing:.03em;gap:3px}
+  #status{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  #hud #instruments .speed{font-size:25px;line-height:1.08;gap:6px;margin:3px 0 0}
+  #hud #instruments .speed small{font-size:11px}
+  #hud .readout{margin-top:3px;gap:4px;grid-template-columns:5em 1fr 3em;font-size:9px;letter-spacing:0}
+  #hud #gcoinHud{min-height:44px;gap:6px;padding:5px 7px}
+  #hud #gcoinHud b{font-size:11px}
+  #hud #gcoinSiphon{padding:6px 8px}
+  #hud #gcoinBankBtn{min-height:44px;gap:4px;font-size:10px;padding:5px;animation:none}
+  #hud :is(#stationMarker,#tag,#beacon,#edge){min-height:44px;min-width:44px}
+  #hud #stationMarker{z-index:1}
+  #hud #approachHud,#hud #echoBar,#hud #captions,#hud #notice{z-index:3}
+  #hud:has(#gcoinBankBtn:not([hidden])) #gcoinHud{display:none}
+  #hud #captions .cap-line{line-height:1.25;font-size:12px;overflow-wrap:anywhere}
+}
+
+/* In portrait the variable-height flight messages stack. The context key has
+   a permanent slot between the speed readout and radar above both thumb rows. */
+@media (pointer:coarse) and (orientation:portrait){
+  #hud{
+    --speed-w:clamp(106px,31vw,151px);--scope-w:clamp(61px,20vw,97px);
+    display:flex;flex-direction:column;align-items:center;gap:5px;
+    padding:calc(var(--roof) + 104px) var(--starboard) 0 var(--port)
+  }
+  #hud nav [data-action=controls],#hud nav i,#hud .mode svg,.gc-hold i{display:none}
+  #hud #bearing{display:block;top:50px;left:auto;right:0;transform:none;width:48%;height:48px}
+  #tape{height:28px}
+  #degrees{font-size:12px}
+  #hud #gcoinHud,#hud #gcoinBankBtn{left:var(--port);right:auto;top:calc(var(--roof) + 50px);bottom:auto;transform:none;max-width:45vw}
+  #hud #gcoinHud:has(.gc-hold:not([hidden])) .gc-mark{display:none}
+  #hud .gc-hold{padding:3px}
+  #hud :is(#approachHud,#echoBar,#gcoinSiphon,#notice,#captions){
+    position:static;transform:none;flex:none;width:100%;max-width:430px
+  }
+  #hud #notice{width:fit-content}
+  #hud .echo-bar-top .micro{display:none}
+  #hud #actions,#hud #touch{left:var(--port);right:var(--starboard);transform:none;width:auto;margin:auto;max-width:430px}
+  #hud #actions{bottom:var(--base)}
+  #hud #touch{bottom:calc(var(--base) + 50px)}
+  #hud #instruments{left:var(--port);bottom:calc(var(--base) + 104px);width:var(--speed-w)}
+  #hud #scanner{right:var(--starboard);bottom:calc(var(--base) + 104px);width:var(--scope-w)}
+  #hud #contextAction{
+    bottom:calc(var(--base) + 113px);transform:none;left:calc(var(--port) + var(--speed-w) + 7px);
+    right:calc(var(--starboard) + var(--scope-w) + 7px);max-width:280px;margin:auto
+  }
+}
+@media (pointer:coarse) and (max-width:350px){
+  #hud nav [data-action=audio]{display:none}
+  #hud :is(#actions,#touch) button{font-size:11px}
+  #hud #assistBadge{display:none}
+}
+@media (pointer:coarse) and (orientation:portrait) and (max-height:630px){
+  #hud #approachHud,#hud #echoBar{padding:5px 7px;gap:1px;font-size:10px}
+  #hud #echoHint{font-size:10px}
+}
+
+/* Short landscape: leave the sight line clear and keep the two control groups
+   at the lower corners even while the browser chrome or safe area changes. */
+@media (pointer:coarse) and (orientation:landscape){
+  #hud{
+    --span:calc(100vw - var(--port) - var(--starboard));
+    --rail:clamp(192px,calc(var(--span) * .385),340px);
+    --panel:clamp(208px,calc(var(--span) * .36),310px);
+    --message-width:min(340px,calc(var(--span) - 444px))
+  }
+  #hud #bearing,#hud nav i,#hud nav [data-action=controls],#hud .gc-col small,#hud .gc-hold i,#hud .echo-bar-top .micro{display:none}
+  #hud #gcoinHud,#hud #gcoinBankBtn{
+    top:var(--roof);left:calc(var(--port) + 122px);max-width:145px;bottom:auto;
+    transform:none;border:none;background:none;box-shadow:none
+  }
+  #hud #gcoinBankBtn{color:#ffca7b;max-width:96px;border:1px solid #ffca7b55;background:#211909e6}
+  #hud #gcoinHud:has(.gc-hold:not([hidden])) .gc-mark{display:none}
+  #hud .gc-hold{padding:2px}
+  #hud #gcoinHud:has(.gc-hold:not([hidden])){flex-direction:column;gap:2px}
+  #hud #echoBar,#hud #approachHud{top:calc(var(--roof) + 50px);width:var(--panel);transform:none}
+  #hud #echoBar{left:var(--port)}
+  #hud #approachHud{right:var(--starboard)}
+  #hud #notice,#hud #gcoinSiphon,#hud #captions{
+    left:calc(var(--port) + 222px);right:calc(var(--starboard) + 222px);transform:none;
+    top:var(--roof);bottom:auto;width:var(--message-width);max-width:none;margin:auto
+  }
+  #hud:has(#captions:not([hidden]),#gcoinSiphon:not([hidden])) #notice{display:none}
+  #hud #gcoinSiphon .micro{display:none}
+  #hud #gcoinSiphon:not([hidden]) ~ #captions{top:calc(var(--roof) + 48px)}
+  #hud #captions .cap-line{max-width:calc(var(--span) - 2 * var(--panel) - 10px);font-size:11px}
+  #hud .cap-line:not(:last-child):not(.warn){display:none}
+  #hud #touch,#hud #actions{bottom:var(--base);width:var(--rail);transform:none}
+  #hud #actions{left:var(--port)}
+  #hud #touch{left:auto;right:var(--starboard)}
+  #hud #instruments{left:var(--port);bottom:calc(var(--base) + 53px);width:min(154px,calc(var(--rail) - 82px))}
+  #hud #scanner{right:auto;left:calc(var(--port) + var(--rail) - 73px);bottom:calc(var(--base) + 51px);width:73px}
+  #hud #contextAction{left:auto;right:var(--starboard);bottom:calc(var(--base) + 54px);transform:none;width:var(--panel)}
+  #hud #scale{display:none}
+}
+
+@media (pointer:coarse) and (orientation:landscape) and (max-height:310px){
+  #hud #approachHud,#hud #echoBar{font-size:10px;padding:5px 7px}
+  #hud #echoHint{font-size:10px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  #hud #instruments .speed{font-size:21px}
+  #hud #scanner{width:62px}
+  #hud #instruments .mode svg{display:none}
+}
+@media (pointer:coarse) and (orientation:landscape) and (max-width:680px){
+  #hud{--message-width:calc(var(--span) - 332px)}
+  #hud nav [data-action=audio],#hud #gcoinHud,#hud .mode svg{display:none}
+  #hud #notice,#hud #gcoinSiphon,#hud #captions{left:calc(var(--port) + 124px);right:calc(var(--starboard) + 184px)}
+  #hud:has(#gcoinBankBtn:not([hidden])) .id{display:none}
+  #hud:has(#gcoinBankBtn:not([hidden])) nav{margin-left:auto}
+  #hud #gcoinBankBtn{left:var(--port)}
+  #hud :is(#actions,#touch) button{font-size:10px}
+  #hud #instruments .readout{font-size:8px}
+}
+
+/* Dialog controls stay reachable without a hardware keyboard. */
+.touch-guide h2{color:var(--blue);font-size:15px;margin:14px 0 4px}
+.touch-guide p{margin:0;font-size:14px}
+@media (pointer:coarse){
+  dialog#overlay{
+    width:min(596px,calc(100vw - var(--port) - var(--starboard)));
+    max-height:calc(100dvh - var(--roof) - var(--base));padding:12px 14px;
+    inset:var(--roof) var(--starboard) var(--base) var(--port);overscroll-behavior:contain
+  }
+  dialog#overlay:is(.wide,.hangar){width:min(880px,calc(100vw - var(--port) - var(--starboard)))}
+  #overlay .sheetHead{margin-bottom:10px;align-items:center}
+  #overlay .sheetHead h1{font-size:clamp(20px,5vw,26px);margin-top:3px}
+  #overlay button{min-height:44px}
+  #overlay .sheetHead button,#overlay .craft-zoom button,#holoStage .al-holo-btn{min-width:44px}
+  #holoStage .al-holo-hint{display:none}
+  #holoStage .al-holo-bar{padding:5px;gap:4px}
+  #holoStage .al-holo-btn{padding:5px;font-size:10px}
+  #holoStage .al-holo-tools,#holoStage .al-holo-tabs{gap:4px}
+  #holoStage .al-holo-stage{flex-basis:clamp(180px,31dvh,310px)}
+  #overlay .craft-controls{margin-top:8px;padding:8px 0 0;gap:6px;position:sticky;bottom:0;background:#081523;z-index:2}
+  #overlay .craft-controls button{font-size:13px}
+  #overlay .craft-controls .primary{padding:9px}
+  #overlay .craft-view{height:clamp(176px,30dvh,290px)}
+  .j-sec-head,.j-site{align-items:stretch;flex-direction:column;gap:6px}
+  .j-site-act{flex-wrap:wrap}
+  .j-site-act button,.j-save-btns button{flex:1;min-width:50px}
+  .j-save-btns,.j-save-meta{width:100%;overflow-wrap:anywhere}
+  .j-summary,.gc-vault-stats{gap:4px}
+  .j-summary>div,.gc-stat{padding:6px 3px}
+  .j-summary span,.gc-stat small{letter-spacing:0;font-size:10px}
+  .gc-stat strong{font-size:12px}
+  #overlay .gc-upg{flex-wrap:wrap}
+  .gc-receipts{overflow-wrap:anywhere}
+}
+@media (pointer:coarse) and (orientation:landscape) and (max-height:480px){
+  #overlay:is(.hangar,.wide) .sheetHead{margin:0 0 5px}
+  #overlay:is(.hangar,.wide) .sheetHead>div{display:flex;align-items:center;gap:14px}
+  #overlay:is(.hangar,.wide) .sheetHead h1{font-size:17px;margin:0}
+  #overlay.hangar .flightline{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:6px 12px}
+  #overlay .craft-list{grid-column:1/-1;gap:4px}
+  #overlay .craft-list button{font-size:12px;flex-direction:row;gap:4px;padding:3px}
+  #overlay .craft-view{grid-row:2/4;height:auto;min-height:clamp(116px,calc(100dvh - 165px),265px);margin:0}
+  #overlay .craft-view-tag{display:none}
+  #overlay .craft-summary{display:block;min-width:0}
+  #overlay .craft-summary h2{font-size:18px;margin:1px 0 5px}
+  #overlay .craft-summary p{font-size:12px;line-height:1.25}
+  #overlay .craft-summary small{font-size:9px;letter-spacing:.02em}
+  #overlay .craft-values{grid-template-columns:repeat(4,1fr);padding:0;border:none;min-width:0;font-size:11px;margin-top:6px;gap:4px}
+  #overlay .craft-controls{align-self:end;margin:0;padding:0;border:0}
+  #overlay .craft-zoom{top:4px;right:4px}
+  #overlay .craft-flip{bottom:4px;right:4px;padding:4px;font-size:10px}
+  #holoStage .al-holo-root{display:grid;grid-template-columns:minmax(0,1.33fr) minmax(210px,1fr);grid-template-rows:auto minmax(0,1fr)}
+  #holoStage .al-holo-bar{grid-column:1/-1;padding:3px 5px}
+  #holoStage .al-holo-stage{min-height:clamp(104px,calc(100dvh - 165px),265px);max-height:calc(100dvh - 140px);height:100%}
+  #holoStage .al-holo-footer,#holoStage .al-holo-title-row .scenic{display:none}
+  #holoStage .al-holo-inspector{padding:5px 8px;gap:4px;align-content:start;min-width:0;min-height:0}
+  #holoStage .al-holo-actions{width:100%}
+  #holoStage .al-holo-actions button{flex:1;padding:6px 4px;font-size:10px}
+}
+@media (pointer:coarse) and (orientation:landscape) and (max-height:320px){
+  dialog#overlay{padding:8px 12px}
+  #overlay .craft-summary p,#overlay .craft-summary>div:first-child small{display:none}
+  #overlay .craft-controls .primary{width:52%}
+  #overlay .craft-view{min-height:108px}
+  #overlay.hangar .flightline{gap:5px 10px}
+  #holoStage .al-holo-stage{min-height:92px;max-height:calc(100dvh - 135px)}
+  #holoStage .al-holo-inspector{padding:4px 8px;gap:4px}
+  #holoStage .al-holo-info{gap:2px}
+  #holoStage .al-holo-name{font-size:13px}
+  #holoStage .al-holo-metrics{font-size:10px;gap:2px 8px}
 }

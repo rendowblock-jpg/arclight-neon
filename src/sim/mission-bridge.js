@@ -30,6 +30,55 @@ const _stationFrameScratch = {
   up: new Vector3()
 }
 
+const ORBIT_BRAKE_MPS2 = 360
+const ORBIT_EASE_MPS = 52
+const ORBIT_LOOKAHEAD_S = 4
+
+// Nacre's landing surface is separate from the non-landable bodies queried here.
+// Only remove inward velocity. A safe grazing pass, lateral thrust or a climb
+// must remain under pilot control, even during a high-speed skim.
+function orbitalApproach(flight, prox, active) {
+  const body = PLANET_BODIES.byId[prox.bodyId]
+  const floor = body.orbitalFloorRadiusM
+  if (active && prox.altitudeM < prox.orbitalFloorM) {
+    // Last resort for an overshoot during this tick. Re-sample the clamped
+    // altitude so airless moons never generate thermal warnings or camera shake.
+    flight.pos.copy(body.center).addScaledVector(prox.normalOut, floor)
+    getPlanetProximity(flight.sector, flight.pos, prox)
+    prox.altitudeM = prox.orbitalFloorM
+  }
+  const gap = Math.max(0, prox.altitudeM - prox.orbitalFloorM)
+  const closing = -flight.vel.dot(prox.normalOut)
+  prox.clearanceM = gap
+  prox.closureMps = Math.max(0, closing)
+  prox.floorWarning = null
+  if (!active || closing < -1e-6) return
+  if (gap <= 1) prox.floorWarning = 'limit'
+  if (closing <= 0) return
+
+  // The projected path intersects the sphere only if the inward speed
+  // exceeds that required for a tangent. Use the actual closest point in
+  // the warning window, so fast passes that clear the limb stay quiet.
+  const speedSq = flight.vel.lengthSq()
+  const radius = floor + gap
+  const deltaSq = gap * (radius + floor)
+  const tangentSq = Math.max(0, speedSq - closing * closing) * deltaSq / (floor * floor)
+  if (closing * closing <= tangentSq) return
+
+  // v² = 2ad at high speed, with a linear ease to zero in the last metres.
+  const radial = Math.sqrt(ORBIT_EASE_MPS ** 2 + 2 * ORBIT_BRAKE_MPS2 * gap) - ORBIT_EASE_MPS
+  const allowed = Math.sqrt(radial * radial + tangentSq)
+  if (closing > allowed) {
+    flight.vel.addScaledVector(prox.normalOut, closing - allowed)
+    flight.speed = flight.vel.length()
+    prox.closureMps = allowed
+    if (gap > 1) prox.floorWarning = 'braking'
+  } else if (gap > 1) {
+    const t = Math.min(ORBIT_LOOKAHEAD_S, radius * closing / speedSq)
+    if (deltaSq <= t * (2 * radius * closing - t * speedSq)) prox.floorWarning = 'approach'
+  }
+}
+
 // Stage above the actual pad surface, inside the 1,200 m landing-assist envelope.
 function padEntryPosition(anchor, timeSec, out) {
   _wp.copy(anchor.unitDir).multiplyScalar(anchor.radiusM + 700)
@@ -395,10 +444,13 @@ export class MissionBridge {
       const velocityTarget = input?.matchVel && tracked?.sectorIndex === flight.sector &&
         (tracked.entity?.frame === 'nacre' || tracked.anchor) ? tracked.pos : null
       this.lastNacreSnap = this.nacre.tick(dt, flight, input, timeSec, berthControlled, velocityTarget)
-      this.echo.tick(dt, flight, rockCatalog, timeSec, this.lastNacreSnap)
     } else {
       this.lastNacreSnap = this.nacre.getTelemetry()
     }
+
+    const planetProx = getPlanetProximity(flight.sector, flight.pos, this._planetProx)
+    orbitalApproach(flight, planetProx, !isTouring && !flight.jump)
+    if (!isTouring) this.echo.tick(dt, flight, rockCatalog, timeSec, this.lastNacreSnap)
 
     this.lastDockSnap = this.docking.getSnapshot()
     if (this.finaleActive && this.lastDockSnap.state !== 'docked') {
@@ -440,24 +492,6 @@ export class MissionBridge {
     this._trafficOpts.shipPos = flight.pos
     this.lastTraffic = this.traffic.getActors(flight.sector, timeSec, this.lastEchoSnap.worldDeltas, this._trafficOpts)
 
-    // Physical 3D planet proximity + soft orbital thermal-entry floor envelope (prevents clipping into non-landable worlds)
-    const planetProx = getPlanetProximity(flight.sector, flight.pos, this._planetProx)
-    if (!isTouring && !flight.jump && planetProx && planetProx.bodyId && planetProx.altitudeM < planetProx.orbitalFloorM) {
-      const body = PLANET_BODIES.byId[planetProx.bodyId]
-      if (body) {
-        const floorR = planetProx.surfaceRadiusM + planetProx.orbitalFloorM
-        flight.pos.copy(body.center).addScaledVector(planetProx.normalOut, floorR)
-        const vn = flight.vel.dot(planetProx.normalOut)
-        if (vn < 0) {
-          flight.vel.addScaledVector(planetProx.normalOut, -vn * 1.15 + 22)
-        }
-        flight.shake = Math.max(flight.shake, 0.24)
-        planetProx.altitudeM = planetProx.orbitalFloorM
-        planetProx.inAtmosphere = true
-        planetProx.atmoIntensity = 1
-      }
-    }
-
     // Keep rotating Nacre waypoint & live autopilot staging positions fresh.
     if (!isTouring && this.customWaypoint) {
       if (this.customWaypoint.sectorIndex !== flight.sector) {
@@ -487,6 +521,9 @@ export class MissionBridge {
         name: planetProx.name,
         altitudeM: planetProx.altitudeM,
         orbitalFloorM: planetProx.orbitalFloorM,
+        clearanceM: planetProx.clearanceM,
+        closureMps: planetProx.closureMps,
+        floorWarning: planetProx.floorWarning,
         inAtmosphere: planetProx.inAtmosphere,
         atmoIntensity: planetProx.atmoIntensity,
         inRingPlane: planetProx.inRingPlane,

@@ -124,12 +124,16 @@ export function createCameraRig(camera) {
       )
     }
 
-    if (!fp) _offset.multiplyScalar(env?.cameraScale || 1)
+    // Short screens lose most of the rear deck to the scale of the chase view.
+    // Bring the lens forward along the same sightline. Leave wide/cockpit intact.
+    const landscape = env?.handheld && !far && !fp && !rig.photoMode
+      ? clamp((camera.aspect - 1.6) / .65) * clamp((540 - height) / 160) : 0
+    if (!fp) _offset.multiplyScalar((env?.cameraScale || 1) * (1 - .13 * landscape))
     else _offset.x += env?.pilotOffset || 0
     camera.position.copy(pos).add(_offset.applyQuaternion(_orient))
     camera.quaternion.copy(_orient).multiply(
       _local.setFromEuler(_euler.set(
-        fp ? rig.headPitch : (far ? -0.12 : -0.086) + rig.headPitch * 0.45,
+        fp ? rig.headPitch : (far ? -0.12 : -0.086 - .046 * landscape) + rig.headPitch * 0.45,
         fp ? rig.headYaw : rig.headYaw * 0.65,
         motion * bank * (fp ? 0.14 : 0.22)
       ))

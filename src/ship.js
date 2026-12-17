@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { getPBRTexturesSync } from './view/pbr-textures.js'
 import { loadGlbSafe } from './view/glb-loader.js'
 import { getCraft, LEGACY } from './world/fleet.js'
+import { applyFleetAO } from './view/fleet-ao.js'
 import valkyrie from '../assets/models/fleet/07.glb'
 import spearhead from '../assets/models/fleet/03.glb'
 import phantom from '../assets/models/fleet/04.glb'
@@ -56,10 +57,21 @@ function makeGrain() {
   return map
 }
 
-function weatherHull(material, heatUniform, craft = getCraft()) {
+// One analytic disc supplies the moving atmospheric reflection for both the
+// glazing and the hull without a cubemap capture or a screen-space pass.
+function reflectionUniforms() {
+  return {
+    bodyDisc:{value:new THREE.Vector4(-.63,-.68,-.38,.53)},
+    planetLight:{value:new THREE.Color(0x529eef)},
+    ionLight:{value:0}
+  }
+}
+
+function weatherHull(material, heatUniform, craft = getCraft(), reflection=reflectionUniforms()) {
   const grain = makeGrain()
-  material.customProgramCacheKey = () => 'arclight-fuselage-v3'
+  material.customProgramCacheKey = () => 'arclight-fuselage-v4'
   material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms,reflection)
     const skin = getPBRTexturesSync()
     shader.uniforms.uSkinColor = { value: skin.shipSkinAlbedo }
     shader.uniforms.uSkinDetail = { value: skin.shipSkinNrm }
@@ -89,6 +101,9 @@ function weatherHull(material, heatUniform, craft = getCraft()) {
       varying vec3 skinU;
       varying vec3 skinV;
       uniform float nozzleHeat;
+      uniform vec4 bodyDisc;
+      uniform vec3 planetLight;
+      uniform float ionLight;
       uniform vec4 driveMount;
       varying vec4 gap;
       varying vec3 hull;
@@ -113,7 +128,7 @@ function weatherHull(material, heatUniform, craft = getCraft()) {
       vec2 skinUV = sheet / 3.6 + vec2(.50,.42);
       vec3 plating = texture2D(uSkinColor,skinUV).rgb;
       vec3 skinDetail = texture2D(uSkinDetail,skinUV).rgb;
-      float skinMask = plate * (1.-smoothstep(.045,.26,length(fwidth(sheet))));
+      float skinMask = plate * (1.-smoothstep(.085,.39,length(fwidth(sheet))));
       float coating = dot(plating,vec3(.2126,.7152,.0722));
       float cavities = 1.-smoothstep(.33,.72,skinDetail.b);
       float relief = clamp((coating-.14)*1.35 - .36*cavities,-.47,.22);
@@ -149,11 +164,19 @@ function weatherHull(material, heatUniform, craft = getCraft()) {
     `).replace('#include <opaque_fragment>',`
       vec3 v = normalize(vViewPosition);
       vec3 r = inverseTransformDirection(reflect(-v,normal),viewMatrix);
-      float fresnel = pow(1.-clamp(dot(v,normal),0.,1.),3.);
-      float sky = smoothstep(-.32,.38,dot(r,normalize(vec3(-.71,-.48,-.65))));
+      float grazing = 1.-clamp(dot(v,normal),0.,1.);
+      float fresnel = grazing*grazing*grazing;
+      float horizon = dot(r,bodyDisc.xyz)-bodyDisc.w;
+      float sky = smoothstep(-.18,.16,horizon);
+      float strip = 1.-smoothstep(.0,.065+.18*roughnessFactor,abs(horizon));
       float glint = (rim*(.009+.088*chip)+.11*scuff)*(.58+.42*enamel)+screw*.015;
-      outgoingLight += vec3(.36,.68,1.)*sky*(.014+.064*fresnel)*(1.-.49*enamel);
-      outgoingLight += vec3(.81,.91,1.)*glint*(.72+.28*sky);
+      vec3 halo = mix(planetLight,vec3(.94,.98,1.),.38);
+      outgoingLight += (planetLight*sky*.47+halo*strip)*(.044+.225*fresnel)*(1.-.48*enamel);
+      outgoingLight += vec3(.84,.93,1.)*glint*(.9+.44*sky);
+      // Spill onto the nozzle liner, falling off in metres from each outlet.
+      vec2 nozzleLocal = vec2(collarX,height/driveMount.w);
+      float exhaust = smoothstep(4.22,5.66,aft) * (1.-smoothstep(.83,1.73,length(nozzleLocal)));
+      outgoingLight += vec3(.021,.45,.95)*exhaust*(.11+ionLight*.57)*(.6+rim*.65);
       // Subtle titanium nozzle collar blackbody thermal glow under sustained boost.
       if (nozzleHeat > 0.005) {
         float collarMask = smoothstep(4.74, 5.46, aft) * (1. - smoothstep(1.06, 1.44, collarX));
@@ -167,18 +190,20 @@ function weatherHull(material, heatUniform, craft = getCraft()) {
   material.addEventListener('dispose',()=>grain.dispose())
 }
 
-function glazeCanopy(material) {
+function glazeCanopy(material, reflection=reflectionUniforms()) {
   material.customProgramCacheKey = () => 'arclight-canopy'
   material.onBeforeCompile = shader => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>',`
+    Object.assign(shader.uniforms,reflection)
+    shader.fragmentShader = 'uniform vec4 bodyDisc; uniform vec3 planetLight;\n' + shader.fragmentShader.replace('#include <opaque_fragment>',`
       vec3 v = normalize(vViewPosition);
       vec3 r = inverseTransformDirection(reflect(-v,normal),viewMatrix);
-      float sky = dot(r, normalize(vec3(-.55,-.48,-.81)));
-      float limb = .27+sin(r.y*7.)*.012;
+      float sky = dot(r,bodyDisc.xyz);
+      float limb = bodyDisc.w;
       float air = exp(-abs(sky-limb)*23.);
       float sea = smoothstep(limb-.04,limb+.06,sky);
-      float fresnel = pow(1.-clamp(dot(v,normal),0.,1.),2.);
-      outgoingLight = outgoingLight*.63+vec3(.16,.46,.95)*(.33+fresnel)*(.26*sea+.87*air);
+      float fresnel = 1.-clamp(dot(v,normal),0.,1.);
+      fresnel *= fresnel;
+      outgoingLight = outgoingLight*.57+(.31+fresnel)*(.38*sea*planetLight+mix(planetLight,vec3(1.),.45)*air);
       outgoingLight += vec3(.43,.66,.86)*fresnel*.28;
       #include <opaque_fragment>
     `)
@@ -1240,6 +1265,8 @@ export function createShip(craft = getCraft()) {
 
   // Shared preallocated uniform holders (zero per-frame allocations).
   const heatUniform = { value: 0 }
+  const reflection = reflectionUniforms()
+  const bodyDirection = new THREE.Vector3()
   const airbrakeUniform = { value: 0 }
   const brakeLoadUniform = { value: 0 }
   const gearUniform = { value: 0 }
@@ -1306,11 +1333,12 @@ export function createShip(craft = getCraft()) {
               jaws.push(mesh)
             }
           })
+          applyFleetAO(craft.id,shell.geometry)
           shell.geometry = panelGeometry(shell.geometry)
           shell.material = new THREE.MeshStandardMaterial({vertexColors:true,roughness:.42})
-          weatherHull(shell.material,heatUniform,craft)
+          weatherHull(shell.material,heatUniform,craft,reflection)
           glass.material = new THREE.MeshPhongMaterial({vertexColors:true, specular:0xc4e5ff,shininess:93})
-          glazeCanopy(glass.material)
+          glazeCanopy(glass.material,reflection)
           upgradeNodes = {
             siphonLv1:root.getObjectByName('Siphon'), overdrive:root.getObjectByName('Overdrive'),
             shield:root.getObjectByName('Shield')
@@ -1415,6 +1443,18 @@ export function createShip(craft = getCraft()) {
     uniforms.reverser.value = brakeLoad * Math.max(0, Math.min(1, (brakeOpen - 0.10) / 0.65))
 
     const effectivePower = throttle01 * (1 - 0.75 * uniforms.choke.value)
+    if (extras.planet && extras.lightState) {
+      const body=extras.planet
+      bodyDirection.subVectors(body.center,group.position)
+      const dist=Math.max(1,bodyDirection.length())
+      bodyDirection.multiplyScalar(1/dist)
+      const angularSine=body.surfaceRadiusM/dist
+      reflection.bodyDisc.value.set(bodyDirection.x,bodyDirection.y,bodyDirection.z,
+        Math.sqrt(Math.max(0,1-angularSine*angularSine)))
+      reflection.planetLight.value.copy(extras.lightState.planetBounceColor)
+        .multiplyScalar((.55+.95*angularSine)*(1-.76*extras.lightState.eclipse))
+    }
+    reflection.ionLight.value = Math.min(1,effectivePower*.53+boost01*.7)
     uniforms.power.value += (effectivePower - uniforms.power.value) * k
     uniforms.surge.value += (boost01 * (1 - 0.88 * brakeOpen) - uniforms.surge.value) * k
 
