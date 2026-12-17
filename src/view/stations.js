@@ -231,18 +231,66 @@ function createBatch() {
     }
   }
 
-  function toGeometry(computeNormals = true) {
+  function raw() {
+    return { positions, colors, habitable, indices }
+  }
+
+  function toGeometry(computeNormals = true, spinSlot = 0) {
     const geo = new THREE.BufferGeometry()
     geo.setIndex(indices)
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
     geo.setAttribute('aHabitable', new THREE.Float32BufferAttribute(habitable, 1))
+    const spinArr = new Float32Array(positions.length / 3)
+    if (spinSlot) spinArr.fill(spinSlot)
+    geo.setAttribute('aSpinSlot', new THREE.BufferAttribute(spinArr, 1))
     if (computeNormals) geo.computeVertexNormals()
     geo.computeBoundingSphere()
     return geo
   }
 
-  return { face, box, beam, cylinder, ring, dish, toGeometry }
+  return { face, box, beam, cylinder, ring, dish, raw, toGeometry }
+}
+
+// Merge static station hull + rotating rings/drums/dishes into 1 single draw call via GPU vertex spin.
+function mergeStationHullBatches(parts) {
+  let totalPos = 0, totalCol = 0, totalHab = 0, totalIdx = 0
+  const raws = parts.map(pt => {
+    const r = pt.batch.raw()
+    totalPos += r.positions.length
+    totalCol += r.colors.length
+    totalHab += r.habitable.length
+    totalIdx += r.indices.length
+    return { raw: r, spinSlot: pt.spinSlot || 0 }
+  })
+  const pos = new Float32Array(totalPos)
+  const col = new Float32Array(totalCol)
+  const hab = new Float32Array(totalHab)
+  const spin = new Float32Array(totalHab)
+  const idx = new Uint32Array(totalIdx)
+  let pOff = 0, cOff = 0, hOff = 0, iOff = 0
+  for (let pIdx = 0; pIdx < raws.length; pIdx++) {
+    const { raw, spinSlot } = raws[pIdx]
+    const vCount = raw.habitable.length
+    pos.set(raw.positions, pOff)
+    col.set(raw.colors, cOff)
+    hab.set(raw.habitable, hOff)
+    if (spinSlot) spin.fill(spinSlot, hOff, hOff + vCount)
+    for (let k = 0; k < raw.indices.length; k++) idx[iOff + k] = raw.indices[k] + hOff
+    pOff += raw.positions.length
+    cOff += raw.colors.length
+    hOff += vCount
+    iOff += raw.indices.length
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setIndex(new THREE.BufferAttribute(idx, 1))
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3))
+  geo.setAttribute('aHabitable', new THREE.BufferAttribute(hab, 1))
+  geo.setAttribute('aSpinSlot', new THREE.BufferAttribute(spin, 1))
+  geo.computeVertexNormals()
+  geo.computeBoundingSphere()
+  return geo
 }
 
 /**
@@ -556,15 +604,15 @@ vec3 stPerturbNormal(vec3 viewPos, vec3 surfNorm, float h) {
 function makeHullMaterial(roughness = 0.48, metalness = 0.54, opts = {}) {
   const enableWindows = opts.windows !== false
   const panelScale = Number.isFinite(opts.panelScale) ? opts.panelScale : 1.0
-  const cacheKey = `arclight-station-hull-v5-${enableWindows ? 1 : 0}-${panelScale.toFixed(2)}`
-
+  const cacheKey = `arclight-station-hull-v6-${enableWindows ? 1 : 0}-${panelScale.toFixed(2)}`
+  const spinAngles = new THREE.Vector4(0, 0, 0, 0)
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness,
     metalness,
     envMapIntensity: 1.08
   })
-
+  mat.userData.spinAngles = spinAngles
   mat.customProgramCacheKey = () => cacheKey
   mat.onBeforeCompile = shader => {
     const pbr = getPBRTexturesSync()
@@ -577,11 +625,13 @@ function makeHullMaterial(roughness = 0.48, metalness = 0.54, opts = {}) {
     shader.uniforms.uSearchlightPos = _stationSearchlightUniforms.uSearchlightPos
     shader.uniforms.uSearchlightDir = _stationSearchlightUniforms.uSearchlightDir
     shader.uniforms.uSearchlightIntensity = _stationSearchlightUniforms.uSearchlightIntensity
-
+    shader.uniforms.uSpinAngles = { value: spinAngles }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', /* glsl */ `
         #include <common>
         attribute float aHabitable;
+        attribute float aSpinSlot;
+        uniform vec4 uSpinAngles;
         varying vec3 vHullObjPos;
         varying vec3 vHullObjNormal;
         varying vec3 vHullWorldPos;
@@ -589,14 +639,37 @@ function makeHullMaterial(roughness = 0.48, metalness = 0.54, opts = {}) {
         varying vec3 vHullAxisY;
         varying vec3 vHullAxisZ;
         varying float vHullHabitable;
+        mat3 stRotY(float a) {
+          float c = cos(a), s = sin(a);
+          return mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c);
+        }
+        mat3 stRotX(float a) {
+          float c = cos(a), s = sin(a);
+          return mat3(1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c);
+        }
+      `)
+      .replace('#include <beginnormal_vertex>', /* glsl */ `
+        #include <beginnormal_vertex>
+        vec3 stRawObjNormal = objectNormal;
+        mat3 stSpinM = mat3(1.0);
+        if (aSpinSlot > 0.5) {
+          if (aSpinSlot < 1.5) stSpinM = stRotY(uSpinAngles.x);
+          else if (aSpinSlot < 2.5) stSpinM = stRotY(uSpinAngles.y);
+          else if (aSpinSlot < 3.5) stSpinM = stRotX(uSpinAngles.z);
+          else stSpinM = stRotY(uSpinAngles.w);
+          objectNormal = stSpinM * objectNormal;
+        }
       `)
       .replace('#include <begin_vertex>', /* glsl */ `
         #include <begin_vertex>
         vHullObjPos = position;
-        float stObjNLen = length(objectNormal);
-        vHullObjNormal = stObjNLen > 1e-4 ? objectNormal / stObjNLen : vec3(0.0, 1.0, 0.0);
+        float stObjNLen = length(stRawObjNormal);
+        vHullObjNormal = stObjNLen > 1e-4 ? stRawObjNormal / stObjNLen : vec3(0.0, 1.0, 0.0);
         vHullHabitable = aHabitable;
-        mat3 stObjToView = normalMatrix;
+        if (aSpinSlot > 0.5) {
+          transformed = stSpinM * transformed;
+        }
+        mat3 stObjToView = normalMatrix * stSpinM;
         vec4 stWp = vec4(transformed, 1.0);
         #ifdef USE_INSTANCING
           mat3 stInstM = mat3(instanceMatrix);
@@ -969,65 +1042,58 @@ function buildMeridian() {
   innerRingBatch.ring(0, -36, 0, 16.5, 21, 5.2, 16, C_CARBON, 'y')
 
   const hullMat = makeHullMaterial(0.46, 0.52)
-  const hullMesh = new THREE.Mesh(hull.toGeometry(), hullMat)
+  const hullMesh = new THREE.Mesh(mergeStationHullBatches([
+    { batch: hull, spinSlot: 0 },
+    { batch: outerRingBatch, spinSlot: 1 },
+    { batch: innerRingBatch, spinSlot: 2 }
+  ]), hullMat)
   hullMesh.name = 'meridian_hull'
-
-  const outerRingMesh = new THREE.Mesh(outerRingBatch.toGeometry(), hullMat)
-  outerRingMesh.name = 'meridian_ring_outer'
-
-  const innerRingMesh = new THREE.Mesh(innerRingBatch.toGeometry(), hullMat)
-  innerRingMesh.name = 'meridian_ring_inner'
-
   const emissiveMat = makeEmissiveMaterial(1.38)
   const emissiveMesh = new THREE.Mesh(emissives.toGeometry(false), emissiveMat)
   emissiveMesh.name = 'meridian_emissives'
-
   const fxMesh = fx.finish()
   fxMesh.name = 'meridian_approach_fx'
-
-  // 5. Maintenance drones (8 instances, 1 draw call).
+  // 5. Maintenance drones (8 instances, 1 draw call; culled when sub-pixel > 2.8 km away).
   const droneGeo = createDroneGeometry()
   const droneCount = 8
   const drones = new THREE.InstancedMesh(droneGeo, hullMat, droneCount)
   drones.name = 'meridian_drones'
   drones.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-
-  group.add(hullMesh, outerRingMesh, innerRingMesh, emissiveMesh, fxMesh, drones)
-
+  group.add(hullMesh, emissiveMesh, fxMesh, drones)
   function update(time, dt, opts = {}) {
-    outerRingMesh.rotation.y = time * 0.045
-    innerRingMesh.rotation.y = -time * 0.072
+    hullMat.userData.spinAngles.x = time * 0.045
+    hullMat.userData.spinAngles.y = -time * 0.072
     fxMesh.material.uniforms.uTime.value = time
     const glow = opts.approachGlow ?? (opts.docking ? 1.35 : 0.92)
     fxMesh.material.uniforms.uIntensity.value = glow
-
-    for (let i = 0; i < droneCount; i++) {
-      const a = time * (0.22 + (i % 3) * 0.06) + i * 0.785398
-      const bayPatrol = i < 4
-      if (bayPatrol) {
-        const side = i % 2 === 0 ? 1 : -1
-        const z = 54 + Math.sin(a * 0.9) * 32
-        const x = side * (22 + Math.cos(a * 1.4) * 4.5)
-        const y = Math.sin(a * 1.7 + i) * 7.5
-        _scratchObj.position.set(x, y, z)
-        _scratchObj.rotation.set(0, Math.cos(a * 0.9) > 0 ? Math.PI : 0, Math.sin(a) * 0.12)
-      } else {
-        const r = 34 + (i - 4) * 14
-        const y = -55 + (i - 4) * 38 + Math.sin(a * 1.3) * 6
-        _scratchObj.position.set(Math.cos(a) * r, y, Math.sin(a) * r)
-        _scratchObj.rotation.set(0, -a, 0)
+    const showDrones = !(Number.isFinite(opts.distance) && opts.distance > 2800)
+    drones.visible = showDrones
+    if (showDrones) {
+      for (let i = 0; i < droneCount; i++) {
+        const a = time * (0.22 + (i % 3) * 0.06) + i * 0.785398
+        const bayPatrol = i < 4
+        if (bayPatrol) {
+          const side = i % 2 === 0 ? 1 : -1
+          const z = 54 + Math.sin(a * 0.9) * 32
+          const x = side * (22 + Math.cos(a * 1.4) * 4.5)
+          const y = Math.sin(a * 1.7 + i) * 7.5
+          _scratchObj.position.set(x, y, z)
+          _scratchObj.rotation.set(0, Math.cos(a * 0.9) > 0 ? Math.PI : 0, Math.sin(a) * 0.12)
+        } else {
+          const r = 34 + (i - 4) * 14
+          const y = -55 + (i - 4) * 38 + Math.sin(a * 1.3) * 6
+          _scratchObj.position.set(Math.cos(a) * r, y, Math.sin(a) * r)
+          _scratchObj.rotation.set(0, -a, 0)
+        }
+        _scratchObj.scale.setScalar(1)
+        _scratchObj.updateMatrix()
+        drones.setMatrixAt(i, _scratchObj.matrix)
       }
-      _scratchObj.scale.setScalar(1)
-      _scratchObj.updateMatrix()
-      drones.setMatrixAt(i, _scratchObj.matrix)
+      drones.instanceMatrix.needsUpdate = true
     }
-    drones.instanceMatrix.needsUpdate = true
   }
-
   function dispose() {
     hullMesh.geometry.dispose()
-    outerRingMesh.geometry.dispose()
-    innerRingMesh.geometry.dispose()
     emissiveMesh.geometry.dispose()
     fxMesh.geometry.dispose()
     fxMesh.material.dispose()
@@ -1164,47 +1230,43 @@ function buildSpindle() {
   }
 
   const hullMat = makeHullMaterial(0.45, 0.58)
-  const hullMesh = new THREE.Mesh(hull.toGeometry(), hullMat)
+  const hullMesh = new THREE.Mesh(mergeStationHullBatches([
+    { batch: hull, spinSlot: 0 },
+    { batch: drum, spinSlot: 3 }
+  ]), hullMat)
   hullMesh.name = 'spindle_hull'
-
-  const drumMesh = new THREE.Mesh(drum.toGeometry(), hullMat)
-  drumMesh.name = 'spindle_centrifuge'
-
   const emissiveMat = makeEmissiveMaterial(1.42)
   const emissiveMesh = new THREE.Mesh(emissives.toGeometry(false), emissiveMat)
   emissiveMesh.name = 'spindle_emissives'
-
   const fxMesh = fx.finish()
   fxMesh.name = 'spindle_guides'
-
   const droneGeo = createDroneGeometry()
   const droneCount = 4
   const drones = new THREE.InstancedMesh(droneGeo, hullMat, droneCount)
   drones.name = 'spindle_drones'
   drones.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-
-  group.add(hullMesh, drumMesh, emissiveMesh, fxMesh, drones)
-
+  group.add(hullMesh, emissiveMesh, fxMesh, drones)
   function update(time, dt, opts = {}) {
-    drumMesh.rotation.x = time * 0.085
+    hullMat.userData.spinAngles.z = time * 0.085
     fxMesh.material.uniforms.uTime.value = time
     fxMesh.material.uniforms.uIntensity.value = opts.approachGlow ?? (opts.docking ? 1.35 : 0.95)
-
-    for (let i = 0; i < droneCount; i++) {
-      const a = time * (0.28 + i * 0.05) + i * 1.5707
-      const r = 42 + i * 7
-      _scratchObj.position.set(Math.sin(a * 0.7) * 85, Math.cos(a) * r, Math.sin(a) * r + 24)
-      _scratchObj.rotation.set(0, a, 0)
-      _scratchObj.scale.setScalar(1)
-      _scratchObj.updateMatrix()
-      drones.setMatrixAt(i, _scratchObj.matrix)
+    const showDrones = !(Number.isFinite(opts.distance) && opts.distance > 2800)
+    drones.visible = showDrones
+    if (showDrones) {
+      for (let i = 0; i < droneCount; i++) {
+        const a = time * (0.28 + i * 0.05) + i * 1.5707
+        const r = 42 + i * 7
+        _scratchObj.position.set(Math.sin(a * 0.7) * 85, Math.cos(a) * r, Math.sin(a) * r + 24)
+        _scratchObj.rotation.set(0, a, 0)
+        _scratchObj.scale.setScalar(1)
+        _scratchObj.updateMatrix()
+        drones.setMatrixAt(i, _scratchObj.matrix)
+      }
+      drones.instanceMatrix.needsUpdate = true
     }
-    drones.instanceMatrix.needsUpdate = true
   }
-
   function dispose() {
     hullMesh.geometry.dispose()
-    drumMesh.geometry.dispose()
     emissiveMesh.geometry.dispose()
     fxMesh.geometry.dispose()
     fxMesh.material.dispose()
@@ -1346,47 +1408,43 @@ function buildCairn() {
   emissives.box(0, -124, 0, 3.8, 2.2, 3.8, C_CYAN)
 
   const hullMat = makeHullMaterial(0.54, 0.50)
-  const hullMesh = new THREE.Mesh(hull.toGeometry(), hullMat)
+  const hullMesh = new THREE.Mesh(mergeStationHullBatches([
+    { batch: hull, spinSlot: 0 },
+    { batch: dishBatch, spinSlot: 4 }
+  ]), hullMat)
   hullMesh.name = 'cairn_hull'
-
-  const dishMesh = new THREE.Mesh(dishBatch.toGeometry(), hullMat)
-  dishMesh.name = 'cairn_dish'
-
   const emissiveMat = makeEmissiveMaterial(1.40)
   const emissiveMesh = new THREE.Mesh(emissives.toGeometry(false), emissiveMat)
   emissiveMesh.name = 'cairn_emissives'
-
   const fxMesh = fx.finish()
   fxMesh.name = 'cairn_guides'
-
   const droneGeo = createDroneGeometry()
   const droneCount = 4
   const drones = new THREE.InstancedMesh(droneGeo, hullMat, droneCount)
   drones.name = 'cairn_drones'
   drones.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-
-  group.add(hullMesh, dishMesh, emissiveMesh, fxMesh, drones)
-
+  group.add(hullMesh, emissiveMesh, fxMesh, drones)
   function update(time, dt, opts = {}) {
-    dishMesh.rotation.y = Math.sin(time * 0.14) * 0.45
+    hullMat.userData.spinAngles.w = Math.sin(time * 0.14) * 0.45
     fxMesh.material.uniforms.uTime.value = time
     fxMesh.material.uniforms.uIntensity.value = opts.approachGlow ?? (opts.docking ? 1.35 : 0.95)
-
-    for (let i = 0; i < droneCount; i++) {
-      const a = time * (0.25 + i * 0.05) + i * 1.5707
-      const r = 38 + (i % 2) * 14
-      _scratchObj.position.set(Math.cos(a) * r, -18 + Math.sin(a * 1.3) * 34, Math.sin(a) * r + 14)
-      _scratchObj.rotation.set(0, -a, 0)
-      _scratchObj.scale.setScalar(1)
-      _scratchObj.updateMatrix()
-      drones.setMatrixAt(i, _scratchObj.matrix)
+    const showDrones = !(Number.isFinite(opts.distance) && opts.distance > 2800)
+    drones.visible = showDrones
+    if (showDrones) {
+      for (let i = 0; i < droneCount; i++) {
+        const a = time * (0.25 + i * 0.05) + i * 1.5707
+        const r = 38 + (i % 2) * 14
+        _scratchObj.position.set(Math.cos(a) * r, -18 + Math.sin(a * 1.3) * 34, Math.sin(a) * r + 14)
+        _scratchObj.rotation.set(0, -a, 0)
+        _scratchObj.scale.setScalar(1)
+        _scratchObj.updateMatrix()
+        drones.setMatrixAt(i, _scratchObj.matrix)
+      }
+      drones.instanceMatrix.needsUpdate = true
     }
-    drones.instanceMatrix.needsUpdate = true
   }
-
   function dispose() {
     hullMesh.geometry.dispose()
-    dishMesh.geometry.dispose()
     emissiveMesh.geometry.dispose()
     fxMesh.geometry.dispose()
     fxMesh.material.dispose()

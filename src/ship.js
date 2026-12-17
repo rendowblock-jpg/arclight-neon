@@ -3,6 +3,7 @@ import { getPBRTexturesSync } from './view/pbr-textures.js'
 import { loadGlbSafe } from './view/glb-loader.js'
 import { getCraft, LEGACY } from './world/fleet.js'
 import { applyFleetAO } from './view/fleet-ao.js'
+import { createLosslessPbrBucketMaterial, mergeStandardMeshEntries } from './view/mesh-batch.js'
 import valkyrie from '../assets/models/fleet/07.glb'
 import spearhead from '../assets/models/fleet/03.glb'
 import phantom from '../assets/models/fleet/04.glb'
@@ -599,14 +600,14 @@ function createHardwareBuilder() {
 }
 
 /**
- * 2-stage aerospace thrust-reverser assembly seated flush into both twin ion nacelles:
- *  - Stowed (`airbrake === 0`): completely retracted/hidden so Arclight 07's sleek nacelle shroud
- *    silhouette has zero protruding hardware or thermal bleed.
- *  - Stage 1 (0..0.48): Chrome hydraulic actuator pistons anchored inside the nacelle flank collars
- *    extend +0.82 m aft in exact lockstep with the upper & lower target clamshell buckets.
- *  - Stage 2 (0.22..1.0): Armored titanium/graphite clamshell jaws pivot +/-54 deg inward to
- *    physically cup and choke the ion exhaust stream while dorsal & outboard cascade louvers
- *    flare open +35 deg, exposing recessed plasma deflector vanes and forward-angled spill fans.
+ * Physically seated 2-stage aerospace thrust-reverser assembly integrated flush into both twin ion nacelles:
+ *  - Always physically mounted (zero visible-toggle pop-in/pop-out) in craft-cohesive dark titanium-graphite armor.
+ *  - Stowed (`airbrake === 0`): sleek chamfered deflector sleeves sit flush along the nacelle housing, while
+ *    hydraulic actuator rods and glowing ceramic deflector liners remain occluded inside the shroud cavity.
+ *  - Stage 1 (0..0.52): Flush cowl sleeves glide smoothly aft (+0.82 m) along extending chrome actuator rods.
+ *  - Stage 2 (0.24..1.0): Upper & lower clamshell buckets pivot smoothly +/-50 deg inward to cup and choke the
+ *    ion exhaust stream while flush dorsal & outboard cascade louver doors hinge open +30 deg, revealing
+ *    recessed plasma deflector vanes and forward-angled spill fans.
  */
 function buildAirbrakes(airbrakeUniform, brakeLoadUniform, heatUniform, craft) {
   const b = createHardwareBuilder()
@@ -614,68 +615,78 @@ function buildAirbrakes(airbrakeUniform, brakeLoadUniform, heatUniform, craft) {
   const yAxis = [0, 1, 0]
   const zeroPivot = [0, 0, 0]
 
+  // Craft-cohesive aerospace titanium-graphite finish with subtle per-hull accent trim (no jarring tan blocks).
+  const gunmetal = 0x3b434f
+  const titanium = 0x56606e
+  const darkSteel = 0x262c35
+  const chromeRod = 0x9aa6b5
+  const accentHex = new THREE.Color(craft?.tint || "#ffb849")
+    .lerp(new THREE.Color(0x28303b), 0.34)
+    .getHex()
+  const linerBase = 0x1e242c
+
   for (const s of [1, -1]) {
     const nx = 3.43 * s
 
-    // 1. UPPER TARGET-TYPE CLAMSHELL THRUST-REVERSER BUCKET (slides aft +0.82 m, cups +54 deg behind nozzle)
-    const topPivot = [nx, 0.88, 5.26]
-    const topSlide = [0, -0.20, 0.82]
-    // Brushed titanium outer shell (high-contrast silver/chalk reads crisply against deep space)
-    b.box(nx, 0.92, 5.24, 2.52, 0.12, 0.92, silver, topPivot, xAxis, 0.94, 0, chalk, carbon, topSlide)
-    // Structural spine ribs across outer titanium shell
-    for (const dx of [-0.84, 0, 0.84]) {
-      b.box(nx + dx, 0.99, 5.22, 0.15, 0.06, 0.80, steel, topPivot, xAxis, 0.94, 0, alloy, carbon, topSlide)
+    // 1. UPPER FLUSH-SEATED TARGET CLAMSHELL SLEEVE (stows flush on nacelle top, slides aft +0.82 m, cups +50 deg)
+    const topPivot = [nx, 0.80, 5.14]
+    const topSlide = [0, -0.14, 0.82]
+    // Tapered low-profile outer titanium-graphite cowl sleeve + chamfered crown spine
+    b.box(nx, 0.835, 4.96, 2.04, 0.068, 0.78, gunmetal, topPivot, xAxis, 0.88, 0, titanium, darkSteel, topSlide)
+    b.box(nx, 0.875, 4.94, 1.56, 0.036, 0.70, darkSteel, topPivot, xAxis, 0.88, 0, gunmetal, darkSteel, topSlide)
+    for (const dx of [-0.68, 0, 0.68]) {
+      b.box(nx + dx, 0.892, 4.96, 0.11, 0.036, 0.68, darkSteel, topPivot, xAxis, 0.88, 0, titanium, darkSteel, topSlide)
     }
-    // Signature Arclight orange hazard trailing lip trim
-    b.box(nx, 0.965, 5.62, 2.40, 0.05, 0.16, gold, topPivot, xAxis, 0.94, 0, gold, carbon, topSlide)
-    // Forged side trunnion hinge arms wrapping nozzle flanks to meet hydraulic piston clevis
-    for (const sideArm of [-1.31, 1.31]) {
-      b.box(nx + sideArm, 0.62, 5.32, 0.13, 0.58, 0.52, steel, topPivot, xAxis, 0.94, 0, alloy, carbon, topSlide)
+    // Subtle craft-matched trailing lip trim (flush beveled edge)
+    b.box(nx, 0.862, 5.30, 1.92, 0.034, 0.11, accentHex, topPivot, xAxis, 0.88, 0, accentHex, darkSteel, topSlide)
+    // Slim forged side trunnion hinge arms tucked flush along nozzle flanks
+    for (const sideArm of [-1.08, 1.08]) {
+      b.box(nx + sideArm, 0.56, 5.06, 0.085, 0.46, 0.36, darkSteel, topPivot, xAxis, 0.88, 0, gunmetal, darkSteel, topSlide)
     }
-    // Inner glowing ceramic plasma-deflector liner (extraVal = 1.0)
-    b.box(nx, 0.845, 5.24, 2.28, 0.05, 0.84, carbon, topPivot, xAxis, 0.94, 1.0, carbon, gold, topSlide)
+    // Recessed inner ceramic plasma-deflector liner (extraVal = 1.0 — occluded under cowl when stowed)
+    b.box(nx, 0.785, 4.96, 1.84, 0.038, 0.68, linerBase, topPivot, xAxis, 0.88, 1.0, linerBase, accentHex, topSlide)
 
-    // 2. LOWER TARGET-TYPE CLAMSHELL THRUST-REVERSER BUCKET (mirror: slides aft +0.82 m, cups -54 deg upward)
-    const botPivot = [nx, -0.96, 5.26]
-    const botSlide = [0, 0.20, 0.82]
-    b.box(nx, -1.00, 5.24, 2.52, 0.12, 0.92, silver, botPivot, xAxis, -0.94, 0, carbon, chalk, botSlide)
-    for (const dx of [-0.84, 0, 0.84]) {
-      b.box(nx + dx, -1.07, 5.22, 0.15, 0.06, 0.80, steel, botPivot, xAxis, -0.94, 0, carbon, alloy, botSlide)
+    // 2. LOWER FLUSH-SEATED TARGET CLAMSHELL SLEEVE (mirror: slides aft +0.82 m, cups -50 deg upward)
+    const botPivot = [nx, -0.87, 5.14]
+    const botSlide = [0, 0.14, 0.82]
+    b.box(nx, -0.905, 4.96, 2.04, 0.068, 0.78, gunmetal, botPivot, xAxis, -0.88, 0, darkSteel, titanium, botSlide)
+    b.box(nx, -0.945, 4.94, 1.56, 0.036, 0.70, darkSteel, botPivot, xAxis, -0.88, 0, darkSteel, gunmetal, botSlide)
+    for (const dx of [-0.68, 0, 0.68]) {
+      b.box(nx + dx, -0.962, 4.96, 0.11, 0.036, 0.68, darkSteel, botPivot, xAxis, -0.88, 0, darkSteel, titanium, botSlide)
     }
-    b.box(nx, -1.045, 5.62, 2.40, 0.05, 0.16, gold, botPivot, xAxis, -0.94, 0, carbon, gold, botSlide)
-    for (const sideArm of [-1.31, 1.31]) {
-      b.box(nx + sideArm, -0.70, 5.32, 0.13, 0.58, 0.52, steel, botPivot, xAxis, -0.94, 0, carbon, alloy, botSlide)
+    b.box(nx, -0.932, 5.30, 1.92, 0.034, 0.11, accentHex, botPivot, xAxis, -0.88, 0, darkSteel, accentHex, botSlide)
+    for (const sideArm of [-1.08, 1.08]) {
+      b.box(nx + sideArm, -0.63, 5.06, 0.085, 0.46, 0.36, darkSteel, botPivot, xAxis, -0.88, 0, darkSteel, gunmetal, botSlide)
     }
-    b.box(nx, -0.925, 5.24, 2.28, 0.05, 0.84, carbon, botPivot, xAxis, -0.94, 1.0, gold, carbon, botSlide)
+    b.box(nx, -0.855, 4.96, 1.84, 0.038, 0.68, linerBase, botPivot, xAxis, -0.88, 1.0, accentHex, linerBase, botSlide)
 
     // 3. TELESCOPING CHROME HYDRAULIC ACTUATOR RODS (extraVal = 4.0)
-    // Forward end stays anchored inside nacelle shroud collar (z = 4.31..5.13 -> 5.13..6.31)
-    // while aft end travels in exact +0.82 m lockstep with the clamshell trunnion clevis (zero gap!).
-    for (const sideArm of [-1.31, 1.31]) {
-      b.box(nx + sideArm, 0.36, 4.90, 0.088, 0.088, 1.18, silver, zeroPivot, xAxis, 0, 4.0, chalk, alloy, [0, 0, 0.82])
-      b.box(nx + sideArm, -0.44, 4.90, 0.088, 0.088, 1.18, silver, zeroPivot, xAxis, 0, 4.0, alloy, chalk, [0, 0, 0.82])
+    // Stowed completely inside nacelle flank sleeve (z = 4.02..4.98), gliding smoothly aft +0.82 m with trunnions.
+    for (const sideArm of [-1.06, 1.06]) {
+      b.box(nx + sideArm, 0.32, 4.50, 0.066, 0.066, 0.96, chromeRod, zeroPivot, xAxis, 0, 4.0, titanium, darkSteel, [0, 0, 0.82])
+      b.box(nx + sideArm, -0.39, 4.50, 0.066, 0.066, 0.96, chromeRod, zeroPivot, xAxis, 0, 4.0, darkSteel, titanium, [0, 0, 0.82])
     }
 
-    // 4. DORSAL & OUTBOARD CASCADE REVERSER LOUVER DOORS (extraVal = 2.0) + RECESSED GLOWING CASCADE VANES (extraVal = 3.0)
-    const dorsalPivot = [nx, 0.92, 4.08]
-    b.box(nx, 0.955, 4.41, 1.94, 0.08, 0.66, chalk, dorsalPivot, xAxis, -0.62, 2.0, pearl, steel)
-    b.box(nx, 0.99, 4.66, 1.86, 0.038, 0.13, gold, dorsalPivot, xAxis, -0.62, 2.0, gold, carbon)
+    // 4. FLUSH DORSAL & OUTBOARD CASCADE REVERSER LOUVER DOORS (extraVal = 2.0) + RECESSED VANES (extraVal = 3.0)
+    const dorsalPivot = [nx, 0.81, 3.92]
+    b.box(nx, 0.832, 4.22, 1.62, 0.052, 0.56, gunmetal, dorsalPivot, xAxis, -0.52, 2.0, titanium, darkSteel)
+    b.box(nx, 0.852, 4.44, 1.54, 0.026, 0.09, accentHex, dorsalPivot, xAxis, -0.52, 2.0, accentHex, darkSteel)
     for (let v = 0; v < 3; v++) {
-      b.box(nx, 0.88, 4.21 + v * 0.17, 1.74, 0.045, 0.095, carbon, zeroPivot, xAxis, 0, 3.0, ion, carbon)
+      b.box(nx, 0.775, 4.05 + v * 0.145, 1.44, 0.034, 0.08, linerBase, zeroPivot, xAxis, 0, 3.0, ion, linerBase)
     }
 
-    const sidePivot = [4.72 * s, -0.04, 4.14]
-    b.box(4.76 * s, -0.04, 4.49, 0.09, 1.18, 0.70, chalk, sidePivot, yAxis, 0.62 * s, 2.0, pearl, steel)
-    b.box(4.79 * s, -0.04, 4.74, 0.04, 1.10, 0.13, gold, sidePivot, yAxis, 0.62 * s, 2.0, gold, carbon)
+    const sidePivot = [4.54 * s, -0.04, 3.98]
+    b.box(4.565 * s, -0.04, 4.28, 0.056, 0.96, 0.58, gunmetal, sidePivot, yAxis, 0.52 * s, 2.0, titanium, darkSteel)
+    b.box(4.585 * s, -0.04, 4.50, 0.028, 0.88, 0.09, accentHex, sidePivot, yAxis, 0.52 * s, 2.0, accentHex, darkSteel)
     for (let v = 0; v < 3; v++) {
-      b.box(4.68 * s, -0.04, 4.28 + v * 0.17, 0.045, 0.98, 0.09, carbon, zeroPivot, yAxis, 0, 3.0, ion, carbon)
+      b.box(4.49 * s, -0.04, 4.10 + v * 0.145, 0.034, 0.80, 0.08, linerBase, zeroPivot, yAxis, 0, 3.0, ion, linerBase)
     }
   }
 
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    metalness: 0.44,
-    roughness: 0.34
+    metalness: 0.74,
+    roughness: 0.30
   })
   mat.customProgramCacheKey = () => 'arclight-airbrake-v3'
   mat.onBeforeCompile = shader => {
@@ -692,14 +703,15 @@ function buildAirbrakes(airbrakeUniform, brakeLoadUniform, heatUniform, craft) {
       attribute float aExtra;
       varying float vPartKind;
       varying vec2 vPanelUv;
-      vec3 rotAround(vec3 v, vec3 k, float a) {
+      vec3 rotAround(vec3 v, vec3 axis, float a) {
+        vec3 k = normalize(axis);
         float c = cos(a), s = sin(a);
         return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c);
       }
       float computeAngle(float b, float extra, float maxA) {
         if (extra > 2.5) return 0.0;
-        if (extra > 1.5) return smoothstep(0.10, 0.88, b) * maxA;
-        return smoothstep(0.22, 1.0, b) * maxA;
+        if (extra > 1.5) return smoothstep(0.14, 0.90, b) * maxA;
+        return smoothstep(0.24, 1.0, b) * maxA;
       }
     ` + shader.vertexShader
       .replace('#include <beginnormal_vertex>', `
@@ -713,8 +725,8 @@ function buildAirbrakes(airbrakeUniform, brakeLoadUniform, heatUniform, craft) {
         #include <begin_vertex>
         vPartKind = aExtra;
         vPanelUv = position.xz * 0.35 + position.xy * 0.25;
-        float slideT = smoothstep(0.0, 0.48, uAirbrake);
-        float swingT = smoothstep(0.22, 1.0, uAirbrake);
+        float slideT = smoothstep(0.0, 0.52, uAirbrake);
+        float swingT = smoothstep(0.24, 1.0, uAirbrake);
         float angP = computeAngle(uAirbrake, aExtra, aAxisAngle.w);
         vec3 offset = vec3(aSlide.x * slideT, aSlide.y * swingT, aSlide.z * slideT);
         vec3 pLocal = transformed;
@@ -735,27 +747,27 @@ function buildAirbrakes(airbrakeUniform, brakeLoadUniform, heatUniform, craft) {
         #include <color_fragment>
         vec3 skinTex = texture2D(uSkinAlb, vPanelUv).rgb;
         float grain = dot(skinTex, vec3(0.2126, 0.7152, 0.0722));
-        diffuseColor.rgb *= (0.88 + 0.24 * grain);
+        diffuseColor.rgb *= (0.86 + 0.26 * grain);
       `)
       .replace('#include <emissivemap_fragment>', `
         #include <emissivemap_fragment>
         float loadBoost = 0.55 + 1.05 * uBrakeLoad;
-        float activeBrake = smoothstep(0.08, 0.45, uAirbrake);
-        vec3 thermalSoak = vec3(1.15, 0.38, 0.08) * uHeat * activeBrake * 0.48;
+        float activeBrake = smoothstep(0.14, 0.55, uAirbrake);
+        vec3 thermalSoak = vec3(1.15, 0.38, 0.08) * uHeat * activeBrake * 0.44;
         if (vPartKind > 0.5 && vPartKind < 1.5) {
-          float glow = smoothstep(0.16, 0.90, uAirbrake) * loadBoost;
+          float glow = smoothstep(0.22, 0.92, uAirbrake) * loadBoost;
           vec3 plasmaBounce = mix(vec3(0.26, 0.84, 1.25), vec3(0.88, 0.99, 1.42), clamp(uBrakeLoad, 0.0, 1.0));
           vec3 heatEdge = vec3(1.18, 0.48, 0.12) * (0.34 * uBrakeLoad);
-          totalEmissiveRadiance += (plasmaBounce + heatEdge) * glow * 1.28 + thermalSoak;
+          totalEmissiveRadiance += (plasmaBounce + heatEdge) * glow * 1.24 + thermalSoak;
         }
         if (vPartKind > 2.5 && vPartKind < 3.5) {
-          float ventGlow = smoothstep(0.12, 0.80, uAirbrake) * loadBoost;
-          totalEmissiveRadiance += mix(vec3(0.22, 0.82, 1.32), vec3(0.95, 0.99, 1.48), uBrakeLoad) * ventGlow * 1.62 + thermalSoak;
+          float ventGlow = smoothstep(0.18, 0.86, uAirbrake) * loadBoost;
+          totalEmissiveRadiance += mix(vec3(0.22, 0.82, 1.32), vec3(0.95, 0.99, 1.48), uBrakeLoad) * ventGlow * 1.55 + thermalSoak;
         }
       `)
   }
   const mesh = b.finish(mat)
-  // Transform both the vertex and its hinge so buckets stay seated on each exhaust.
+  // Transform both the vertex and its hinge so flush buckets stay seated on each craft's exact nacelle contour.
   const attrs = mesh.geometry.attributes
   const [spacing, tail, width, height] = craft.drive
   for (const a of [attrs.position, attrs.aPivot]) {
@@ -768,7 +780,8 @@ function buildAirbrakes(airbrakeUniform, brakeLoadUniform, heatUniform, craft) {
   attrs.aSlide.applyMatrix3(new THREE.Matrix3().set(1,0,0, 0,height/.9,0, 0,0,1))
   mesh.geometry.computeBoundingSphere()
   mesh.name = 'Thrust reverser clamshells & cascade vents'
-  mesh.visible = false
+  // Permanently seated flush on the twin nacelles (never pops in/out of visibility).
+  mesh.visible = true
   return mesh
 }
 
@@ -1257,6 +1270,170 @@ function panelGeometry(source) {
   return geo
 }
 
+
+const _shipTmpColor = new THREE.Color()
+
+// Merge Glow + Burn into 1 unlit ShaderMaterial draw call (aBurn=1 scales by uBurnScale).
+function mergeFleetGlowBurn(glowMesh, burnMesh, burnScaleUniform) {
+  const parts = []
+  if (glowMesh?.geometry) parts.push({ mesh: glowMesh, isBurn: 0 })
+  if (burnMesh?.geometry) parts.push({ mesh: burnMesh, isBurn: 1 })
+  let totalVerts = 0
+  const prepared = parts.map(({ mesh, isBurn }) => {
+    const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone()
+    g.applyMatrix4(mesh.matrixWorld)
+    const count = g.attributes.position.count
+    totalVerts += count
+    return { g, count, isBurn }
+  })
+  const pos = new Float32Array(totalVerts * 3)
+  const col = new Float32Array(totalVerts * 3)
+  const burnFlag = new Float32Array(totalVerts)
+  let off = 0
+  for (let i = 0; i < prepared.length; i++) {
+    const { g, count, isBurn } = prepared[i]
+    const pAttr = g.attributes.position
+    const cAttr = g.attributes.color
+    for (let v = 0; v < count; v++) {
+      const i3 = (off + v) * 3
+      pos[i3] = pAttr.getX(v)
+      pos[i3 + 1] = pAttr.getY(v)
+      pos[i3 + 2] = pAttr.getZ(v)
+      if (cAttr) {
+        _shipTmpColor.fromBufferAttribute(cAttr, v)
+        col[i3] = _shipTmpColor.r
+        col[i3 + 1] = _shipTmpColor.g
+        col[i3 + 2] = _shipTmpColor.b
+      } else {
+        col[i3] = 1; col[i3 + 1] = 1; col[i3 + 2] = 1
+      }
+      burnFlag[off + v] = isBurn
+    }
+    off += count
+    g.dispose()
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3))
+  geo.setAttribute('aBurn', new THREE.BufferAttribute(burnFlag, 1))
+  geo.computeBoundingSphere()
+  const mat = new THREE.ShaderMaterial({
+    toneMapped: false,
+    uniforms: { uBurnScale: burnScaleUniform },
+    vertexShader: /* glsl */ `
+      attribute vec3 color;
+      attribute float aBurn;
+      varying vec3 vColor;
+      varying float vBurn;
+      void main() {
+        vColor = color;
+        vBurn = aBurn;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uBurnScale;
+      varying vec3 vColor;
+      varying float vBurn;
+      void main() {
+        float sc = mix(1.0, uBurnScale, step(0.5, vBurn));
+        gl_FragColor = vec4(vColor * sc, 1.0);
+        #include <colorspace_fragment>
+      }
+    `
+  })
+  const mesh = new THREE.Mesh(geo, mat)
+  mesh.name = 'GlowBurn'
+  return mesh
+}
+
+// Merge 09/12's 4 articulated harvester jaws into 1 GPU-pivoted MeshStandardMaterial call.
+function mergeFleetJaws(jawMeshes, jawSpec, jawAngleUniform) {
+  const [jx, jy, jz] = jawSpec
+  let totalVerts = 0
+  const prepared = jawMeshes.map(mesh => {
+    const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone()
+    g.applyMatrix4(mesh.matrixWorld)
+    if (!g.attributes.normal) g.computeVertexNormals()
+    const px = mesh.name.startsWith('Left') ? -jx : jx
+    const sign = mesh.name.endsWith('Outer') ? -1 : 1
+    const count = g.attributes.position.count
+    totalVerts += count
+    return { g, count, px, py: jy, pz: jz, sign }
+  })
+  const pos = new Float32Array(totalVerts * 3)
+  const nrm = new Float32Array(totalVerts * 3)
+  const col = new Float32Array(totalVerts * 3)
+  const piv = new Float32Array(totalVerts * 4)
+  let off = 0
+  for (let i = 0; i < prepared.length; i++) {
+    const { g, count, px, py, pz, sign } = prepared[i]
+    const pAttr = g.attributes.position
+    const nAttr = g.attributes.normal
+    const cAttr = g.attributes.color
+    for (let v = 0; v < count; v++) {
+      const i3 = (off + v) * 3
+      const i4 = (off + v) * 4
+      pos[i3] = pAttr.getX(v)
+      pos[i3 + 1] = pAttr.getY(v)
+      pos[i3 + 2] = pAttr.getZ(v)
+      nrm[i3] = nAttr.getX(v)
+      nrm[i3 + 1] = nAttr.getY(v)
+      nrm[i3 + 2] = nAttr.getZ(v)
+      if (cAttr) {
+        _shipTmpColor.fromBufferAttribute(cAttr, v)
+        col[i3] = _shipTmpColor.r
+        col[i3 + 1] = _shipTmpColor.g
+        col[i3 + 2] = _shipTmpColor.b
+      } else {
+        col[i3] = 1; col[i3 + 1] = 1; col[i3 + 2] = 1
+      }
+      piv[i4] = px; piv[i4 + 1] = py; piv[i4 + 2] = pz; piv[i4 + 3] = sign
+    }
+    off += count
+    g.dispose()
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3))
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3))
+  geo.setAttribute('aJawPivot', new THREE.BufferAttribute(piv, 4))
+  geo.computeBoundingSphere()
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .42, metalness: .37 })
+  mat.customProgramCacheKey = () => 'arclight-fleet-jaws-v1'
+  mat.onBeforeCompile = shader => {
+    shader.uniforms.uJawAngle = jawAngleUniform
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', /* glsl */ `
+        #include <common>
+        attribute vec4 aJawPivot;
+        uniform float uJawAngle;
+      `)
+      .replace('#include <beginnormal_vertex>', /* glsl */ `
+        #include <beginnormal_vertex>
+        float jawA = uJawAngle * aJawPivot.w;
+        float jawC = cos(jawA), jawS = sin(jawA);
+        objectNormal = vec3(
+          objectNormal.x * jawC + objectNormal.z * jawS,
+          objectNormal.y,
+          -objectNormal.x * jawS + objectNormal.z * jawC
+        );
+      `)
+      .replace('#include <begin_vertex>', /* glsl */ `
+        #include <begin_vertex>
+        vec3 jawRel = transformed - aJawPivot.xyz;
+        transformed = aJawPivot.xyz + vec3(
+          jawRel.x * jawC + jawRel.z * jawS,
+          jawRel.y,
+          -jawRel.x * jawS + jawRel.z * jawC
+        );
+      `)
+  }
+  const mesh = new THREE.Mesh(geo, mat)
+  mesh.name = 'FleetJaws'
+  return mesh
+}
+
 const models = { '07':valkyrie, '03':spearhead, '04':phantom, '09':vanguard, '12':reclaimer, classic:mk4HeroGlbUrl }
 
 export function createShip(craft = getCraft()) {
@@ -1282,7 +1459,10 @@ export function createShip(craft = getCraft()) {
   group.add(...hullMeshes, airbrakes, landingGear, drives, searchlight)
 
   const jaws = []
+  let hasBatchedJaws = false
   let burn = null
+  const burnScaleUniform = { value: 1.0 }
+  const jawAngleUniform = { value: 0.0 }
   let grip = 0
   const model = models[craft.id]
   let heroModel = null
@@ -1317,22 +1497,35 @@ export function createShip(craft = getCraft()) {
         if (craft !== LEGACY) {
           const shell = root.getObjectByName('Shell')
           const glass = root.getObjectByName('Glass')
-          burn = root.getObjectByName('Burn')
-          if (!shell || !glass || !burn) throw new Error('Incomplete airframe mesh')
+          const glow = root.getObjectByName('Glow')
+          const burnMesh = root.getObjectByName('Burn')
+          if (!shell || !glass || !burnMesh) throw new Error('Incomplete airframe mesh')
+          root.updateMatrixWorld(true)
           const metal = new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.42, metalness:.37 })
+          const rawJaws = []
           root.traverse(mesh=>{
             if (!mesh.isMesh) return
             mesh.material = metal
-            if (mesh.name === 'Glow' || mesh.name === 'Burn') {
-              mesh.material = new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false})
-            }
             if (craft.jaw && /^(Left|Right)(Outer|Inner)$/.test(mesh.name)) {
-              const [x,y,z] = craft.jaw
-              mesh.position.set(mesh.name.startsWith('Left') ? -x : x,y,z)
-              mesh.geometry.translate(-mesh.position.x,-y,-z)
-              jaws.push(mesh)
+              rawJaws.push(mesh)
             }
           })
+          // Merge Glow + Burn into 1 draw call across all 5 fleet hulls (-1 call/ship).
+          const glowBurn = mergeFleetGlowBurn(glow, burnMesh, burnScaleUniform)
+          if (glow?.parent) { glow.parent.remove(glow); glow.geometry.dispose() }
+          if (burnMesh.parent) { burnMesh.parent.remove(burnMesh); burnMesh.geometry.dispose() }
+          root.add(glowBurn)
+          burn = glowBurn
+          // Merge 09/12's 4 articulated harvester jaws into 1 GPU-pivoted call (-3 calls).
+          if (rawJaws.length > 0 && craft.jaw) {
+            const mergedJaws = mergeFleetJaws(rawJaws, craft.jaw, jawAngleUniform)
+            for (let i = 0; i < rawJaws.length; i++) {
+              rawJaws[i].parent?.remove(rawJaws[i])
+              rawJaws[i].geometry.dispose()
+            }
+            root.add(mergedJaws)
+            hasBatchedJaws = true
+          }
           applyFleetAO(craft.id,shell.geometry)
           shell.geometry = panelGeometry(shell.geometry)
           shell.material = new THREE.MeshStandardMaterial({vertexColors:true,roughness:.42})
@@ -1391,6 +1584,38 @@ export function createShip(craft = getCraft()) {
             }
           }
         })
+        // Collapse static untextured Legacy Mk-IV hull primitives into 1 lossless PBR bucket
+        // while keeping Upgrade_* groups, textured livery decks, and animated thruster grids intact.
+        root.updateMatrixWorld(true)
+        const isUpgradeDescendant = obj => {
+          let cur = obj
+          while (cur && cur !== root) {
+            if (cur.name && cur.name.startsWith('Upgrade_')) return true
+            cur = cur.parent
+          }
+          return false
+        }
+        const mergeEntries = []
+        const mergeNodes = []
+        root.traverse(child => {
+          if (!child.isMesh || !child.material || isUpgradeDescendant(child)) return
+          const m = child.material
+          if (!m.isMeshStandardMaterial || m.transparent || m.map || m.normalMap || m.emissiveMap) return
+          if (thrusterGridMats.includes(m)) return
+          mergeEntries.push({ geometry: child.geometry, material: m, matrix: child.matrixWorld.clone() })
+          mergeNodes.push(child)
+        })
+        if (mergeEntries.length > 1) {
+          const mergedGeo = mergeStandardMeshEntries(mergeEntries)
+          const mergedMat = createLosslessPbrBucketMaterial(1.65)
+          const mergedMesh = new THREE.Mesh(mergedGeo, mergedMat)
+          mergedMesh.name = 'ArclightMk4_MergedHull'
+          for (let i = 0; i < mergeNodes.length; i++) {
+            mergeNodes[i].parent?.remove(mergeNodes[i])
+            mergeNodes[i].geometry.dispose()
+          }
+          root.add(mergedMesh)
+        }
         upgradeNodes = {
           siphonBase: root.getObjectByName('Upgrade_SiphonPods_Base') || null,
           siphonLv1: root.getObjectByName('Upgrade_SiphonPods_Lv1') || null,
@@ -1425,10 +1650,11 @@ export function createShip(craft = getCraft()) {
     const k = dt > 0 ? 1 - Math.exp(-10 * dt) : 1
     // Articulated 2-stage target-clamshell thrust reversers + cascade vents (weighted hydraulic damping)
     const targetBrake = Math.max(0, Math.min(1, extras?.airbrake || 0))
-    const brakeRate = targetBrake > airbrakeUniform.value ? 6.4 : 4.8
+    // Weighted hydraulic actuator inertia (smooth continuous glide out of & back into flush nacelle housings)
+    const brakeRate = targetBrake > airbrakeUniform.value ? 4.4 : 3.2
     airbrakeUniform.value += (targetBrake - airbrakeUniform.value) * (dt > 0 ? 1 - Math.exp(-brakeRate * dt) : 1)
     const brakeOpen = airbrakeUniform.value
-    airbrakes.visible = brakeOpen > 0.004
+    airbrakes.visible = true
 
     // Velocity-coupled braking load: roaring spill plumes at speed, calm standby vent glow once stopped
     const speedMps = extras?.speed ?? (throttle01 * 680)
@@ -1585,11 +1811,14 @@ export function createShip(craft = getCraft()) {
     uniforms.rcs2.value.set(rcsSmooth[8], rcsSmooth[9], rcsSmooth[10], rcsSmooth[11])
 
     if (extras?.upgrades) applyUpgradeVisibility(extras.upgrades)
-    if (burn) burn.material.color.setScalar((1.01 + effectivePower*.43 + uniforms.surge.value*.78)*(1-.7*uniforms.choke.value))
-    if (jaws.length) {
-      grip += ((extras.siphoning ? 1 : 0)-grip)*k
-      for (let i=0; i<jaws.length; i++) {
-        jaws[i].rotation.y = (jaws[i].name.endsWith('Outer') ? -1 : 1)*grip*.31
+    if (burn) {
+      burnScaleUniform.value = (1.01 + effectivePower * .43 + uniforms.surge.value * .78) * (1 - .7 * uniforms.choke.value)
+    }
+    if (hasBatchedJaws || jaws.length) {
+      grip += ((extras.siphoning ? 1 : 0) - grip) * k
+      jawAngleUniform.value = grip * .31
+      for (let i = 0; i < jaws.length; i++) {
+        jaws[i].rotation.y = (jaws[i].name.endsWith('Outer') ? -1 : 1) * grip * .31
       }
     }
     if (thrusterGridMats.length > 0) {

@@ -33,6 +33,7 @@ uniform sampler2D stars;
 uniform vec3 sun;
 uniform float time;
 uniform int sector;
+uniform vec3 uCamPos;
 varying vec3 vDir;
 
 const float PI = 3.14159265359;
@@ -113,23 +114,38 @@ void main() {
   vec3 bandTint = sector == 1
     ? vec3(0.0052, 0.0031, 0.0016)
     : (sector == 2 ? vec3(0.0064, 0.0018, 0.0070) : vec3(0.0014, 0.0040, 0.0096));
+  // Layered foreground volumetric dust veil that shifts smoothly with 3D camera translation so open space never feels like a flat wallpaper.
+  vec3 camShift = uCamPos * 2.6e-5;
+  vec3 rNear = normalize(r - camShift * 0.22);
+  vec3 grNear0 = vec3(rNear.x * GAL_COS + rNear.y * GAL_SIN, -rNear.x * GAL_SIN + rNear.y * GAL_COS, rNear.z);
+  vec3 grNear = vec3(grNear0.x, grNear0.y * PIT_COS - grNear0.z * PIT_SIN, grNear0.y * PIT_SIN + grNear0.z * PIT_COS);
+  float nearFilA = cosmicFilament(grNear * 1.65 + camShift * 2.2);
+  float nearFilB = cosmicFilament(grNear * 2.95 - camShift * 3.6 + vec3(float(sector) * 1.7));
+  float veil = smoothstep(0.40, 0.88, nearFilA * 0.62 + nearFilB * 0.38);
+  vec3 veilTint = sector == 1
+    ? vec3(0.016, 0.010, 0.006)
+    : (sector == 2 ? vec3(0.018, 0.006, 0.020) : vec3(0.005, 0.012, 0.024));
+
   bg *= 0.68;
   bg += bandTint * band * (0.70 + 0.30 * fil);
+  bg += veilTint * veil * (0.38 + 0.62 * band);
 
-  // Crisp solar photosphere + warm golden corona + delicate horizontal anamorphic lens streak.
+  // Crisp solar photosphere + warm golden corona + angularly-gated anamorphic lens streak (zero frozen horizon line in open space).
   vec3 dx = mat3(viewMatrix) * (r - sun);
   float d = length(r - sun);
-  float visibility = smoothstep(-0.10, 0.10, dot(r, sun));
+  float sunDot = dot(r, sun);
+  float visibility = smoothstep(-0.10, 0.10, sunDot);
+  float sunCone = smoothstep(0.96, 0.999, sunDot);
 
   vec3 corona = sunTint * (0.038 / (0.042 + d) * exp(-d * 3.0) + 0.56 * exp(-d * 12.0));
   float photosphere = 1.0 - smoothstep(0.0085, 0.0175, d);
   corona += vec3(1.0, 0.93, 0.80) * (1.35 * exp(-d * 42.0) + 0.65 * exp(-d * 18.0) + 4.8 * photosphere);
 
-  // Delicate horizontal anamorphic optical streak (warm gold + thin blue diffraction core).
-  float streakH = exp(-abs(dx.y) * 320.0) * exp(-d * 3.8);
-  float streakCore = exp(-abs(dx.y) * 1020.0) * exp(-d * 2.8);
-  corona += vec3(1.0, 0.70, 0.36) * streakH * 0.56;
-  corona += vec3(0.46, 0.68, 1.0) * streakCore * 0.32;
+  // Delicate horizontal anamorphic optical streak strictly gated to the forward solar cone.
+  float streakH = exp(-abs(dx.y) * 145.0) * exp(-d * 24.0) * sunCone;
+  float streakCore = exp(-abs(dx.y) * 320.0) * exp(-d * 22.0) * sunCone;
+  corona += vec3(1.0, 0.72, 0.40) * streakH * 0.22;
+  corona += vec3(0.52, 0.72, 1.0) * streakCore * 0.12;
 
   // Ultra-subtle optical shimmer on inner corona.
   float shimmer = 0.96 + 0.04 * sin(time * 0.7 + atan(dx.y, dx.x + 1e-5) * 6.0);
@@ -151,6 +167,7 @@ void main() {
 const STARS_VERTEX_SHADER = `
 attribute vec3 light;
 uniform vec3 sun;
+uniform vec3 uCamPos;
 uniform float scale;
 uniform float time;
 varying vec3 vColor;
@@ -158,7 +175,11 @@ varying float vCoreExp;
 varying float vHaloAmp;
 
 void main() {
-  vec3 p = mat3(viewMatrix) * position;
+  // Subtle 3D parallax depth shift for brighter foreground stars as the ship traverses a sector.
+  float nearStar = smoothstep(0.60, 1.0, light.z);
+  float pScale = nearStar * (0.9e-5 + 1.5e-5 * max(light.x, 1e-4));
+  vec3 starDir = normalize(position - uCamPos * pScale);
+  vec3 p = mat3(viewMatrix) * starDir;
   gl_Position = projectionMatrix * vec4(p, 1.0);
   gl_Position.z = gl_Position.w;
 
@@ -251,6 +272,7 @@ export async function createSky(scene) {
   const skyUniforms = {
     stars: { value: useSharedNebula ? pbrNebula : loaded.stars },
     sun: { value: SECTOR_SUN_DIRS[0].clone() },
+    uCamPos: { value: new T.Vector3() },
     time: { value: 0 },
     sector: { value: 0 }
   }
@@ -294,6 +316,7 @@ export async function createSky(scene) {
 
   const starUniforms = {
     sun: skyUniforms.sun,
+    uCamPos: skyUniforms.uCamPos,
     scale: { value: 1 },
     time: skyUniforms.time
   }
@@ -316,12 +339,13 @@ export async function createSky(scene) {
 
   // Backward-compatible update function: sky(sector, time, height, hideMoon = false)
   // Zero per-frame allocations.
-  const updateSky = (sector, time, height, _hideMoon = false) => {
+  const updateSky = (sector, time, height, _hideMoon = false, camPos = null) => {
     const safeSector = sector === 1 ? 1 : sector === 2 ? 2 : 0
     skyUniforms.sector.value = safeSector
     skyUniforms.time.value = time
     starUniforms.scale.value = Math.min(1.8, (height || 768) / 800)
     skyUniforms.sun.value.copy(SECTOR_SUN_DIRS[safeSector])
+    if (camPos) skyUniforms.uCamPos.value.copy(camPos)
   }
 
   // Expose already-loaded planet textures for zero-duplicate-download sharing with src/view/planets.js.

@@ -1,0 +1,32 @@
+# Session Checkpoint — 2026-12-17 Priority 1 & Flight-Feel Cloud Delivery (Merged to `main`)
+
+- **Active Task IDs & Scope:** Priority 1 (Compat Draw-Call Budget `<= 45`, Mid-Flight Shader Warm-Up, `18 ms` Balanced/Ultra Adaptive PostFX) + Owner-Requested Visual Polish (Flush Aerospace Thrust-Reversers + Deep-Space Horizon Fix & 3-Shell 3D Volumetric Parallax).
+- **Branch / PR:** `agent/p1-draw-calls-and-postfx` (**PR #7**) merged cleanly into `main`.
+- **Key Commits:**
+  - `b7c60cb` — Priority 1 core draw-call batching, boot shader barrier, 18 ms adaptive PostFX (`141/141` tests, CI #46/#47 green)
+  - `d6d042d` — Flush titanium thrust-reverser cowls + deep-space 3D parallax & horizon crease removal (`142/142` tests, CI #48/#49 green)
+- **Reference SHA-256:** `16a75c32565bf3b3e5fc23c0b5c0a61e582dbfc9ffe36829e125f5009ed0fee3` (`npm run verify:ref` PASS)
+- **Built Bundle Hashes:**
+  - `Arclight.html`: `15.05 MB`, `sha256=b75a01140f31f969a8e4438c7b0c011a09a0aa62a3fbb374e84ca1805a9a0c2d`
+  - `dist/`: `arclight-neon-780ea9004f89` (`dist/main-5ALNZYXO.js`, 48 files + `sw.js` + `pack-manifest.json`, `npm run verify:bundles` PASS)
+- **Files Changed (Code & Tests):**
+  - `src/view/mesh-batch.js` (new lossless PBR/emissive vertex-attribute material bucketing)
+  - `src/view/gcoin-beacons.js` (batched Spire `8->2`, Medallion `5->2`, instanced Halo pool `6->1`)
+  - `src/gate.js` (merged `lamps+chase` GPU-rotated + `corona+flares` -> `7->5` calls/gate)
+  - `src/view/stations.js` (GPU vertex spin `aSpinSlot`/`uSpinAngles` inside `makeHullMaterial` + drone culling `>2800 m`)
+  - `src/field.js` (unified far-horizon LOD 0 batch `>195x` radius; LOD 1..3 & basalt calibration unchanged)
+  - `src/ship.js` (merged `Glow+Burn`, GPU-pivoted 09/12 jaws, Legacy Mk-IV batching, permanently seated flush dark-titanium thrust-reverser cowls with 2-stage hydraulic glide/pivot)
+  - `src/sky.js` (solar disc-gated flare eliminating 180° flat horizon line + `uCamPos` multi-layer parallax nebula veil & foreground star parallax)
+  - `src/view/atmosphere-fx.js` (3 interleaved 3D GPU-wrapped parallax shells inside single `dustPoints` draw call + velocity micro-streaks, `+0` draw calls)
+  - `src/scene.js` (boot shader barrier lifting `count===0` InstancedMeshes, craft swap pre-compile, `camera.position` passed to `sky`)
+  - `src/view/postfx.js` & `src/main.js` (`postfx.warmUp()`, `computeAdaptiveLateThresholdMs` `18 ms` Balanced/Ultra iGPU threshold)
+  - `tests/p1-budget.test.mjs` (5 new unit tests covering P1 budgets, PostFX, shader barrier, and brake/parallax invariants)
+- **Directly Verified (Cloud Headless Chromium SwiftShader + Node 22 + GitHub Actions):**
+  - Compat draw calls `1366x768`: `07: 39`, `04: 39`, `03: 40`, `09: 40`, `12: 40`, `classic: 40` (down from `65–75`, target `<= 45`).
+  - `npm test`: `142 / 142` PASS; `verify:ref` PASS; `verify:bundles` PASS; `0` console/page errors.
+  - Visual frames inspected: Spearhead 03 stowed/mid-brake/full-brake clips, Vesper Drift `128°` cruise (`192 m/s`), Umbra Expanse facing star.
+- **Pending Local Hardware Confirmation (Astra 6.3 First Step):**
+  - Run `node handoff/probe.mjs Arclight.html 1366 768` and `npm run qualify` on the physical Intel UHD 620 machine to record real D3D11 ANGLE `p50/p95/p99/max` frame timings and verify the `233.2 ms` spike is crushed on hardware.
+  - Live production (`arclight.sahelflow.workers.dev`) intentionally untouched pending local hardware qualification and explicit owner deploy go-ahead.
+- **Full Technical Report:** See [`handoff/ASTRA-RETURN-SUPER-REPORT.md`](../handoff/ASTRA-RETURN-SUPER-REPORT.md).
+- **Next Unblocked Work Order:** **Priority 2** — Per-Airframe First-Person Cockpits, Per-Class Audio Timbre, and Visible Upgrade Hardware Progression.

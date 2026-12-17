@@ -115,6 +115,27 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
       scene.remove(ship.group)
       ship = next
       scene.add(ship.group)
+      if (!next._shadersWarmed && typeof renderer.compile === 'function') {
+        const saved = []
+        next.group.traverse(obj => {
+          if (!obj.visible || obj.frustumCulled) {
+            saved.push({ obj, vis: obj.visible, culled: obj.frustumCulled })
+            obj.visible = true
+            obj.frustumCulled = false
+          }
+        })
+        try {
+          renderer.compile(scene, camera)
+          next._shadersWarmed = true
+        } catch {
+          // Safe fallback on mock/headless contexts.
+        } finally {
+          for (let i = 0; i < saved.length; i++) {
+            saved[i].obj.visible = saved[i].vis
+            saved[i].obj.frustumCulled = saved[i].culled
+          }
+        }
+      }
       return true
     },
     camera,
@@ -323,7 +344,7 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
       cockpit.update(time, dt, pose, camera.aspect, mission, lightState)
     }
 
-    sky(sector, time, canvas.height, sector === NACRE_SECTOR_INDEX)
+    sky(sector, time, canvas.height, sector === NACRE_SECTOR_INDEX, camera.position)
     postfx.render()
   }
 
@@ -345,22 +366,52 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     Promise.race([gcoinBeacons.ready, new Promise(r=>setTimeout(r,4000))])
   ])
 
-  if (typeof renderer.compileAsync === 'function') {
-    // Pre-compile all 3 sectors, stations, Nacre, cockpit & FX behind the loading screen
-    // so mid-flight jumps into Vesper Drift or Umbra Expanse trigger zero D3D11 shader compile stalls.
-    const savedVis = []
+  // Pre-compile EVERY mesh, hidden upgrade, sector landmark, cockpit, and count===0 InstancedMesh
+  // (vault spires, medallions, halos, asteroid LODs, traffic, drones, ice) behind the boot barrier
+  // so mid-flight encounters and sector jumps trigger zero D3D11/ANGLE shader compile stalls.
+  if (typeof renderer.compileAsync === 'function' || typeof renderer.compile === 'function') {
+    const savedState = []
+    const warmIdMat = new T.Matrix4()
     scene.traverse(obj => {
-      if (!obj.visible) {
-        savedVis.push(obj)
-        obj.visible = true
+      const needVis = !obj.visible
+      const needCull = obj.frustumCulled === true
+      const needInst = Boolean(obj.isInstancedMesh && obj.count === 0)
+      if (needVis || needCull || needInst) {
+        savedState.push({
+          obj,
+          vis: obj.visible,
+          culled: obj.frustumCulled,
+          count: needInst ? obj.count : -1
+        })
+        if (needVis) obj.visible = true
+        if (needCull) obj.frustumCulled = false
+        if (needInst) {
+          obj.setMatrixAt(0, warmIdMat)
+          obj.count = 1
+        }
       }
     })
     try {
-      await renderer.compileAsync(scene, camera)
+      if (typeof renderer.compileAsync === 'function') {
+        try {
+          await renderer.compileAsync(scene, camera)
+        } catch {
+          if (typeof renderer.compile === 'function') renderer.compile(scene, camera)
+        }
+      } else {
+        renderer.compile(scene, camera)
+      }
+      if (ship) ship._shadersWarmed = true
+      postfx.warmUp?.()
     } catch {
-      // Safe fallback when headless ANGLE declines async compile.
+      // Safe fallback on headless or mock GL contexts.
     } finally {
-      for (let i = 0; i < savedVis.length; i++) savedVis[i].visible = false
+      for (let i = 0; i < savedState.length; i++) {
+        const s = savedState[i]
+        s.obj.visible = s.vis
+        s.obj.frustumCulled = s.culled
+        if (s.count >= 0) s.obj.count = s.count
+      }
     }
   }
 

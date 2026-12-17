@@ -28,6 +28,9 @@ function batch() {
         if (i > 1) indices.push(base, base + i - 1, base + i);
       }
     },
+    raw() {
+      return { positions, colors, indices };
+    },
     finish(material) {
       const geo = new THREE.BufferGeometry();
       geo.setIndex(indices);
@@ -520,35 +523,127 @@ function buildMeshes() {
   paint.polygonOffset = true;
   paint.polygonOffsetUnits = -1;
   enhanceGatePBR(paint);
-  const light = () => new THREE.MeshBasicMaterial({
-    vertexColors: true, toneMapped: false, polygonOffset: true, polygonOffsetUnits: -2
+  function mergePair(batchA, batchB, material) {
+    const a = batchA.raw(), b = batchB.raw();
+    const vCountA = a.positions.length / 3;
+    const vCountB = b.positions.length / 3;
+    const pos = new Float32Array(a.positions.length + b.positions.length);
+    pos.set(a.positions, 0);
+    pos.set(b.positions, a.positions.length);
+    const col = new Float32Array(a.colors.length + b.colors.length);
+    col.set(a.colors, 0);
+    col.set(b.colors, a.colors.length);
+    const grp = new Float32Array(vCountA + vCountB);
+    grp.fill(1, vCountA);
+    const idx = new Uint32Array(a.indices.length + b.indices.length);
+    idx.set(a.indices, 0);
+    for (let i = 0; i < b.indices.length; i++) idx[a.indices.length + i] = b.indices[i] + vCountA;
+    const geo = new THREE.BufferGeometry();
+    geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 4));
+    geo.setAttribute('aGroup', new THREE.BufferAttribute(grp, 1));
+    geo.computeBoundingSphere();
+    return new THREE.Mesh(geo, material);
+  }
+  // Batch static hull lamps + rotating chase runner into 1 opaque shader draw call.
+  const lampsRunnerMat = new THREE.ShaderMaterial({
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetUnits: -2,
+    uniforms: {
+      uRunnerCS: { value: new THREE.Vector2(1, 0) },
+      uLampsColor: { value: new THREE.Color(1, 1.16, 1.24) },
+      uRunnerColor: { value: new THREE.Color(1.08, 1.14, 1.22) }
+    },
+    vertexShader: /* glsl */ `
+      attribute vec4 color;
+      attribute float aGroup;
+      uniform vec2 uRunnerCS;
+      varying vec4 vColor;
+      varying float vGroup;
+      void main() {
+        vColor = color;
+        vGroup = aGroup;
+        vec3 p = position;
+        if (aGroup > 0.5) {
+          p.xy = vec2(p.x * uRunnerCS.x - p.y * uRunnerCS.y, p.x * uRunnerCS.y + p.y * uRunnerCS.x);
+        }
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uLampsColor;
+      uniform vec3 uRunnerColor;
+      varying vec4 vColor;
+      varying float vGroup;
+      void main() {
+        vec3 tint = mix(uLampsColor, uRunnerColor, step(0.5, vGroup));
+        gl_FragColor = vec4(vColor.rgb * tint, 1.0);
+        #include <colorspace_fragment>
+      }
+    `
   });
-  const glow = () => new THREE.MeshBasicMaterial({
-    vertexColors: true, transparent: true, blending: THREE.AdditiveBlending,
-    depthWrite: false, toneMapped: false, side: THREE.DoubleSide, forceSinglePass: true
+  // Batch additive inner rim corona + outer mast beacon flares into 1 additive draw call.
+  const glowMat = new THREE.ShaderMaterial({
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+    side: THREE.DoubleSide,
+    forceSinglePass: true,
+    uniforms: {
+      uCoronaOpacity: { value: 0.85 },
+      uBeaconOpacity: { value: 0.55 }
+    },
+    vertexShader: /* glsl */ `
+      attribute vec4 color;
+      attribute float aGroup;
+      varying vec4 vColor;
+      varying float vGroup;
+      void main() {
+        vColor = color;
+        vGroup = aGroup;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uCoronaOpacity;
+      uniform float uBeaconOpacity;
+      varying vec4 vColor;
+      varying float vGroup;
+      void main() {
+        float op = mix(uCoronaOpacity, uBeaconOpacity, step(0.5, vGroup));
+        gl_FragColor = vec4(vColor.rgb, vColor.a * op);
+        #include <colorspace_fragment>
+      }
+    `
   });
-  return [hull.finish(metal), markings.finish(paint), lamps.finish(light()),
-          chase.finish(light()), corona.finish(glow()), flares.finish(glow()),
+  return [hull.finish(metal), markings.finish(paint),
+          mergePair(lamps, chase, lampsRunnerMat),
+          mergePair(corona, flares, glowMat),
           createApertureVeil()];
 }
 
 export function createGate() {
   const group = new THREE.Group();
-  const [hull, markings, lamps, runner, corona, beacons, veil] = buildMeshes();
+  const [hull, markings, lampsRunner, glow, veil] = buildMeshes();
   group.name = 'Orbital transit array';
-  group.add(hull, markings, lamps, runner, corona, beacons, veil);
+  group.add(hull, markings, lampsRunner, glow, veil);
+  let runnerAngle = 0;
   function update(time, dt, intensity = 0) {
     const charge = THREE.MathUtils.clamp(intensity, 0, 1);
-    runner.rotation.z -= dt * (.11 + charge * .55);
-    corona.material.opacity = .85 + .07 * Math.sin(time * 1.7) + charge * 1.62;
-    beacons.material.opacity = .55 + .42 * Math.pow(.5 + .5 * Math.cos(time * 3), 7);
-    lamps.material.color.setRGB(1.0 + charge * 0.45, 1.16 + charge * 0.52, 1.24 + charge * 0.64);
-    runner.material.color.setRGB(1.08 + charge * 0.48, 1.14 + charge * 0.56, 1.22 + charge * 0.68);
+    runnerAngle -= dt * (.11 + charge * .55);
+    lampsRunner.material.uniforms.uRunnerCS.value.set(Math.cos(runnerAngle), Math.sin(runnerAngle));
+    lampsRunner.material.uniforms.uLampsColor.value.setRGB(1.0 + charge * 0.45, 1.16 + charge * 0.52, 1.24 + charge * 0.64);
+    lampsRunner.material.uniforms.uRunnerColor.value.setRGB(1.08 + charge * 0.48, 1.14 + charge * 0.56, 1.22 + charge * 0.68);
+    glow.material.uniforms.uCoronaOpacity.value = .85 + .07 * Math.sin(time * 1.7) + charge * 1.62;
+    glow.material.uniforms.uBeaconOpacity.value = .55 + .42 * Math.pow(.5 + .5 * Math.cos(time * 3), 7);
     veil.material.uniforms.uTime.value = time;
     veil.material.uniforms.uIntensity.value = charge;
   }
   function dispose() {
-    for (const child of [hull, markings, lamps, runner, corona, beacons, veil]) {
+    for (const child of [hull, markings, lampsRunner, glow, veil]) {
       child.geometry.dispose();
       child.material.dispose();
     }

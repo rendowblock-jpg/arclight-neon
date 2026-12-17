@@ -4,6 +4,7 @@ import { SimulationClock } from './sim/clock.js'
 import { MissionBridge } from './sim/mission-bridge.js'
 import { DEFAULT_ROCK_CATALOG } from './world/rocks.js'
 import { createScene } from './scene.js'
+import { computeAdaptiveLateThresholdMs } from './view/mesh-batch.js'
 import { FlightAudio } from './audio.js'
 import { VOICE_PACK_URLS } from './audio/voice-assets.js'
 import { createHUD, $ } from './hud.js'
@@ -246,10 +247,11 @@ function updateDynamicResolution(frameMs, now) {
   // Count missed refreshes directly. Ignore isolated shader compiles and
   // avoid cloning and sorting 90 entries on every flight frame.
   let late = 0
-  for (let i = 0; i < intervalRing.length; i++) if (intervalRing[i] > 22) late++
+  const lateThresholdMs = computeAdaptiveLateThresholdMs(scene.tier, scene.gpuClass)
+  for (let i = 0; i < intervalRing.length; i++) if (intervalRing[i] > lateThresholdMs) late++
   const load = late / intervalRing.length
   const minQuality = scene.tier === 'compat' ? 0.72 : 0.66
-  const downHoldMs = scene.tier === 'compat' ? 1050 : 850
+  const downHoldMs = scene.tier === 'compat' ? 1050 : (scene.gpuClass === 'integrated' ? 750 : 850)
   if (load > 0.105) {
     lowLoadStart = 0
     if (!highLoadStart) highLoadStart = now

@@ -1,5 +1,8 @@
 # ARCLIGHT-NEON — Cloud Agent Super Handoff & Engineering Execution Spec
 
+> **CLOUD DELIVERY UPDATE (2026-12-17):** **Priority 1 + Owner Visual Polish (Flush Aerospace Thrust-Reversers & Deep-Space 3D Parallax)** are **COMPLETE & MERGED TO `main`** (Compat draw calls `65–75 -> 39–40`, `142/142` tests, CI Runs #46–#49 green). See the full return handoff to Astra 6.3 in [`handoff/ASTRA-RETURN-SUPER-REPORT.md`](./ASTRA-RETURN-SUPER-REPORT.md) and [`worklog/2026-12-17-p1-cloud-delivery.md`](../worklog/2026-12-17-p1-cloud-delivery.md). **Next active work order: Priority 2.**
+
+
 **Supersedes / extends**: [AGENTS.md](../AGENTS.md) · [docs/ARCHITECTURE-AND-SCALING.md](../docs/ARCHITECTURE-AND-SCALING.md) · [tools/fleet/README.md](../tools/fleet/README.md) · [worklog/2026-12-17-fleet.md](../worklog/2026-12-17-fleet.md)
 
 This document is the authoritative continuation manual for any **Cloud Agent** picking up **ARCLIGHT-NEON** from `origin/main` after the `codex/flightcraft-fleet` + 2026-12-17 desktop/mobile/planet polish integration.
@@ -66,7 +69,7 @@ Past Cloud Agent iterations (`PR #3`–`PR #5`) passed CI unit tests while intro
 
 Work through these priorities in order. Ship each priority as a small, verifiable, cleanly tested increment — never stack unverified speculative rewrites.
 
-### Priority 1 — Close Draw-Call Budget (`65–69 -> <= 45`) & Crush `233 ms` Frame Spikes
+### ~~Priority 1 — Close Draw-Call Budget (`65–69 -> <= 45`) & Crush `233 ms` Frame Spikes~~ **[COMPLETED ON `main` — See `handoff/ASTRA-RETURN-SUPER-REPORT.md`]**
 - **Problem**: Earlier baseline compat ran at **`35–42`** draw calls. Adding the 5-ship fleet, orbital pair, and G Coin vault props raised compat draw calls to **`65–69`** (`75` on Mk-IV) with **`max: 233.2 ms`** (`over34: 7`, `over50: 3`) in `worklog/2026-12-17-fleet-probe.json`.
 - **Target Files**: `src/view/gcoin-beacons.js`, `src/view/orbit.js`, `src/view/stations.js`, `src/ship.js`, `src/scene.js`, `src/view/postfx.js`, `src/world/fleet.js`.
 - **Concrete Actions**:

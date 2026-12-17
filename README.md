@@ -45,6 +45,7 @@ Manual steering, throttle, boost, RCS, or braking immediately overrides autopilo
 
 ## Development, Scaling & Qualification
 
+- **[Astra 6.3 Return Super Report (P1 Complete)](./handoff/ASTRA-RETURN-SUPER-REPORT.md)** — Detailed Priority 1 + Flight-Feel engineering report (`39–40` Compat draw calls across all 6 hulls, `142 / 142` tests, flush thrust-reversers, 3D deep-space parallax) and Priority 2 launch blueprint.
 - **[Cloud Agent Super Handoff](./handoff/CLOUD-SUPER-HANDOFF.md)** — Authoritative next-stage execution spec, Astra quality protocol, draw-call/hardware budgets, and ordered Priorities 1–5.
 - **[AGENTS.md](./AGENTS.md)** — Authoritative agent engineering handbook (invariants, dual-bundle CI rules, PBR & dyadic CLOD budgets, deployment).
 - **[Architecture & Scaling Manual](./docs/ARCHITECTURE-AND-SCALING.md)** — Subsystem map plus step-by-step playbooks for adding sectors, moons, audio/PBR assets, Ultra GPU tuning, and Cloudflare R2/D1/Durable Objects.
