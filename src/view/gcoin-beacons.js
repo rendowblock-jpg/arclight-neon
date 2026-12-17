@@ -15,7 +15,7 @@ import {
   TorusGeometry,
   Vector3
 } from 'three'
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { loadGlbSafe } from './glb-loader.js'
 import beaconGlbUrl from '../../assets/models/gcoin-vault-beacon.glb'
 import medallionGlbUrl from '../../assets/models/gcoin-medallion.glb'
 import { GCOIN_BEACONS } from '../sim/gcoin.js'
@@ -209,11 +209,15 @@ export function createGCoinBeaconField() {
 
   let loaded = false
   let medallionLoaded = false
-  const loader = new GLTFLoader()
-
+  let resolveBeacon = null
+  let resolveMedallion = null
+  const beaconReady = new Promise(r => { resolveBeacon = r })
+  const medallionReady = new Promise(r => { resolveMedallion = r })
+  const ready = Promise.all([beaconReady, medallionReady])
   if (typeof beaconGlbUrl === 'string' && beaconGlbUrl.length > 0) {
-    loader.load(
+    loadGlbSafe(
       beaconGlbUrl,
+      'beacon',
       gltf => {
         const proto = gltf.scene
         if (!proto) return
@@ -225,17 +229,21 @@ export function createGCoinBeaconField() {
           node.model = clone
         }
         loaded = true
+        resolveBeacon?.(true)
       },
-      undefined,
       () => {
         // Keep clean procedural fallback on error
+        resolveBeacon?.(false)
       }
     )
+  } else {
+    resolveBeacon?.(false)
   }
 
   if (typeof medallionGlbUrl === 'string' && medallionGlbUrl.length > 0) {
-    loader.load(
+    loadGlbSafe(
       medallionGlbUrl,
+      'medallion',
       gltf => {
         const proto = gltf.scene
         if (!proto) return
@@ -255,12 +263,15 @@ export function createGCoinBeaconField() {
           mc.model = clone
         }
         medallionLoaded = true
+        resolveMedallion?.(true)
       },
-      undefined,
       () => {
         // Keep fallback gold coin mesh on error
+        resolveMedallion?.(false)
       }
     )
+  } else {
+    resolveMedallion?.(false)
   }
 
   let activeSector = 0
@@ -443,6 +454,7 @@ export function createGCoinBeaconField() {
     setSector,
     update,
     isLoaded: () => loaded,
-    isMedallionLoaded: () => medallionLoaded
+    isMedallionLoaded: () => medallionLoaded,
+    ready
   }
 }

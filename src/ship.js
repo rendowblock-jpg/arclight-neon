@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { getPBRTexturesSync } from './view/pbr-textures.js'
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { loadGlbSafe } from './view/glb-loader.js'
 import mk4HeroGlbUrl from '../assets/models/arclight-mk4-07.glb'
 
 // Coordinates are in metres. The prow points down -Z. Build the airframe as
@@ -1187,6 +1187,8 @@ export function createShip() {
   // Modal Blender 4.2.3 LTS forged Mk-IV Interceptor '07' hero airframe + modular bolt-on upgrades
   let heroModel = null
   let heroLoaded = false
+  let resolveHeroReady = null
+  const ready = new Promise(r => { resolveHeroReady = r })
   let upgradeNodes = null
   const thrusterGridMats = []
   let lastUpgKey = ''
@@ -1206,9 +1208,9 @@ export function createShip() {
   }
 
   if (typeof mk4HeroGlbUrl === 'string' && mk4HeroGlbUrl.length > 0) {
-    const loader = new GLTFLoader()
-    loader.load(
+    loadGlbSafe(
       mk4HeroGlbUrl,
+      'ship',
       gltf => {
         const root = gltf.scene
         if (!root) return
@@ -1266,12 +1268,15 @@ export function createShip() {
         group.add(heroModel)
         // Swap out legacy procedural hull while retaining millimeter-aligned airbrakes, gear, drives & searchlight
         for (let i = 0; i < hullMeshes.length; i++) hullMeshes[i].visible = false
+        resolveHeroReady?.(true)
       },
-      undefined,
       () => {
         // Keep procedural hull fallback if glTF load fails
+        resolveHeroReady?.(false)
       }
     )
+  } else {
+    resolveHeroReady?.(false)
   }
 
   const uniforms = drives.material.uniforms
@@ -1455,5 +1460,5 @@ export function createShip() {
     searchlight.material.dispose()
   }
 
-  return { group, update, drawCalls: 7, dispose, setUpgrades: applyUpgradeVisibility, isHeroLoaded: () => heroLoaded }
+  return { group, update, drawCalls: 7, dispose, setUpgrades: applyUpgradeVisibility, isHeroLoaded: () => heroLoaded, ready }
 }

@@ -19,7 +19,7 @@ const result = await build({
   entryNames: '[name]-[hash]',
   assetNames: 'assets/[name]-[hash]',
   publicPath: './',
-  loader: { '.webp': 'file', '.jpg': 'file', '.woff2': 'file', '.mp3': 'file', '.glb': 'file' },
+  loader: { '.webp': 'file', '.jpg': 'file', '.woff2': 'file', '.mp3': 'file', '.glb': 'dataurl' },
   write: false,
   metafile: true,
   legalComments: 'none'
@@ -32,7 +32,7 @@ const mainCss = outputs.find(p => /ui-.*\.css$/.test(p)).replace(/^dist\//, './'
 const rawHtml = await readFile('src/index.html', 'utf8')
 const modularHtml = rawHtml
   .replace('<style>/*css*/</style>', `<link rel="stylesheet" href="${mainCss}">`)
-  .replace('<script>/*js*/</script>', `<script type="module" src="${mainJs}"></script>\n<script>if('serviceWorker' in navigator && location.protocol!=='file:'){const hadCtrl=Boolean(navigator.serviceWorker.controller);let swReloaded=false;if(hadCtrl){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!swReloaded){swReloaded=true;location.reload()}})}navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update().catch(()=>{})).catch(()=>{})}</script>`)
+  .replace('<script>/*js*/</script>', `<script type="module" src="${mainJs}"></script>\n<script>if('serviceWorker' in navigator && location.protocol!=='file:' && !location.search.includes('nosw=1')){const hadCtrl=Boolean(navigator.serviceWorker.controller);let swReloaded=false;if(hadCtrl){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!swReloaded){swReloaded=true;location.reload()}})}navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update().catch(()=>{})).catch(()=>{})}</script>`)
 
 // Assemble the whole pack before touching entry points. Use identical paths
 // and hashes on Windows and Linux, including the binary voice files.

@@ -316,6 +316,13 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     }
   }
 
+  // Await Modal Blender hero GLB models BEFORE shader pre-compilation and lifting the boot screen
+  // so Frame 1 ALWAYS displays Mk-IV Interceptor '07', Kepler Spire Alpha Mk2, and Physical 3D G Coins.
+  await Promise.race([
+    Promise.allSettled([ship.ready, gcoinBeacons.ready]),
+    new Promise(r => setTimeout(r, 4000))
+  ])
+
   if (typeof renderer.compileAsync === 'function') {
     // Pre-compile all 3 sectors, stations, Nacre, cockpit & FX behind the loading screen
     // so mid-flight jumps into Vesper Drift or Umbra Expanse trigger zero D3D11 shader compile stalls.

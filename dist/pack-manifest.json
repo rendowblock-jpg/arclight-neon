@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generation": "2026-12-17T00:29:53.229Z",
+  "generation": "2026-12-17T01:51:03.183Z",
   "packs": {
     "assets/2k_earth_daymap-BYTGAHMX.jpg": {
       "bytes": 463087,
@@ -25,10 +25,6 @@
     "assets/approach-NUDEVLLK.mp3": {
       "bytes": 24861,
       "sha256": "57896a2a2b9964e7ae22cdbd867f3bde0bdf6d0900869c2534978afa08595aaa"
-    },
-    "assets/arclight-mk4-07-A7TYL5GK.glb": {
-      "bytes": 538120,
-      "sha256": "1cb5dafe8c2aa72fbaa1da2646374e05cf4ef9f2147bca58bdee87ea99c4d029"
     },
     "assets/arrive-CUT3QDOM.mp3": {
       "bytes": 26301,
@@ -105,14 +101,6 @@
     "assets/engage-HRZTGQQJ.mp3": {
       "bytes": 22989,
       "sha256": "61caadfdc9c92c8ca98901e06f1bc982a8c1b83fb12588d5d0c5b8c6632339ea"
-    },
-    "assets/gcoin-medallion-I3J437WT.glb": {
-      "bytes": 149668,
-      "sha256": "fe7da769914e7d91a078901d7f93a056cf3aa34c5f45516dda921d4fb293275e"
-    },
-    "assets/gcoin-vault-beacon-EKJA4CEF.glb": {
-      "bytes": 463348,
-      "sha256": "13b3d508664d053a54a24abe644b8fe53757f86b85880fd568e611a324d0f8bf"
     },
     "assets/gear-down-SIHTP4YW.mp3": {
       "bytes": 14349,
@@ -195,17 +183,17 @@
       "sha256": "21500b74ffa9c6832a42a50af9b69a4d4435ed2a5cda1d404726e759d8f30693"
     },
     "index.html": {
-      "bytes": 8770,
-      "sha256": "752422547cb4bfd913bc38fbf20d8e8a74069a355c5d838710dd2a7f0ee46c94"
+      "bytes": 8809,
+      "sha256": "718ce8ff2091e9b24bb64918825a8a02eff0a30a2934fb4322cfc6e2ad1ad983"
     },
-    "main-SRV5OWBH.js": {
-      "bytes": 1278174,
-      "sha256": "aafa63d3fbc86a16117799f0a6b443371170d5738d33869f219930b6ea403eb4"
+    "main-TH7RBLMI.js": {
+      "bytes": 2682962,
+      "sha256": "ea9116be09f44cac4e5057790a4e4c60a56bd8d0b0cfe219d32422838a49ce86"
     },
     "ui-AEA6ZA4T.css": {
       "bytes": 26751,
       "sha256": "767880124dd7ad099213ab128efd271bda7fc99bfd39c1af5fcc077f93b0146b"
     }
   },
-  "id": "arclight-neon-2a62f1af690d"
+  "id": "arclight-neon-8fa855e60e3d"
 }

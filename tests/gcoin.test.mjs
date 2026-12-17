@@ -1,3 +1,4 @@
+import { decodeDataUrlToBuffer } from '../src/view/glb-loader.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createGCoinSystem, GCOIN_BEACONS } from '../src/sim/gcoin.js'
@@ -126,4 +127,14 @@ test('Thruster Overdrive upgrade scales boost capacitor regen and top boost spee
     upgFlight.speed > baseFlight.speed + 120,
     `Tier 3 Thruster Overdrive should reach higher boost velocity (${upgFlight.speed} vs ${baseFlight.speed})`
   )
+})
+
+test('decodeDataUrlToBuffer decodes base64 GLB header directly without network fetch', () => {
+  // "glTF" magic bytes = 0x67 0x6C 0x54 0x46 -> base64 "Z2xURg=="
+  const buf = decodeDataUrlToBuffer('data:model/gltf-binary;base64,Z2xURg==')
+  assert.ok(buf instanceof ArrayBuffer)
+  assert.equal(buf.byteLength, 4)
+  const view = new Uint8Array(buf)
+  assert.equal(String.fromCharCode(...view), 'glTF')
+  assert.equal(decodeDataUrlToBuffer('https://example.com/model.glb'), null)
 })
