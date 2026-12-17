@@ -32,7 +32,7 @@ Read this entire specification **before writing a single line of code**. Its pur
    - `src/view/orbit.js`: Two low-orbit survey wingmen (`createOrbitalPair()`) orbiting Kepler without allocating per frame.
    - `src/sim/mission-bridge.js` & `src/world/rocks.js`: Smooth progressive `orbitalApproach` braking curve (preserving tangent velocity, airless moon safety) and `~0.33 ms` long-ray Echo rock-occlusion grid queries.
 4. **G Coin Extraction Economy & Cloudflare Verifier Scaffold**:
-   - `src/sim/gcoin.js`, `src/view/gcoin-fx.js`: Instanced Orbital Vault Beacons, 3D rotating G Coin medallions, siphon beam lock, banking receipts, and upgrade tiers persisted in `VoyageStore`.
+   - `src/sim/gcoin.js`, `src/view/gcoin-beacons.js`: Instanced Orbital Vault Beacons, 3D rotating G Coin medallions, siphon beam lock, banking receipts, and upgrade tiers persisted in `VoyageStore`.
    - `worker/gcoin-verifier.js` + `worker/schema.sql`: Pure deterministic claim validation (`verifyBankClaim`, `buildD1LedgerBatch`) and D1 double-entry schema (`pilots`, `gcoin_ledger`, `pilot_upgrades`). **Not yet wired to a live Worker fetch handler or D1 binding.**
 
 ---
@@ -68,7 +68,7 @@ Work through these priorities in order. Ship each priority as a small, verifiabl
 
 ### Priority 1 — Close Draw-Call Budget (`65–69 -> <= 45`) & Crush `233 ms` Frame Spikes
 - **Problem**: Earlier baseline compat ran at **`35–42`** draw calls. Adding the 5-ship fleet, orbital pair, and G Coin vault props raised compat draw calls to **`65–69`** (`75` on Mk-IV) with **`max: 233.2 ms`** (`over34: 7`, `over50: 3`) in `worklog/2026-12-17-fleet-probe.json`.
-- **Target Files**: `src/view/gcoin-fx.js`, `src/view/orbit.js`, `src/view/stations.js`, `src/ship.js`, `src/scene.js`, `src/view/postfx.js`, `src/world/fleet.js`.
+- **Target Files**: `src/view/gcoin-beacons.js`, `src/view/orbit.js`, `src/view/stations.js`, `src/ship.js`, `src/scene.js`, `src/view/postfx.js`, `src/world/fleet.js`.
 - **Concrete Actions**:
   1. Audit per-object draw calls using `scene.renderer.info.render.calls` across sectors: merge static hull sub-meshes/trusses or convert repeated beacon rings, pylons, medallions, and orbital pair trim into `THREE.InstancedMesh` / merged material buckets so Compat baseline sits `<= 45` draw calls.
   2. Eliminate remaining `233 ms` mid-flight shader stall (`scene.js`): ensure all beacon, siphon beam, fleet upgrade mesh, orbital pair, and Echo shader variants compile during initial warm-up (`renderer.compile` with representative dummy visibility states).
@@ -77,7 +77,7 @@ Work through these priorities in order. Ship each priority as a small, verifiabl
 
 ### Priority 2 — Per-Airframe First-Person Cockpits & Gameplay Differentiation
 - **Problem**: Switching ships changes third-person mesh (`03`/`04`/`07`/`09`/`12`) and speed/turn constants, **but first-person cockpit (`src/cockpit.js`) and audio remain identical across all ships**, and upgrade attachments/claw mechanics need deeper tactile differentiation.
-- **Target Files**: `src/cockpit.js`, `src/ship.js`, `src/world/fleet.js`, `src/audio.js`, `src/sim/gcoin.js`, `src/view/gcoin-fx.js`.
+- **Target Files**: `src/cockpit.js`, `src/ship.js`, `src/world/fleet.js`, `src/audio.js`, `src/sim/gcoin.js`, `src/view/gcoin-beacons.js`.
 - **Concrete Actions**:
   1. Give each class (`03` Spearhead, `04` Phantom, `07` Valkyrie, `09` Vanguard, `12` Reclaimer) distinct cockpit canopy struts/cowls, tint trims matching `craft.tint`, forward-visible hardware cues (e.g. Vanguard's dual harvester claws visible in lower-left/right FOV when unlocked/deployed), and class badge telemetry on the MFD.
   2. Differentiate acoustic engine harmonic timbre and thrust-reverser transient punch subtly per hull class in `src/audio.js` while keeping all 6 audio mixes and `VOICE_ENABLED_CUES` invariants intact.
