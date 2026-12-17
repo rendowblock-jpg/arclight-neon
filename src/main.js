@@ -979,6 +979,7 @@ function frame(now) {
   if (frameMs > 0) updateDynamicResolution(frameMs, now)
 
   const input = inputCtrl.sampleControls()
+  input.thrusterTier = gcoin.state.upgrades.thruster_overdrive || 0
   const wasAuto = flight.auto
   const wasWarp = flight.jump > 0
   arrivedWaypointThisFrame = false
