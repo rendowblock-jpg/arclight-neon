@@ -2,6 +2,7 @@ import {
   AdditiveBlending,
   BufferAttribute,
   BufferGeometry,
+  Color,
   CylinderGeometry,
   DoubleSide,
   Group,
@@ -15,12 +16,14 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  Object3D,
   OctahedronGeometry,
   RingGeometry,
   TorusGeometry,
   Vector3
 } from 'three'
 import { loadGlbSafe } from './glb-loader.js'
+import { collapseProtoByMaterialBucket } from './mesh-batch.js'
 import beaconGlbUrl from '../../assets/models/gcoin-vault-beacon.glb'
 import medallionGlbUrl from '../../assets/models/gcoin-medallion.glb'
 import { GCOIN_BEACONS } from '../sim/gcoin.js'
@@ -29,11 +32,14 @@ const BEACON_SCALE = 15.5
 const AMBIENT_COIN_COUNT = 3
 const MAGNETIC_POOL_SIZE = 16
 
-// Preallocated scratch vectors for zero-allocation 120 Hz magnetic coin trajectories
+// Preallocated scratch vectors & colors for zero-allocation 120 Hz beacon/coin updates
 const _podOffset = new Vector3()
 const _podWorld = new Vector3()
 const _ctrlPt = new Vector3()
 const _arcPos = new Vector3()
+const _cyanHaloColor = new Color(0x59dcff)
+const _goldHaloColor = new Color(0xffc84a)
+const _haloColorTmp = new Color()
 
 function tuneVaultMaterials(proto) {
   proto.traverse(child => {
@@ -100,36 +106,37 @@ function createFallbackCoin() {
   return coin
 }
 
-// One instanced draw per GLB material, independent of the number of orbiting
-// or collected coins. Preserve each Blender primitive's local transform.
+// Lossless bucketed instanced pool: collapses untextured PBR/emitter GLB primitives into 1
+// vertex-attributed Standard draw call while keeping textured circuit decals intact.
 function makePool(group, proto, capacity) {
+  const collapsed = collapseProtoByMaterialBucket(proto, { envMapIntensity: 2.2 })
   const layers = []
   const temp = new Matrix4()
-  proto.updateMatrixWorld(true)
-  proto.traverse(obj=>{
-    if (!obj.isMesh) return
-    const mesh = new InstancedMesh(obj.geometry,obj.material,capacity)
+  for (let i = 0; i < collapsed.length; i++) {
+    const entry = collapsed[i]
+    const mesh = new InstancedMesh(entry.geometry, entry.material, capacity)
     mesh.count = 0
     mesh.instanceMatrix.setUsage(DynamicDrawUsage)
     mesh.frustumCulled = false // the field culls holders before filling the pool
     group.add(mesh)
-    layers.push({mesh,local:obj.matrixWorld.clone()})
-  })
+    layers.push({ mesh, local: entry.local })
+  }
   return {
+    layerCount: layers.length,
     begin() {
-      for (let i=0;i<layers.length;i++) layers[i].mesh.count=0
+      for (let i = 0; i < layers.length; i++) layers[i].mesh.count = 0
     },
     add(holder) {
-      for (let i=0;i<layers.length;i++) {
-        const {mesh,local}=layers[i]
-        mesh.setMatrixAt(mesh.count++,temp.multiplyMatrices(holder.matrixWorld,local))
+      for (let i = 0; i < layers.length; i++) {
+        const { mesh, local } = layers[i]
+        mesh.setMatrixAt(mesh.count++, temp.multiplyMatrices(holder.matrixWorld, local))
       }
     },
     finish() {
-      for (let i=0;i<layers.length;i++) {
-        const mesh=layers[i].mesh
-        mesh.visible=mesh.count>0
-        if (mesh.visible) mesh.instanceMatrix.needsUpdate=true
+      for (let i = 0; i < layers.length; i++) {
+        const mesh = layers[i].mesh
+        mesh.visible = mesh.count > 0
+        if (mesh.visible) mesh.instanceMatrix.needsUpdate = true
       }
     }
   }
@@ -139,7 +146,27 @@ export function createGCoinBeaconField() {
   const group = new Group()
   group.name = 'GCoinVaultBeaconField'
 
+  // Single instanced additive halo pool for all beacon inner + outer rings (6 -> 1 draw call).
+  // Additive blending adds rgb * opacity linearly, so scaling instanceColor by opacity is exact.
   const haloGeo = new RingGeometry(2.58, 2.68, 48)
+  const haloSharedMat = new MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 1.0,
+    side: DoubleSide,
+    blending: AdditiveBlending,
+    depthWrite: false
+  })
+  const haloPool = new InstancedMesh(haloGeo, haloSharedMat, GCOIN_BEACONS.length * 2)
+  haloPool.name = 'GCoinBeaconHalos'
+  haloPool.count = 0
+  haloPool.visible = false
+  haloPool.frustumCulled = false
+  haloPool.instanceMatrix.setUsage(DynamicDrawUsage)
+  haloPool.setColorAt(0, _cyanHaloColor)
+  if (haloPool.instanceColor) haloPool.instanceColor.setUsage(DynamicDrawUsage)
+  group.add(haloPool)
+
   const nodes = GCOIN_BEACONS.map((def, index) => {
     const holder = new Group()
     holder.name = 'GCoinBeacon_' + def.id
@@ -164,27 +191,12 @@ export function createGCoinBeaconField() {
     }
     holder.add(orbitGroup)
 
-    const haloMat = new MeshBasicMaterial({
-      color: 0x59dcff,
-      transparent: true,
-      opacity: 0.42,
-      side: DoubleSide,
-      blending: AdditiveBlending,
-      depthWrite: false
-    })
-    const halo = new Mesh(haloGeo, haloMat)
+    // Lightweight transform anchors (zero individual draw calls — rendered via haloPool).
+    const halo = new Object3D()
     halo.rotation.x = Math.PI * 0.5
     holder.add(halo)
 
-    const goldRingMat = new MeshBasicMaterial({
-      color: 0xffc84a,
-      transparent: true,
-      opacity: 0.34,
-      side: DoubleSide,
-      blending: AdditiveBlending,
-      depthWrite: false
-    })
-    const outerHalo = new Mesh(haloGeo, goldRingMat)
+    const outerHalo = new Object3D()
     outerHalo.scale.setScalar(1.38)
     outerHalo.rotation.set(0.75, 0.4, 0)
     holder.add(outerHalo)
@@ -203,9 +215,9 @@ export function createGCoinBeaconField() {
       fallback,
       model: null,
       halo,
-      haloMat,
       outerHalo,
-      goldRingMat
+      haloOpacity: 0.42,
+      goldOpacity: 0.34
     }
   })
 
@@ -265,7 +277,7 @@ export function createGCoinBeaconField() {
         const proto = gltf.scene
         if (!proto) return
         tuneVaultMaterials(proto)
-        spires=makePool(group,proto,nodes.length)
+        spires = makePool(group, proto, nodes.length)
         for (const node of nodes) node.spinGroup.remove(node.fallback)
         loaded = true
         resolveBeacon?.(true)
@@ -287,7 +299,7 @@ export function createGCoinBeaconField() {
         const proto = gltf.scene
         if (!proto) return
         tuneVaultMaterials(proto)
-        medallions=makePool(group,proto,nodes.length*AMBIENT_COIN_COUNT+MAGNETIC_POOL_SIZE)
+        medallions = makePool(group, proto, nodes.length * AMBIENT_COIN_COUNT + MAGNETIC_POOL_SIZE)
         for (const node of nodes) {
           for (const oc of node.orbitCoins) oc.holder.remove(oc.fallback)
         }
@@ -360,7 +372,7 @@ export function createGCoinBeaconField() {
       const cd = cooldowns ? cooldowns[i] : 0
       const onCooldown = cd > 0
       const cameraDistance = node.holder.position.distanceTo(camera.position)
-      const coinScale = .36 * Math.max(0,Math.min(1,(3200-cameraDistance)/1250))
+      const coinScale = .36 * Math.max(0, Math.min(1, (3200 - cameraDistance) / 1250))
       const isSiphoning = activeId === node.def.id
       const spinRate = isSiphoning ? 1.95 : onCooldown ? 0.14 : 0.44
 
@@ -369,10 +381,10 @@ export function createGCoinBeaconField() {
       node.holder.position.y = node.def.y + Math.sin(time * 0.9 + i * 1.7) * 5.5
 
       // Orbiting 3D physical G Coin medallions hovering visibly around every ready Spire
-      node.orbitGroup.visible = !onCooldown && coinScale>0
+      node.orbitGroup.visible = !onCooldown && coinScale > 0
       if (node.orbitGroup.visible) {
         const orbitSpd = isSiphoning ? 2.8 : 0.85
-        node.phase += dt*orbitSpd
+        node.phase += dt * orbitSpd
         for (let c = 0; c < node.orbitCoins.length; c++) {
           const ang = node.phase + c * ((Math.PI * 2) / AMBIENT_COIN_COUNT)
           const r = isSiphoning ? 2.45 : 2.95
@@ -385,8 +397,8 @@ export function createGCoinBeaconField() {
       }
 
       const pulse = 0.5 + 0.5 * Math.sin(time * (isSiphoning ? 7.5 : 2.2) + i)
-      node.haloMat.opacity = onCooldown ? 0.05 : (isSiphoning ? 0.42 + pulse * 0.20 : 0.18 + pulse * 0.14)
-      node.goldRingMat.opacity = onCooldown ? 0.04 : (isSiphoning ? 0.34 + pulse * 0.18 : 0.14 + pulse * 0.10)
+      node.haloOpacity = onCooldown ? 0.05 : (isSiphoning ? 0.42 + pulse * 0.20 : 0.18 + pulse * 0.14)
+      node.goldOpacity = onCooldown ? 0.04 : (isSiphoning ? 0.34 + pulse * 0.18 : 0.14 + pulse * 0.10)
       const haloScale = isSiphoning ? 1.18 + pulse * 0.22 : 1.0 + pulse * 0.06
       node.halo.scale.setScalar(haloScale)
 
@@ -397,7 +409,7 @@ export function createGCoinBeaconField() {
         lastSourceZ = node.holder.position.z
 
         // Connect glowing siphon beam to BOTH under-wing brushed-gold G-Coin Siphon Pods!
-        _podOffset.set(pod[0],pod[1],pod[2])
+        _podOffset.set(pod[0], pod[1], pod[2])
         _podOffset.applyQuaternion(mount.quaternion)
         beamPos[0] = mount.position.x + _podOffset.x
         beamPos[1] = mount.position.y + _podOffset.y
@@ -408,7 +420,7 @@ export function createGCoinBeaconField() {
         beamPos[6] = lastSourceX
         beamPos[7] = lastSourceY
         beamPos[8] = lastSourceZ
-        _podOffset.set(-pod[0],pod[1],pod[2])
+        _podOffset.set(-pod[0], pod[1], pod[2])
         _podOffset.applyQuaternion(mount.quaternion)
         beamPos[9] = mount.position.x + _podOffset.x
         beamPos[10] = mount.position.y + _podOffset.y
@@ -456,7 +468,7 @@ export function createGCoinBeaconField() {
         const u = mc.t
         const inv = 1 - u
         // Compute world target right inside Arclight 07's port or starboard under-wing gold siphon pod
-        _podOffset.set(pod[0]*mc.podSide,pod[1],pod[2])
+        _podOffset.set(pod[0] * mc.podSide, pod[1], pod[2])
         _podOffset.applyQuaternion(mount.quaternion)
         _podWorld.copy(mount.position).add(_podOffset)
 
@@ -485,27 +497,41 @@ export function createGCoinBeaconField() {
       }
     }
 
-    projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+    projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     frustum.setFromProjectionMatrix(projection)
     spires?.begin()
     medallions?.begin()
-    for (let i=0;i<nodes.length;i++) {
-      const n=nodes[i]
+    let haloCount = 0
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i]
       if (!n.holder.visible) continue
       bounds.center.copy(n.holder.position)
-      bounds.radius=BEACON_SCALE*4
+      bounds.radius = BEACON_SCALE * 4
       if (!frustum.intersectsSphere(bounds)) continue
       n.holder.updateMatrixWorld(true)
       spires?.add(n.spinGroup)
+      // Batch inner cyan + outer gold additive halos into 1 draw call
+      haloPool.setMatrixAt(haloCount, n.halo.matrixWorld)
+      haloPool.setColorAt(haloCount, _haloColorTmp.copy(_cyanHaloColor).multiplyScalar(n.haloOpacity))
+      haloCount++
+      haloPool.setMatrixAt(haloCount, n.outerHalo.matrixWorld)
+      haloPool.setColorAt(haloCount, _haloColorTmp.copy(_goldHaloColor).multiplyScalar(n.goldOpacity))
+      haloCount++
       if (n.orbitGroup.visible) {
-        for (let j=0;j<n.orbitCoins.length;j++) medallions?.add(n.orbitCoins[j].holder)
+        for (let j = 0; j < n.orbitCoins.length; j++) medallions?.add(n.orbitCoins[j].holder)
       }
     }
-    for (let i=0;i<magneticCoins.length;i++) {
-      const mc=magneticCoins[i]
+    for (let i = 0; i < magneticCoins.length; i++) {
+      const mc = magneticCoins[i]
       if (!mc.active) continue
       mc.holder.updateMatrixWorld(true)
       medallions?.add(mc.holder)
+    }
+    haloPool.count = haloCount
+    haloPool.visible = haloCount > 0
+    if (haloPool.visible) {
+      haloPool.instanceMatrix.needsUpdate = true
+      if (haloPool.instanceColor) haloPool.instanceColor.needsUpdate = true
     }
     spires?.finish()
     medallions?.finish()

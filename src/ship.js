@@ -3,6 +3,7 @@ import { getPBRTexturesSync } from './view/pbr-textures.js'
 import { loadGlbSafe } from './view/glb-loader.js'
 import { getCraft, LEGACY } from './world/fleet.js'
 import { applyFleetAO } from './view/fleet-ao.js'
+import { createLosslessPbrBucketMaterial, mergeStandardMeshEntries } from './view/mesh-batch.js'
 import valkyrie from '../assets/models/fleet/07.glb'
 import spearhead from '../assets/models/fleet/03.glb'
 import phantom from '../assets/models/fleet/04.glb'
@@ -1257,6 +1258,170 @@ function panelGeometry(source) {
   return geo
 }
 
+
+const _shipTmpColor = new THREE.Color()
+
+// Merge Glow + Burn into 1 unlit ShaderMaterial draw call (aBurn=1 scales by uBurnScale).
+function mergeFleetGlowBurn(glowMesh, burnMesh, burnScaleUniform) {
+  const parts = []
+  if (glowMesh?.geometry) parts.push({ mesh: glowMesh, isBurn: 0 })
+  if (burnMesh?.geometry) parts.push({ mesh: burnMesh, isBurn: 1 })
+  let totalVerts = 0
+  const prepared = parts.map(({ mesh, isBurn }) => {
+    const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone()
+    g.applyMatrix4(mesh.matrixWorld)
+    const count = g.attributes.position.count
+    totalVerts += count
+    return { g, count, isBurn }
+  })
+  const pos = new Float32Array(totalVerts * 3)
+  const col = new Float32Array(totalVerts * 3)
+  const burnFlag = new Float32Array(totalVerts)
+  let off = 0
+  for (let i = 0; i < prepared.length; i++) {
+    const { g, count, isBurn } = prepared[i]
+    const pAttr = g.attributes.position
+    const cAttr = g.attributes.color
+    for (let v = 0; v < count; v++) {
+      const i3 = (off + v) * 3
+      pos[i3] = pAttr.getX(v)
+      pos[i3 + 1] = pAttr.getY(v)
+      pos[i3 + 2] = pAttr.getZ(v)
+      if (cAttr) {
+        _shipTmpColor.fromBufferAttribute(cAttr, v)
+        col[i3] = _shipTmpColor.r
+        col[i3 + 1] = _shipTmpColor.g
+        col[i3 + 2] = _shipTmpColor.b
+      } else {
+        col[i3] = 1; col[i3 + 1] = 1; col[i3 + 2] = 1
+      }
+      burnFlag[off + v] = isBurn
+    }
+    off += count
+    g.dispose()
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3))
+  geo.setAttribute('aBurn', new THREE.BufferAttribute(burnFlag, 1))
+  geo.computeBoundingSphere()
+  const mat = new THREE.ShaderMaterial({
+    toneMapped: false,
+    uniforms: { uBurnScale: burnScaleUniform },
+    vertexShader: /* glsl */ `
+      attribute vec3 color;
+      attribute float aBurn;
+      varying vec3 vColor;
+      varying float vBurn;
+      void main() {
+        vColor = color;
+        vBurn = aBurn;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uBurnScale;
+      varying vec3 vColor;
+      varying float vBurn;
+      void main() {
+        float sc = mix(1.0, uBurnScale, step(0.5, vBurn));
+        gl_FragColor = vec4(vColor * sc, 1.0);
+        #include <colorspace_fragment>
+      }
+    `
+  })
+  const mesh = new THREE.Mesh(geo, mat)
+  mesh.name = 'GlowBurn'
+  return mesh
+}
+
+// Merge 09/12's 4 articulated harvester jaws into 1 GPU-pivoted MeshStandardMaterial call.
+function mergeFleetJaws(jawMeshes, jawSpec, jawAngleUniform) {
+  const [jx, jy, jz] = jawSpec
+  let totalVerts = 0
+  const prepared = jawMeshes.map(mesh => {
+    const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone()
+    g.applyMatrix4(mesh.matrixWorld)
+    if (!g.attributes.normal) g.computeVertexNormals()
+    const px = mesh.name.startsWith('Left') ? -jx : jx
+    const sign = mesh.name.endsWith('Outer') ? -1 : 1
+    const count = g.attributes.position.count
+    totalVerts += count
+    return { g, count, px, py: jy, pz: jz, sign }
+  })
+  const pos = new Float32Array(totalVerts * 3)
+  const nrm = new Float32Array(totalVerts * 3)
+  const col = new Float32Array(totalVerts * 3)
+  const piv = new Float32Array(totalVerts * 4)
+  let off = 0
+  for (let i = 0; i < prepared.length; i++) {
+    const { g, count, px, py, pz, sign } = prepared[i]
+    const pAttr = g.attributes.position
+    const nAttr = g.attributes.normal
+    const cAttr = g.attributes.color
+    for (let v = 0; v < count; v++) {
+      const i3 = (off + v) * 3
+      const i4 = (off + v) * 4
+      pos[i3] = pAttr.getX(v)
+      pos[i3 + 1] = pAttr.getY(v)
+      pos[i3 + 2] = pAttr.getZ(v)
+      nrm[i3] = nAttr.getX(v)
+      nrm[i3 + 1] = nAttr.getY(v)
+      nrm[i3 + 2] = nAttr.getZ(v)
+      if (cAttr) {
+        _shipTmpColor.fromBufferAttribute(cAttr, v)
+        col[i3] = _shipTmpColor.r
+        col[i3 + 1] = _shipTmpColor.g
+        col[i3 + 2] = _shipTmpColor.b
+      } else {
+        col[i3] = 1; col[i3 + 1] = 1; col[i3 + 2] = 1
+      }
+      piv[i4] = px; piv[i4 + 1] = py; piv[i4 + 2] = pz; piv[i4 + 3] = sign
+    }
+    off += count
+    g.dispose()
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3))
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3))
+  geo.setAttribute('aJawPivot', new THREE.BufferAttribute(piv, 4))
+  geo.computeBoundingSphere()
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .42, metalness: .37 })
+  mat.customProgramCacheKey = () => 'arclight-fleet-jaws-v1'
+  mat.onBeforeCompile = shader => {
+    shader.uniforms.uJawAngle = jawAngleUniform
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', /* glsl */ `
+        #include <common>
+        attribute vec4 aJawPivot;
+        uniform float uJawAngle;
+      `)
+      .replace('#include <beginnormal_vertex>', /* glsl */ `
+        #include <beginnormal_vertex>
+        float jawA = uJawAngle * aJawPivot.w;
+        float jawC = cos(jawA), jawS = sin(jawA);
+        objectNormal = vec3(
+          objectNormal.x * jawC + objectNormal.z * jawS,
+          objectNormal.y,
+          -objectNormal.x * jawS + objectNormal.z * jawC
+        );
+      `)
+      .replace('#include <begin_vertex>', /* glsl */ `
+        #include <begin_vertex>
+        vec3 jawRel = transformed - aJawPivot.xyz;
+        transformed = aJawPivot.xyz + vec3(
+          jawRel.x * jawC + jawRel.z * jawS,
+          jawRel.y,
+          -jawRel.x * jawS + jawRel.z * jawC
+        );
+      `)
+  }
+  const mesh = new THREE.Mesh(geo, mat)
+  mesh.name = 'FleetJaws'
+  return mesh
+}
+
 const models = { '07':valkyrie, '03':spearhead, '04':phantom, '09':vanguard, '12':reclaimer, classic:mk4HeroGlbUrl }
 
 export function createShip(craft = getCraft()) {
@@ -1282,7 +1447,10 @@ export function createShip(craft = getCraft()) {
   group.add(...hullMeshes, airbrakes, landingGear, drives, searchlight)
 
   const jaws = []
+  let hasBatchedJaws = false
   let burn = null
+  const burnScaleUniform = { value: 1.0 }
+  const jawAngleUniform = { value: 0.0 }
   let grip = 0
   const model = models[craft.id]
   let heroModel = null
@@ -1317,22 +1485,35 @@ export function createShip(craft = getCraft()) {
         if (craft !== LEGACY) {
           const shell = root.getObjectByName('Shell')
           const glass = root.getObjectByName('Glass')
-          burn = root.getObjectByName('Burn')
-          if (!shell || !glass || !burn) throw new Error('Incomplete airframe mesh')
+          const glow = root.getObjectByName('Glow')
+          const burnMesh = root.getObjectByName('Burn')
+          if (!shell || !glass || !burnMesh) throw new Error('Incomplete airframe mesh')
+          root.updateMatrixWorld(true)
           const metal = new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.42, metalness:.37 })
+          const rawJaws = []
           root.traverse(mesh=>{
             if (!mesh.isMesh) return
             mesh.material = metal
-            if (mesh.name === 'Glow' || mesh.name === 'Burn') {
-              mesh.material = new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false})
-            }
             if (craft.jaw && /^(Left|Right)(Outer|Inner)$/.test(mesh.name)) {
-              const [x,y,z] = craft.jaw
-              mesh.position.set(mesh.name.startsWith('Left') ? -x : x,y,z)
-              mesh.geometry.translate(-mesh.position.x,-y,-z)
-              jaws.push(mesh)
+              rawJaws.push(mesh)
             }
           })
+          // Merge Glow + Burn into 1 draw call across all 5 fleet hulls (-1 call/ship).
+          const glowBurn = mergeFleetGlowBurn(glow, burnMesh, burnScaleUniform)
+          if (glow?.parent) { glow.parent.remove(glow); glow.geometry.dispose() }
+          if (burnMesh.parent) { burnMesh.parent.remove(burnMesh); burnMesh.geometry.dispose() }
+          root.add(glowBurn)
+          burn = glowBurn
+          // Merge 09/12's 4 articulated harvester jaws into 1 GPU-pivoted call (-3 calls).
+          if (rawJaws.length > 0 && craft.jaw) {
+            const mergedJaws = mergeFleetJaws(rawJaws, craft.jaw, jawAngleUniform)
+            for (let i = 0; i < rawJaws.length; i++) {
+              rawJaws[i].parent?.remove(rawJaws[i])
+              rawJaws[i].geometry.dispose()
+            }
+            root.add(mergedJaws)
+            hasBatchedJaws = true
+          }
           applyFleetAO(craft.id,shell.geometry)
           shell.geometry = panelGeometry(shell.geometry)
           shell.material = new THREE.MeshStandardMaterial({vertexColors:true,roughness:.42})
@@ -1391,6 +1572,38 @@ export function createShip(craft = getCraft()) {
             }
           }
         })
+        // Collapse static untextured Legacy Mk-IV hull primitives into 1 lossless PBR bucket
+        // while keeping Upgrade_* groups, textured livery decks, and animated thruster grids intact.
+        root.updateMatrixWorld(true)
+        const isUpgradeDescendant = obj => {
+          let cur = obj
+          while (cur && cur !== root) {
+            if (cur.name && cur.name.startsWith('Upgrade_')) return true
+            cur = cur.parent
+          }
+          return false
+        }
+        const mergeEntries = []
+        const mergeNodes = []
+        root.traverse(child => {
+          if (!child.isMesh || !child.material || isUpgradeDescendant(child)) return
+          const m = child.material
+          if (!m.isMeshStandardMaterial || m.transparent || m.map || m.normalMap || m.emissiveMap) return
+          if (thrusterGridMats.includes(m)) return
+          mergeEntries.push({ geometry: child.geometry, material: m, matrix: child.matrixWorld.clone() })
+          mergeNodes.push(child)
+        })
+        if (mergeEntries.length > 1) {
+          const mergedGeo = mergeStandardMeshEntries(mergeEntries)
+          const mergedMat = createLosslessPbrBucketMaterial(1.65)
+          const mergedMesh = new THREE.Mesh(mergedGeo, mergedMat)
+          mergedMesh.name = 'ArclightMk4_MergedHull'
+          for (let i = 0; i < mergeNodes.length; i++) {
+            mergeNodes[i].parent?.remove(mergeNodes[i])
+            mergeNodes[i].geometry.dispose()
+          }
+          root.add(mergedMesh)
+        }
         upgradeNodes = {
           siphonBase: root.getObjectByName('Upgrade_SiphonPods_Base') || null,
           siphonLv1: root.getObjectByName('Upgrade_SiphonPods_Lv1') || null,
@@ -1585,11 +1798,14 @@ export function createShip(craft = getCraft()) {
     uniforms.rcs2.value.set(rcsSmooth[8], rcsSmooth[9], rcsSmooth[10], rcsSmooth[11])
 
     if (extras?.upgrades) applyUpgradeVisibility(extras.upgrades)
-    if (burn) burn.material.color.setScalar((1.01 + effectivePower*.43 + uniforms.surge.value*.78)*(1-.7*uniforms.choke.value))
-    if (jaws.length) {
-      grip += ((extras.siphoning ? 1 : 0)-grip)*k
-      for (let i=0; i<jaws.length; i++) {
-        jaws[i].rotation.y = (jaws[i].name.endsWith('Outer') ? -1 : 1)*grip*.31
+    if (burn) {
+      burnScaleUniform.value = (1.01 + effectivePower * .43 + uniforms.surge.value * .78) * (1 - .7 * uniforms.choke.value)
+    }
+    if (hasBatchedJaws || jaws.length) {
+      grip += ((extras.siphoning ? 1 : 0) - grip) * k
+      jawAngleUniform.value = grip * .31
+      for (let i = 0; i < jaws.length; i++) {
+        jaws[i].rotation.y = (jaws[i].name.endsWith('Outer') ? -1 : 1) * grip * .31
       }
     }
     if (thrusterGridMats.length > 0) {

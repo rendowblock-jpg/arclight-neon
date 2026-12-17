@@ -386,11 +386,39 @@ export function createPostPipeline(renderer, scene, camera, options = {}) {
         }
       }
       ensureTargets(curW, curH)
+      warmUp()
     }
   }
 
   function getTier() {
     return tier
+  }
+
+  let shadersWarmed = false
+  function warmUp() {
+    if (disposed || shadersWarmed || !renderer || typeof renderer.compile !== 'function') return
+    if (tier === 'compat') return
+    if (!sceneRT) ensureTargets(curW, curH)
+    if (!sceneRT || !downMips[0] || !upMips[0]) return
+    const prevMat = quadMesh.material
+    try {
+      brightMat.uniforms.uSource.value = sceneRT.texture
+      downMat.uniforms.uSource.value = downMips[0].texture
+      upMat.uniforms.uSource.value = downMips[1] ? downMips[1].texture : downMips[0].texture
+      upMat.uniforms.uBase.value = downMips[0].texture
+      compositeMat.uniforms.uScene.value = sceneRT.texture
+      compositeMat.uniforms.uBloom.value = upMips[0].texture
+      const mats = [brightMat, downMat, upMat, compositeMat]
+      for (let i = 0; i < mats.length; i++) {
+        quadMesh.material = mats[i]
+        renderer.compile(quadScene, quadCam)
+      }
+      shadersWarmed = true
+    } catch {
+      // Headless mock renderer without GL compile support.
+    } finally {
+      quadMesh.material = prevMat
+    }
   }
 
   function runPass(material, target) {
@@ -517,6 +545,7 @@ export function createPostPipeline(renderer, scene, camera, options = {}) {
     getAllocatedSamples: () => allocatedSamples,
     getGpuClass: () => gpuClass,
     getLastSceneStats: () => lastSceneStats,
+    warmUp,
     resize,
     render,
     dispose

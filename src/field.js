@@ -891,10 +891,18 @@ export function createField(scene, catalog = DEFAULT_ROCK_CATALOG) {
   const sphere = new T.Sphere()
   const capacity = Math.max(...[0, 1, 2].map(i => catalog.forSector(i).rocks.length))
   const lodCount = ASTEROID_LOD_SPECS.length
+  // Share 1 unified far-horizon LOD 0 batch (>195x radius, ~3px specks) across all 3 rock types
+  // to save 2 draw calls while preserving all 3 distinct archetypes & dyadic geomorphing at LOD 1..3.
   const batchRecords = []
+  let sharedLod0Record = null
   for (let type = 0; type < 3; type++) {
     const lodGeos = buildAsteroidLodPyramid(type)
     for (let lod = 0; lod < lodCount; lod++) {
+      if (lod === 0 && type > 0 && sharedLod0Record) {
+        lodGeos[0].dispose()
+        batchRecords.push(sharedLod0Record)
+        continue
+      }
       const spec = ASTEROID_LOD_SPECS[lod]
       const geo = lodGeos[lod]
       const metaArray = new Float32Array(capacity * 2)
@@ -918,9 +926,12 @@ export function createField(scene, catalog = DEFAULT_ROCK_CATALOG) {
       instances.count = 0
       instances.frustumCulled = false
       scene.add(instances)
-      batchRecords.push({ geo, instances, metaArray, metaAttr })
+      const rec = { geo, instances, metaArray, metaAttr }
+      if (lod === 0 && type === 0) sharedLod0Record = rec
+      batchRecords.push(rec)
     }
   }
+  const uniqueBatchRecords = Array.from(new Set(batchRecords))
   const seeds = new Float32Array(capacity)
   const lastLod = new Uint8Array(capacity)
   lastLod.fill(255)
@@ -1037,7 +1048,7 @@ export function createField(scene, catalog = DEFAULT_ROCK_CATALOG) {
       frustum.setFromProjectionMatrix(clip)
     }
     const refPos = camera?.position || pose.pos
-    for (const rec of batchRecords) rec.instances.count = 0
+    for (const rec of uniqueBatchRecords) rec.instances.count = 0
     for (let i = 0; i < activeRocks.length; i++) {
       const { pos, r, spin, angles } = activeRocks[i]
       sphere.center.copy(pos)
@@ -1056,7 +1067,7 @@ export function createField(scene, catalog = DEFAULT_ROCK_CATALOG) {
       _tempObj.updateMatrix()
       rec.instances.setMatrixAt(n, _tempObj.matrix)
     }
-    for (const rec of batchRecords) {
+    for (const rec of uniqueBatchRecords) {
       rec.instances.visible = rec.instances.count > 0
       if (!rec.instances.visible) continue
       rec.metaAttr.needsUpdate = true
@@ -1073,8 +1084,8 @@ export function createField(scene, catalog = DEFAULT_ROCK_CATALOG) {
   }
 
   updateField.dispose = () => {
-    for (let b = 0; b < batchRecords.length; b++) {
-      const rec = batchRecords[b]
+    for (let b = 0; b < uniqueBatchRecords.length; b++) {
+      const rec = uniqueBatchRecords[b]
       scene.remove(rec.instances)
       rec.geo.dispose()
     }
