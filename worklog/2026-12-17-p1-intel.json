@@ -1,0 +1,84 @@
+{
+  "file": "Arclight.html",
+  "sha256": "b75a01140f31f969a8e4438c7b0c011a09a0aa62a3fbb374e84ca1805a9a0c2d",
+  "bytes": 15064078,
+  "channel": "chrome",
+  "version": "158.0.8127.108",
+  "headless": true,
+  "cpu": "Intel(R) Core(TM) i5-8350U CPU @ 1.70GHz",
+  "os": "win32 10.0.26300",
+  "viewport": [
+    1366,
+    768
+  ],
+  "dpr": 1,
+  "graphics": {
+    "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 620 (0x00005917) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "maxTextureSize": 16384
+  },
+  "readyMs": 9250,
+  "route": "J one complete cinematic circuit",
+  "sectors": [
+    {
+      "name": "Vesper Drift",
+      "frame": 875
+    },
+    {
+      "name": "Umbra Expanse",
+      "frame": 1941
+    },
+    {
+      "name": "Kepler Reach",
+      "frame": 2831
+    }
+  ],
+  "intervals": 2832,
+  "elapsedMs": 50184,
+  "fps": 56.43,
+  "intervalsMs": {
+    "p50": 16.7,
+    "p95": 32.3,
+    "p99": 33.6,
+    "max": 183.3,
+    "over34": 20,
+    "over50": 9
+  },
+  "changes": [
+    [
+      0,
+      "1366x768"
+    ],
+    [
+      72,
+      "1256x706"
+    ],
+    [
+      187,
+      "1147x645"
+    ],
+    [
+      511,
+      "1038x583"
+    ],
+    [
+      649,
+      "983x552"
+    ],
+    [
+      1557,
+      "1065x599"
+    ],
+    [
+      1694,
+      "983x552"
+    ],
+    [
+      2441,
+      "1065x599"
+    ]
+  ],
+  "httpAttempts": 0,
+  "errors": [],
+  "warnings": [],
+  "metric": "requestAnimationFrame intervals, not GPU or presentation timestamps"
+}

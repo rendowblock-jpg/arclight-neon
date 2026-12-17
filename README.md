@@ -1,5 +1,7 @@
 # ARCLIGHT · Orbital Flight & Echo Expedition
 
+**Start here for development** · [Creative direction, engineering priorities and acceptance criteria](docs/09-FLIGHT-DIRECTION.md) · [Cloud return report](handoff/ASTRA-RETURN-SUPER-REPORT.md)
+
 Play live on Cloudflare Workers at **[arclight.sahelflow.workers.dev](https://arclight.sahelflow.workers.dev/)**, open **[Arclight.html](./Arclight.html)** directly in Chrome or Edge with WebGL 2 enabled for the zero-setup single-file offline release, or serve **[dist/index.html](./dist/index.html)** over localhost / HTTPS for the modular content-hashed distribution with atomic Service Worker offline caching. Sound initializes on the first keyboard or pointer interaction (**V** toggles mute).
 
 ## First flight

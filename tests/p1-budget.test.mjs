@@ -12,7 +12,7 @@ import { createGate } from '../src/gate.js'
 import { createStationSet } from '../src/view/stations.js'
 import { createPostPipeline } from '../src/view/postfx.js'
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
+const ROOT = path.resolve(import.meta.dirname, '..')
 
 test('P1: collapseProtoByMaterialBucket collapses untextured PBR meshes losslessly while preserving textured layers', () => {
   const proto = new THREE.Group()

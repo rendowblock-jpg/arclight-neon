@@ -1,5 +1,7 @@
 # ARCLIGHT-NEON — Agent Engineering Handbook
 
+Read [Flight direction and acceptance criteria](docs/09-FLIGHT-DIRECTION.md) when resuming work. It records the owner's landscape-first priorities, rendering strategy, evidence requirements and the distinction between repository and deployed builds.
+
 Authoritative operating guide for coding agents working in `Arclight-Neon`. Read this file alongside [handoff/CLOUD-SUPER-HANDOFF.md](./handoff/CLOUD-SUPER-HANDOFF.md) (active continuation spec & priorities) and [docs/ARCHITECTURE-AND-SCALING.md](./docs/ARCHITECTURE-AND-SCALING.md) before modifying simulation, rendering, audio, or build tooling.
 
 ---
