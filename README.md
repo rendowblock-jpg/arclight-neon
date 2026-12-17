@@ -1,5 +1,7 @@
 # ARCLIGHT · Orbital Flight & Echo Expedition
 
+[Cloudflare release · solar exchanges, companion worlds and rebuilt gate transit](worklog/2026-12-17-solar.md)
+
 **[Two-thumb flight and gate transit · implementation and checks](worklog/2026-12-17-transit.md)** · [Startup and verification](START-HERE.md) · [Measured baseline](worklog/2026-12-17-flight-review.md)
 
 [Fly the new controls and cross a gate](guide/FLIGHT.md). [Resume engineering](handoff/START-HERE.txt). The earlier draft patches are historical.

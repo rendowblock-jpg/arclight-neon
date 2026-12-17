@@ -84,28 +84,35 @@ export function createApertureVeil() {
           return;
         }
         if (energy<.001 && lip<.001) discard;
-        float fill = smoothstep(.07,.74,energy-.23*(1.-r));
-        // Spiral the sampling domain, rather than painting evenly spaced spokes.
-        float radius = r * (1.+contact*3.8);
-        float twist = 1.46*log(.065+radius) - phase*.77;
+        // The photon ring and its accretion streams stay registered to the
+        // gate while the recessed throat opens. Keep the centre optically deep.
+        float fill = smoothstep(.08,.83,energy-.16*(1.-r));
+        float R = r * (1.+1.65*contact);
+        float twist = 1.21*log(.055+R) - phase*.77;
         vec2 dir = vec2(cos(a+twist),sin(a+twist));
-        vec2 p = dir * (.28+.86*radius);
-        vec2 flow = texture2D(mist,p+vec2(.19*radius,.1*phase)).rg-.5;
-        vec4 lane = texture2D(mist,p*1.9+flow*.56+vec2(.17*phase,0.));
-        vec4 grain = texture2D(mist,p*4.+flow*.48+lane.rg*.22-vec2(.0,.26*phase));
-        vec4 eddy = texture2D(mist,point*2.3+grain.gr*.27+vec2(.09*phase,.16*phase));
-        float band = sin(6.*(a+twist)+flow.x*6.+lane.g*3.3+grain.r);
-        float gas = smoothstep(.31,.92,.43*grain.g+.61*lane.r+.105*band+.24*flow.y+.19*(eddy.r-.5));
-        float core = smoothstep(.01,.23,radius);
-        float ribbon = .019/(.019+abs(lane.g+.36*flow.y+grain.r*.24-.595));
-        float arc = abs(sin(a*4.-r*3.+phase*1.7+eddy.g*2.4+grain.g));
-        float lightning = (.012/(.012+arc))*smoothstep(.28,.87,r)*energy*(1.-calm);
-        vec3 ink = vec3(.001,.004,.019);
-        vec3 plasma = mix(vec3(.23,.018,.63),vec3(.001,.56,1.38),smoothstep(.18,.55,lane.g+flow.x*.44));
-        vec3 col = ink + core*(plasma*(gas*gas*1.41+gas*.14)+vec3(.09,.55,1.)*ribbon*(.45+gas));
-        col += vec3(.51,.87,1.)*(lightning*3.+smoothstep(.24,.7,grain.a)*core+gas*gas*gas*.31);
-        col += vec3(.05,.52,1.1)*lip*(.4+energy+grain.r);
-        col += contact*contact*vec3(.12,.48,.94)*(.21+gas+grain.g*.45)*(1.-calm);
+        vec2 p = dir * (.35+.62*R);
+        vec2 flow = texture2D(mist,p+vec2(0.,.085*phase)).rg-.5;
+        vec4 lane = texture2D(mist,p*1.94+flow*.38+vec2(.11*phase,0.));
+        vec4 grain = texture2D(mist,p*5.+flow*.72+lane.rg*.19-vec2(0.,.17*phase));
+        float ang = a+twist+.39*flow.x+.15*(lane.g-.5);
+        float spiral = sin(5.*ang+lane.r*3.7+1.18*grain.g+flow.y*4.3);
+        float stream = smoothstep(.18,.98,spiral*.29+.63*lane.r+.69*flow.y+.31*grain.g);
+        float ridge = abs(sin(10.*ang+lane.r*3.+grain.g*.86));
+        float thread = .009/(.009+ridge*ridge);
+        float iris = .205+.028*flow.x+.016*(lane.g-.5);
+        float d = R-iris;
+        float arc = .00032/(.00032+d*d);
+        float core = smoothstep(-.03,.11,d);
+        float fringe = abs(sin(4.*ang+5.*R+5.*lane.g+grain.g*1.7));
+        float bolt = .0014/(.0014+fringe*fringe);
+        vec3 plasma = mix(vec3(.16,.016,.62),vec3(.004,.45,1.18),smoothstep(.19,.69,lane.g+flow.x));
+        vec3 ice = vec3(.14,.82,1.44);
+        vec3 col = vec3(.0005,.0015,.009);
+        col += core*(plasma*(stream*stream*(.62+grain.r)+.023)+ice*(thread*stream*.65
+          +smoothstep(.35,.94,grain.a)+bolt*stream*1.6*(1.-calm)));
+        col += ice*arc*(.45+1.3*stream+.18*grain.g);
+        col += vec3(.015,.4,1.)*lip*(.35+energy+grain.r);
+        col += vec3(.43,.86,1.)*smoothstep(.61,1.,contact)*(arc*2.+stream*.46+core*.06)*(1.-calm);
         float opacity = max(lip*(.35+.55*energy),mix(smoothstep(.65,.93,r)*energy,1.,fill));
         gl_FragColor = vec4(col,opacity);
         #include <tonemapping_fragment>
@@ -132,8 +139,8 @@ export function createPassage() {
         float a = uv.x * 6.2831853;
         float z = 5.+1350.*v*v;
         float t = progress*(1.-calm);
-        float radius = (94.+5.*sin(17.*v+7.*t+3.*a))*(1.-smoothstep(.81,1.,v));
-        vec2 bend = vec2(sin(8.*v+3.*t),cos(6.*v+4.*t))*vec2(25.,18.)*v*(1.-calm);
+        float radius = (94.+3.*sin(17.*v+7.*t+3.*a))*(1.-smoothstep(.81,1.,v));
+        vec2 bend = vec2(sin(8.*v+3.*t),cos(6.*v+4.*t))*vec2(12.,8.)*v*(1.-calm);
         vec2 xy = radius*vec2(cos(a),sin(a))+bend;
         wall = vec2(uv.x,v);
         gl_Position = projectionMatrix*vec4(xy,-z,1.);
@@ -146,29 +153,46 @@ export function createPassage() {
       void main(){
         float v = wall.y;
         float t = progress*(1.-calm);
-        float z = v*1.4+t*1.5;
-        float edge = 1.-smoothstep(.75,.94,v);
-        vec2 st = vec2(wall.x*2.+v*.74-t*.14,z);
-        vec2 curl = texture2D(mist,st).rg-.5;
-        vec4 n = texture2D(mist,st*vec2(2.,1.8)+curl*.38+vec2(-v*2.1+t*.38,-t));
-        vec4 fil = texture2D(mist,st*vec2(4.,3.)+curl*.62+n.rg*.2);
-        float dust = smoothstep(.30,.86,.59*n.r+.45*fil.g+.55*curl.x);
-        float strand = .018/(.018+abs(n.g+curl.y*.44+.17*fil.r-.57));
-        float star = smoothstep(.15,.85,fil.a);
-        vec3 nebula = mix(vec3(.03,.49,.82),vec3(.48,.14,.87),smoothstep(.27,.71,fil.r+curl.y));
-        nebula = mix(nebula,vec3(1.,.41,.20),smoothstep(.61,.90,n.r+curl.y)*.64);
-        vec3 col = vec3(.002,.003,.012)+edge*(nebula*(dust*dust*.92+.12*strand+.026)
-          +vec3(.4,.76,1.)*(.55*strand*dust+1.4*star));
-        // Electrical compression on entry. The warm opening expands from the vanishing point.
-        float entry = 1.-smoothstep(.01,.21,progress);
-        float exitPhase = smoothstep(.69,.96,progress);
-        float center = 1.-v;
-        float hot = exitPhase*exitPhase/(.004+center*center*8.);
-        float glow = entry*(.22+v*v*2.7+dust*.68)+hot;
-        col += mix(vec3(.27,.69,1.),vec3(1.,.47,.12),smoothstep(.0,.65,exitPhase))*glow*(1.-calm);
-        col *= 1.-calm*.65;
-        float fade = 1.-smoothstep(.84,.998,progress);
-        gl_FragColor = vec4(col,fade);
+        // The flow advances down the actual depth rings. Angular repeats
+        // are integral so there is no seam at the top of the passage.
+        float u = wall.x;
+        float a = 6.2831853*u;
+        float z = 2.4*v+1.92*t;
+        vec2 track = vec2(u+v*.38-t*.095,z*.52);
+        vec2 curl = texture2D(mist,track).rg-.5;
+        vec4 n = texture2D(mist,track*vec2(3.,2.2)+curl*.39+vec2(0.,.36*t));
+        vec4 fil = texture2D(mist,track*vec2(8.,4.7)+curl*.71+n.rg*.22);
+        float shear = a+v*2.65-t*.63+curl.g*.42+n.g*.14;
+        float wave = sin(5.*shear+2.55*n.r+.78*fil.g+2.9*curl.y);
+        float dust = smoothstep(.27,.99,.62*n.r+.43*fil.g+.52*curl.x+.235*wave);
+        float filaments = abs(sin(13.*shear+3.4*n.r+fil.g));
+        float thread = .004/(.004+filaments*filaments);
+        float spark = smoothstep(.2,.93,fil.a);
+        float fold = sin(32.*v+24.*t+2.*a+2.8*curl.y+1.2*n.g);
+        float shock = .005/(.005+fold*fold);
+        float iris = .786+.015*curl.x;
+        float d = iris-v;
+        float edge = smoothstep(-.015,.1,d);
+        vec3 ice = vec3(.12,.79,1.48);
+        vec3 gas = mix(vec3(.24,.025,.68),vec3(.002,.40,1.2),smoothstep(.28,.76,n.g+.65*curl.y));
+        vec3 col = vec3(.00055,.001,.007);
+        col += edge*(gas*(.018+dust*dust*(.69+fil.r*.55))+
+          ice*(dust*(.67*thread+.28*shock)+spark*.77));
+        float lens = .00023/(.00023+d*d);
+        col += ice*lens*(.17+.74*dust+.07*wave);
+        // A front runs out from the pupil at capture, then a second front
+        // uncovers the *real* destination, centre first, after sector handover.
+        float entry = 1.-smoothstep(.02,.24,progress);
+        float pulse = v-.84+4.8*t+.055*curl.x;
+        col += vec3(.34,.82,1.23)*entry*(.008/(.005+pulse*pulse)+.18*dust+.025)*(1.-calm);
+        float open = smoothstep(.775,.997,progress);
+        float delta = 1.075-v-1.20*open+.042*curl.g;
+        float reveal = smoothstep(-.045,.045,delta);
+        float hot = smoothstep(.60,.82,progress);
+        float flare = .003/(.002+delta*delta);
+        col += vec3(1.4,.65,.23)*hot*(flare*(.68+fil.g)+.004/(.002+(1.-v)*(1.-v)))*(1.-calm);
+        col *= 1.-calm*.68;
+        gl_FragColor = vec4(col,mix(reveal,1.-open,calm));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }

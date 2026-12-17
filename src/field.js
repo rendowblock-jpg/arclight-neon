@@ -837,7 +837,7 @@ function makeStreaks(scene) {
       void main() {
         vec3 p = fract(position - cameraPosition / 750.0 + 0.5) - 0.5;
         vec3 mv = mat3(viewMatrix) * (p * 750.0 + velocity * tail.y * (0.011 + 0.017 * boost));
-        vec3 tube = vec3(position.xy * 610.0, -mod(500.0 * position.z - time * 550.0, 560.0) - 22.0 + tail.y * 132.0);
+        vec3 tube = vec3(position.xy * 510.0, -mod(500.0 * position.z - time * (475.0 + tail.x * 220.0), 560.0) - 22.0 + tail.y * (65.0 + tail.x * 106.0));
         if (jump > 0.01) {
           mv = tube;
           mv.z = min(-8., mv.z);
@@ -846,7 +846,7 @@ function makeStreaks(scene) {
         float radialFade = 1.0 - smoothstep(185.0, 368.0, length(p) * 750.0);
         vTail = tail.y;
         vLum = (0.12 + tail.x * 0.52) * (0.14 + 0.86 * tail.y) *
-          (jump > 0.01 ? jump * smoothstep(24.,78.,length(tube.xy)) : radialFade * speed);
+          (jump > 0.01 ? jump * 1.55 * smoothstep(42.,91.,length(tube.xy)) : radialFade * speed);
         gl_Position = projectionMatrix * vec4(mv, 1.0);
       }
     `,

@@ -502,7 +502,7 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
           `<div class="${velWarn ? 'warn' : ''}">AGL ${Math.max(0, Math.round(nacre.aglM))} m · SINK ${nacre.sinkRateMps.toFixed(1)} · LAT ${(nacre.lateralSpeedMps || 0).toFixed(1)} m/s</div>` +
           `<div class="${slpCls}">SLOPE ${nacre.slopeDeg.toFixed(1)}° · GEAR ${Math.round(nacre.gearDeploy * 100)}%</div>` +
           `<div>${touch.matches ? nacreHint.replace('[ENTER] ASSIST', 'TAP LAND ASSIST').replace('[ENTER]', 'LAND ASSIST') : nacreHint}</div>`
-      } else if (mission?.planet && (mission.planet.altitudeM < 3250 || mission.planet.inRingPlane)) {
+      } else if (mission?.planet && (mission.planet.altitudeM < Math.min(3250, 10 * (mission.planet.orbitalFloorM || 950)) || mission.planet.inRingPlane || mission.planet.floorWarning)) {
         const pl = mission.planet
         const altTxt = pl.altitudeM >= 1000 ? `${(pl.altitudeM / 1000).toFixed(2)} km` : `${Math.max(0, Math.round(pl.altitudeM))} m`
         const floorWarn = pl.inAtmosphere ? 'warn' : 'ok'

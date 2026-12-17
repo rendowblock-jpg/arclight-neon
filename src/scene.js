@@ -11,7 +11,7 @@ import { createCockpit } from './cockpit.js'
 import { createCameraRig } from './view/camera.js'
 import { createLightingRig } from './view/lighting.js'
 import { createPostPipeline, classifyGpuRenderer } from './view/postfx.js'
-import { createStationSet, createRelayBeacon, createTrafficPool } from './view/stations.js'
+import { createStationSet, createRelayBeacon, createTrafficPool, createSolarExchange } from './view/stations.js'
 import { createGCoinBeaconField } from './view/gcoin-beacons.js'
 import { createEchoLayer } from './view/echo-fx.js'
 import { createNacreWorld } from './view/nacre-mesh.js'
@@ -86,6 +86,8 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
   const gcoinBeacons = createGCoinBeaconField()
   scene.add(gcoinBeacons.group)
 
+  const exchange = createSolarExchange()
+  scene.add(exchange.group)
   const trafficPool = createTrafficPool(4)
   const orbitalPair = createOrbitalPair()
   const touchDisplay = window.matchMedia('(pointer: coarse)')
@@ -213,6 +215,7 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
       prevSector = sector
     }
 
+    exchange.update(sector, time)
     const inShadowBasin = sector === NACRE_SECTOR_INDEX && mission?.nacre?.biome === 'shadow-basin' && (mission?.nacre?.aglM ?? 9999) < 350
     lighting.setEclipse(inShadowBasin ? 0.85 : 0)
     const lightState = lighting.getState()
@@ -361,7 +364,7 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     // Keep the ship, cockpit and streaks. Hide the entire outside sky
     // while the sealed tunnel is opaque, including the sector handover.
     const progress = pose.jump / DURATION
-    if (progress < .84) {
+    if (progress < .775) {
       for (const obj of scene.children) {
         if (!obj.visible || obj === camera || obj === ship.group || obj.isLight ||
             obj === atmosphere.passage || obj.name === 'velocity_streaks') continue

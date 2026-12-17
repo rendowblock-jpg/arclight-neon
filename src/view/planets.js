@@ -142,9 +142,26 @@ const UMBRA_BODY = Object.freeze({
   rings: null
 })
 
-const SECTOR_0_BODIES = Object.freeze([KEPLER_BODY, TIDE_BODY])
-const SECTOR_1_BODIES = Object.freeze([VESPER_BODY, RIME_BODY])
-const SECTOR_2_BODIES = Object.freeze([UMBRA_BODY])
+// Small volcanic worlds sit off the outbound lanes. Their centres and
+// orbital floors are shared with the flight computer, including boost stops.
+function companion(id, name, parent, xyz, radius, tint, air) {
+  const center = Object.freeze(new THREE.Vector3(...xyz))
+  return Object.freeze({
+    id, name, kind:'planet', sectorIndex:parent.sectorIndex, sectorId:parent.sectorId,
+    center, distanceM:center.length(), direction:makeDir(...xyz),
+    surfaceRadiusM:radius, cloudRadiusM:null, atmosphereRadiusM:radius+155,
+    orbitalFloorM:105, orbitalFloorRadiusM:radius+105, hasAtmosphere:true,
+    atmosphereHeightM:155, atmosphereColor:air, tint,
+    sunDir:makeDir(parent.skySunDir.x-.08*xyz[0]/radius, parent.skySunDir.y+.28, .15),
+    skySunDir:parent.skySunDir, rings:null
+  })
+}
+const IOLE = companion('iole','Iole',KEPLER_BODY,[3500,846,-5240],630,0xf59455,0xff783a)
+const LYRA = companion('lyra','Lyra',VESPER_BODY,[3100,1320,-6240],856,0x68dbfb,0x13bfff)
+const OROS = companion('oros','Oros',UMBRA_BODY,[-3340,-570,-4610],590,0xbd97ec,0xd38fff)
+const SECTOR_0_BODIES = Object.freeze([KEPLER_BODY, TIDE_BODY, IOLE])
+const SECTOR_1_BODIES = Object.freeze([VESPER_BODY, RIME_BODY, LYRA])
+const SECTOR_2_BODIES = Object.freeze([UMBRA_BODY, OROS])
 
 export const PLANET_BODIES = Object.freeze({
   0: SECTOR_0_BODIES,
@@ -153,13 +170,13 @@ export const PLANET_BODIES = Object.freeze({
   kepler: SECTOR_0_BODIES,
   vesper: SECTOR_1_BODIES,
   umbra: SECTOR_2_BODIES,
-  all: Object.freeze([KEPLER_BODY, TIDE_BODY, VESPER_BODY, RIME_BODY, UMBRA_BODY]),
+  all: Object.freeze([KEPLER_BODY, TIDE_BODY, VESPER_BODY, RIME_BODY, UMBRA_BODY, IOLE, LYRA, OROS]),
   byId: Object.freeze({
     kepler: KEPLER_BODY,
     tide: TIDE_BODY,
     vesper: VESPER_BODY,
     rime: RIME_BODY,
-    umbra: UMBRA_BODY
+    umbra: UMBRA_BODY, iole: IOLE, lyra: LYRA, oros: OROS
   })
 })
 
@@ -1913,6 +1930,57 @@ export function createPlanets(scene, sharedTextures = {}) {
   }
 
   const sectorGroups = [keplerGroup, vesperGroup, umbraGroup]
+  // One visible draw. Share orbital imagery and add an animated, thin
+  // haze layer with shadowed relief and a lit atmospheric limb.
+  for (const body of [IOLE, LYRA, OROS]) {
+    const geo = createPlanetSphereGeometry(body.surfaceRadiusM,64,40)
+    const mat = new THREE.ShaderMaterial({
+      uniforms:{
+        crust:{value:texMars}, weather:{value:texWeather}, rock:{value:texRock},
+        sun:{value:body.sunDir}, tint:{value:new THREE.Color(body.tint)},
+        air:{value:new THREE.Color(body.atmosphereColor)}, clock:{value:0}
+      },
+      vertexShader:PLANET_BASE_VERT,
+      fragmentShader:`
+        varying vec2 vUv;
+        varying vec3 vWorldNormal, vWorldPos;
+        uniform sampler2D crust, weather, rock;
+        uniform vec3 sun,tint,air;
+        uniform float clock;
+        void main(){
+          vec3 N = vWorldNormal/max(length(vWorldNormal),.0001);
+          vec3 V = cameraPosition-vWorldPos;
+          V /= max(length(V),.0001);
+          float mu = clamp(dot(V,N),0.,1.);
+          float light = dot(sun,N);
+          vec2 uv = vUv;
+          float basin = texture2D(crust,uv).r;
+          float ridges = texture2D(rock,uv*vec2(3.,2.)).r;
+          float scatter = texture2D(weather,uv+vec2(clock*.00062,0.)).r;
+          float cloud = smoothstep(.12,.93,scatter+.08*ridges);
+          float detail = texture2D(rock,uv*vec2(11.,7.)).r;
+          vec3 surface = mix(vec3(.018,.027,.049),tint,smoothstep(.09,.7,basin+.26*ridges));
+          surface *= .28+1.34*ridges+.71*detail;
+          vec3 albedo = mix(surface,vec3(.93,.89,.85),cloud*.62);
+          float day = smoothstep(-.13,.22,light);
+          float rim = 1.-mu;
+          vec3 col = albedo*(.022+max(0.,light)*1.09)+vec3(.002,.004,.011);
+          col += air*(.025+day*.79)*rim*rim*rim;
+          col += vec3(.61,.75,1.)*day*(1.-smoothstep(0.,.13,mu));
+          gl_FragColor=vec4(col,1.);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `
+    })
+    timedUniforms.push(mat.uniforms.clock)
+    track(geo,mat)
+    const globe = new THREE.Mesh(geo,mat)
+    globe.position.copy(body.center)
+    globe.name = body.name
+    globe.rotation.set(.24,1.8*body.sectorIndex,.4-body.sectorIndex*.54)
+    sectorGroups[body.sectorIndex].add(globe)
+  }
   let activeSector = 0
 
   function setSector(sectorIndex) {

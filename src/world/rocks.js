@@ -131,6 +131,25 @@ export function createRockCatalog(graph = WORLD_GRAPH) {
     baseRocks.push(item(x, y, z, 7 + random() ** 3 * 135))
   }
 
+  // Append two fractured shoals. Preserve every existing rock ID and RNG
+  // sample. The same spatial index drives collisions, Echo and rendering.
+  for (const [cx,cy,cz] of [[-580,165,-1350],[1530,-400,-2440]]) {
+    const first = baseRocks.length
+    for (let j=0; j<34; j++) {
+      const t = j===0 ? 0 : random()*2-1
+      const r = j===0 ? 58 : 4+random()**3*31
+      const x = cx+435*t+(random()-.5)*180
+      const y = cy-145*t+(random()-.5)*115
+      const z = cz-465*t+(random()-.5)*180
+      let clear = true
+      for (let k=first; k<baseRocks.length; k++) {
+        const b = baseRocks[k], p = b.basePos
+        if(Math.hypot(p.x-x,p.y-y,p.z-z)<b.r+r+15) clear=false
+      }
+      if (clear && Math.hypot(x,y)>r+300) baseRocks.push(item(x,y,z,r))
+    }
+  }
+
   const sectorAngles = [0, 2.45, 0.95]
   const bySector = graph.sectors.map((sector, sectorIndex) => {
     const twist = sectorIndex < sectorAngles.length ? sectorAngles[sectorIndex] : ((sectorIndex * 1.17) % (Math.PI * 2))

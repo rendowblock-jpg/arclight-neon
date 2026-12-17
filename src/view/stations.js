@@ -2082,3 +2082,65 @@ export function createTrafficPool(maxCount = 4) {
     dispose
   }
 }
+
+// Non-berthing solar collectors. The transport loop and rotor reuse the
+// station hull shader, keeping the moving structures in the same draw.
+export function createSolarExchange() {
+  const spine=createBatch(), rotor=createBatch(), tenders=createBatch(), lamps=createBatch()
+  spine.cylinder(0,0,0,15,15,172,16,C_IRON)
+  for(const side of [-1,1]){
+    spine.cylinder(0,side*61,0,29,29,31,16,C_CHALK)
+    spine.cylinder(0,side*79,0,31,31,6,16,C_ORANGE)
+    spine.cylinder(0,side*90,0,22,22,13,16,C_CARBON)
+    lamps.ring(0,side*88,0,22,23,1.4,24,C_CYAN)
+    spine.cylinder(0,side*103,0,8,8,24,10,C_PEARL)
+    spine.cylinder(0,side*124,0,1.6,1.6,22,6,C_ALLOY)
+    lamps.box(0,side*136,0,4,4,4,C_RED)
+    // Twin photovoltaic wings with sub-panel gaps and a central gold bus.
+    for(const wing of [-1,1]){
+      const y=side*61
+      spine.beam([0,y,0],[wing*167,y,0],3,C_GOLD_FOIL)
+      for(let j=0; j<6; j++){
+        const x=wing*(49+j*21)
+        for(const row of [-1,1]){
+          spine.box(x,y+row*16,0,20,27,2,C_ALLOY)
+          spine.box(x,y+row*16,0,18.8,25,2.4,0x234075)
+          spine.box(x,y+row*16,0,.7,25,2.7,C_GOLD_FOIL)
+        }
+      }
+      lamps.box(wing*167,y,0,4,3,4,C_AMBER)
+    }
+  }
+  rotor.ring(0,0,0,83,97,10,48,C_PEARL)
+  rotor.ring(0,0,0,96,99,4,48,C_CARBON)
+  rotor.ring(0,-9,0,96,99,1.7,48,C_ORANGE)
+  for(let j=0;j<12;j++){
+    const a=j*Math.PI/6, x=Math.cos(a), z=Math.sin(a)
+    rotor.beam([x*14,0,z*14],[x*88,0,z*88],2.3,C_TITAN)
+    rotor.beam([x*80,-10,z*80],[x*80,10,z*80],5.2,j%3?C_CHALK:C_ORANGE,6)
+    rotor.beam([x*89,-12,z*89],[x*89,12,z*89],6,C_CHALK,6)
+  }
+  for(const side of [-1,1]){
+    const x=side*192, y=side*14
+    tenders.box(x,y,0,12,9,30,C_PEARL)
+    tenders.box(x,y,-side*7,24,4,13,C_ORANGE)
+    tenders.box(x,y+4,side*8,9,5,7,C_CARBON)
+    tenders.box(x,y,-side*16,9,6,3,C_CYAN,4)
+  }
+  const geo=mergeStationHullBatches([{batch:spine},{batch:rotor,spinSlot:1},{batch:tenders,spinSlot:2}])
+  const mat=makeHullMaterial(.46,.52)
+  const group=new THREE.Group()
+  group.name='Solar exchange'
+  group.add(new THREE.Mesh(geo,mat),new THREE.Mesh(lamps.toGeometry(),makeEmissiveMaterial(2)))
+  const positions=[[840,-80,-1500],[-1190,-235,-2090],[940,110,-1670]]
+  let active=-1
+  function update(sector,time){
+    if(active!==sector){
+      group.position.fromArray(positions[sector] || positions[0])
+      group.rotation.set(.48+sector*.15,sector === 1 ? .46 : -.42,sector===1?-.35:.31)
+      active=sector
+    }
+    mat.userData.spinAngles.set(.135*time,-.41*time,0,0)
+  }
+  return {group,update}
+}

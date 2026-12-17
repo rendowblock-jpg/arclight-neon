@@ -20,7 +20,11 @@ The autopilot keeps its usual approach profile. Fleet changes are available outs
 
 ## 1 · Depart Kepler
 
-![Kepler at launch](kepler.png)
+![Kepler, the solar collector and Iole at launch](solar-kepler.webp)
+
+Look to the right of Vesper Gate for the copper world Iole and the solar collector below it. Approach the rotating ring slowly to see the two service craft. Solar collectors are flyby landmarks. Use Meridian, Spindle or Cairn for docking. The nearby asteroid groups are solid and can interrupt an Echo scan.
+
+The other sectors have companion worlds too. Watch for blue Lyra in Vesper Drift and violet Oros in Umbra Expanse. Each has an orbital floor. Nacre remains the place to land.
 
 For a first look, press **J**. The tour visits all three sectors and restores your starting flight. **Esc** leaves the tour. For manual flight, use **W** for thrust, **A/D** for steering, the up and down arrows for pitch, **Q/E** to roll and **Space** to brake. Watch the two engines deploy their reversers when you slow down. Try **C** twice for the pilot seat.
 
@@ -40,7 +44,7 @@ For the ringed planet in the following flight, choose **Vesper Gate** instead. F
 
 ![Charged gate during manual approach](gate-charge.webp)
 
-During the 2.65 second crossing the instruments clear. Watch for the destination name, then steer again when the controls return. From Vesper choose **Umbra Gate** for the next step.
+During the 2.65 second crossing the instruments clear. Follow the bright rim into the dark center. The destination appears through a widening amber opening. Watch for the destination name, then steer again when the controls return. From Vesper choose **Umbra Gate** for the next step.
 
 ![Chase camera inside the passage](transit.webp)
 

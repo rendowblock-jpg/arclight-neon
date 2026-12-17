@@ -531,7 +531,7 @@ export function createGate() {
     u.calm.value = reduced ? 1 : 0;
     if (!reduced) u.phase.value += dt * (.16 + charge * .64);
     const d = Math.abs(axial);
-    u.recess.value = -Math.sign(axial) * 27 * charge * THREE.MathUtils.smoothstep(d, 0, 550);
+    u.recess.value = -Math.sign(axial) * 47 * charge * THREE.MathUtils.smoothstep(d, 0, 680);
     u.contact.value = charge * (1 - THREE.MathUtils.smoothstep(d, 0, 390));
   }
   function dispose() {
