@@ -1,6 +1,6 @@
 # Arclight · Start from main
 
-**17 December 2026 · [Neon’s assignment](handoff/START-HERE.txt) · [Full flight brief](handoff/NEON-FLIGHT-2026-12-17.md)**
+**17 December 2026 · [Current checkpoint](worklog/2026-12-17-transit.md) · [Full flight brief](handoff/NEON-FLIGHT-2026-12-17.md)**
 
 Everything for this handoff travels with the checkout. A fresh cloud workspace can clone [the repository](https://github.com/rendowblock-jpg/arclight-neon) on `main`. For an existing checkout, inspect changes before synchronizing.
 
@@ -16,28 +16,29 @@ On a clean, non-divergent local main, run `git pull --ff-only origin main`. If t
 
 1. Read [AGENTS.md](AGENTS.md), [the assessment](docs/09-FLIGHT-DIRECTION.md) and [measured results](worklog/2026-12-17-flight-review.md). Use [the current game](Arclight.html) for comparisons. The file under `reference/` is the immutable Classic.
 2. From the root, use Node 22 or 24 and the lockfile. In a Linux cloud shell check the review files with `(cd handoff && sha256sum -c SHA256SUMS)`. This covers footage, draft patches and recording helpers. The old `handoff/manifest.json` and `PLAN.html` describe the original snapshot. Leave them intact.
-3. Run these commands before any rebuild. The assessment baseline passed 142 tests. On newer revisions record actual counts. A valid patch check means the text fits, without proving the feature works.
+3. Run these commands before any rebuild. The assessment baseline passed 142 tests. On newer revisions record actual counts. The earlier drafts have already been integrated and revised.
 
 ~~~sh
 npm ci
 npm run verify:ref
 npm test
 npm run verify:bundles
-git apply --check handoff/drafts/01-thumbs.patch handoff/drafts/02-gate-sound.patch handoff/drafts/03-probe.patch
+node tools/check-thumb-flight.mjs Arclight.html
+node tools/check-portal-transit.mjs Arclight.html
 ~~~
 
-4. Watch the [portal concept](handoff/media/Flow-portal.mp4), [phone flight](handoff/media/p1-bar.mp4) and [landing](handoff/media/hold-rim.mp4) with audio. Follow the [implementation and acceptance sequence](handoff/NEON-FLIGHT-2026-12-17.md). Review patches individually. If the checkout has advanced since this snapshot, compare the changes before reusing any draft.
+4. Watch the [portal concept](handoff/media/Flow-portal.mp4), [phone flight](handoff/media/p1-bar.mp4) and [landing](handoff/media/hold-rim.mp4) with audio. Follow the [implementation and acceptance sequence](handoff/NEON-FLIGHT-2026-12-17.md). Treat the clips as the original comparison material. Do not apply the archived patches.
 
 ## Record the baseline
 
 Use a machine with Chrome, WebGL2, FFmpeg and the installed dependencies. The helpers write to ignored `review/flight-lab/`. Run from the repository root. Use a distinct label for each build.
 
 ~~~sh
-node handoff/lab/landing.mjs baseline bar rim
-node handoff/lab/encode.mjs baseline-bar baseline-rim
+node handoff/lab/landing.mjs candidate cross gate bar rim
+node handoff/lab/encode.mjs candidate-cross candidate-gate candidate-bar candidate-rim
 ~~~
 
-The default target is the tracked offline file. Set `ARCLIGHT_URL` to a local modular server root to capture that variant. The lab uses QA positioning and scripted inputs. Check the traces, visible result and audio. Change the bar coordinates to actual pad centers after implementing dual sticks. Run the hardware probe separately from screen recording.
+The default target is the tracked offline file. Set `ARCLIGHT_URL` to a local modular server root to capture that variant. The lab uses QA positioning and scripted inputs. Check the traces, visible result and audio. The bar sequence reads the pad centers from the layout. Run the hardware probe separately from screen recording.
 
 ## Reference library
 

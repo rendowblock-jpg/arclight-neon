@@ -4,7 +4,7 @@
 
 The owner’s next acceptance test is one continuous playable trip. On a phone with browser bars visible, take control above Kepler, turn toward Vesper, increase thrust, watch the ring come alive, fly through it and bank in the new sky. Then land at Rim in Umbra, record Echo and lift off. The ship, frame pacing, controls, light and sound must make sense together. Deliver that experience in the browser and in the standalone file. Keep desktop flight excellent.
 
-**Current assignment on main.** The existing game has touch buttons and a gate transition. Dual sticks and the cinematic crossing are pending. Do these before the earlier cockpit, backend and world-expansion backlog. All shell commands start at the repository root. Everything below is tracked in Git.
+**Implementation checkpoint.** See [measured results and remaining device checks](../worklog/2026-12-17-transit.md). This brief preserves the original requirements and baseline. Both distributions now include the new controls and portal.
 
 ## 1 · Resume without losing work
 
@@ -16,7 +16,7 @@ Use [the startup checklist](../START-HERE.md) to sync and verify the checkout of
 | Assessment included in main | `2f743665c5777ffab3a4ecbe238fea860c3ef994`, includes the Windows test path repair, guidance, images and measured reports |
 | Tracked game at both commits | Offline SHA-256 `b75a01140f31f969a8e4438c7b0c011a09a0aa62a3fbb374e84ca1805a9a0c2d`, modular pack `780ea9004f89` |
 | Production | Earlier observation `20827eaf1d16`. No new deployment or live validation during this handoff |
-| Interrupted work | Input, audio and test patches under `handoff/drafts/`. No new CSS, transit shader, camera or marker implementation. No tests run against the drafts |
+| Before integration | Three partial patches on the assessment baseline. Superseded by the local flight implementation. |
 
 The assessment, evidence and Windows test repair are already tracked. Read [AGENTS.md](../AGENTS.md), [Flight direction](../docs/09-FLIGHT-DIRECTION.md), [local results](../worklog/2026-12-17-flight-review.md) and [architecture](../docs/ARCHITECTURE-AND-SCALING.md). The older cloud reports describe the starting point.
 
@@ -32,18 +32,9 @@ The assessment, evidence and Windows test repair are already tracked. Read [AGEN
 
 The videos are review material only. Keep them outside the game, service worker cache and deployment.
 
-### Salvage the useful drafts
+### Draft history
 
-Review each with `git apply --stat` and read the patch before using it. Apply separately on a clean matching baseline. Example for the first slice follows.
-
-~~~sh
-git apply --check "handoff/drafts/01-thumbs.patch" && git apply "handoff/drafts/01-thumbs.patch"
-git apply --check "handoff/drafts/03-probe.patch" && git apply "handoff/drafts/03-probe.patch"
-~~~
-
-- **01-thumbs** edits `src/index.html`, `src/main.js`, `src/platform/input.js` and adds `src/platform/touch.js`. The layout is unfinished. Complete `src/ui.css` before judging it. Review nested +/- hit handling, SVG sizing and desktop icon visibility. Check that replacing autopilot text preserves the icon, action target, accessible name and changing state.
-- **03-probe** adds `tools/check-thumb-flight.mjs`. It is a proposed test, never executed. Verify the CDP touch IDs and end semantics against actual pointer events, expected RCS signs and current QA properties. Check overlay removal and landing timeouts. Add boost/brake, sheet hit tests and gate re-entry coverage. Never loosen a failing assertion until you have isolated the cause.
-- **02-gate-sound** is a separate `src/audio.js` experiment. Once the visual timeline is stable, run `git apply --check handoff/drafts/02-gate-sound.patch` before applying it. Audit the shared sweep helper, sample offsets, pan fallbacks, scheduling across pause, original alerts and voice. It has no listening or test sign-off.
+The three patches under `handoff/drafts/` describe interrupted experiments on the baseline. The integrated implementation supersedes them. Do not apply them again.
 
 ## 2 · Put the phone first
 
@@ -89,6 +80,7 @@ npm run build
 npm run build:modular
 npm run verify:bundles
 node tools/check-thumb-flight.mjs Arclight.html
+node tools/check-portal-transit.mjs Arclight.html
 node tools/fleet/check.mjs
 npm run qualify
 npm run verify:bundles
@@ -97,7 +89,7 @@ git diff --check
 git status --short
 ~~~
 
-Run the new probe after integrating it. Adapt the browser channel to the installed engine. Verify the tracked HTML and the entire modular pack including removals and service worker. A locally passing rebuild can still fail CI when generated files are missing. Never change reference hashes to pass. Recheck a fresh offline file with networking blocked, plus cold and returning modular loads.
+Adapt the browser channel to the installed engine. Verify the tracked HTML and the entire modular pack including removals and service worker. A locally passing rebuild can still fail CI when generated files are missing. Never change reference hashes to pass. Recheck a fresh offline file with networking blocked, plus cold and returning modular loads.
 
 **Required evidence**
 

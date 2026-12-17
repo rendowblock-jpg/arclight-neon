@@ -1,8 +1,8 @@
 # ARCLIGHT · Orbital Flight & Echo Expedition
 
-**[Current assignment · Two-thumb flight and gate transit](handoff/NEON-FLIGHT-2026-12-17.md)** · [Startup and verification](START-HERE.md) · [Measured baseline](worklog/2026-12-17-flight-review.md)
+**[Two-thumb flight and gate transit · implementation and checks](worklog/2026-12-17-transit.md)** · [Startup and verification](START-HERE.md) · [Measured baseline](worklog/2026-12-17-flight-review.md)
 
-Read [Neon’s brief](handoff/START-HERE.txt). Footage and unfinished drafts are included in Git. The current playable build still uses the earlier controls and gate effect.
+[Fly the new controls and cross a gate](guide/FLIGHT.md). [Resume engineering](handoff/START-HERE.txt). The earlier draft patches are historical.
 
 **Start here for development** · [Creative direction, engineering priorities and acceptance criteria](docs/09-FLIGHT-DIRECTION.md) · [Cloud return report](handoff/ASTRA-RETURN-SUPER-REPORT.md)
 
@@ -65,7 +65,8 @@ Node.js 22+ is required for building and testing from source:
 - `npm run verify:bundles` compares the checked-in packages against source and checks the modular cache hashes before rebuilding.
 - `npm run qualify` runs the full 11-stage offline + live Chrome WebGL 2 release qualification pipeline (`worklog/qualification-report.json`).
 - `npm run check:flight`, `npm run check:cinematic`, and `npm run check:touch` inspect the built bundle offline in Chrome (`CHROME_CHANNEL=msedge` for Edge) without rebuilding it.
-- `node handoff/probe.mjs Arclight.html 1366 768` measures full-circuit hardware frame timing.
+- `npm run check:thumbs` exercises multi-touch, layout, ship switching and landing. `npm run check:transit` covers all six gate directions.
+- `node handoff/probe.mjs Arclight.html 1366 768 --transit` records full-circuit and in-passage frame intervals.
 
 ![Umbra Expanse with continuous landable Nacre moon](guide/umbra.png)
 

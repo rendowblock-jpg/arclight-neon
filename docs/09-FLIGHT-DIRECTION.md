@@ -1,8 +1,8 @@
 # Arclight | Flight direction and acceptance criteria
 
-**[Current assignment · Two-thumb flight and gate transit](../handoff/NEON-FLIGHT-2026-12-17.md)** · [Startup and verification](../START-HERE.md) · [Measured baseline](../worklog/2026-12-17-flight-review.md)
+**[Two-thumb flight and gate transit · implementation and checks](../worklog/2026-12-17-transit.md)** · [Startup and verification](../START-HERE.md) · [Measured baseline](../worklog/2026-12-17-flight-review.md)
 
-Phase 01 now includes the Kepler to Vesper crossing, manual recovery and an Echo landing at Rim. Dual sticks, sound and gate visuals still need implementation and acceptance.
+Phase 01 now includes the Kepler to Vesper crossing, manual recovery and an Echo landing at Rim. Dual sticks, transit audio and the real-time portal are implemented locally. Physical phone acceptance remains open.
 
 **Decision record · 17 December 2026**
 

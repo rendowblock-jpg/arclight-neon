@@ -24,19 +24,35 @@ The autopilot keeps its usual approach profile. Fleet changes are available outs
 
 For a first look, press **J**. The tour visits all three sectors and restores your starting flight. **Esc** leaves the tour. For manual flight, use **W** for thrust, **A/D** for steering, the up and down arrows for pitch, **Q/E** to roll and **Space** to brake. Watch the two engines deploy their reversers when you slow down. Try **C** twice for the pilot seat.
 
-## 2 · Choose Umbra
+### Fly with both thumbs
 
-Open **M**, pick **Umbra Gate** in the quick routes, then **Engage Autopilot**. The selected target and action buttons are directly below the chart. **Set Target** sets the course without starting the flight. Steering lets you take over. In the chart, a cross-sector jump gets you to the selected sector. Pick your local destination again after transit.
+![Left stick steering while the right stick increases throttle](thumbs.webp)
+
+Turn the phone sideways. Drag the cyan stick to turn and pitch. Slide the amber stick up or down to adjust throttle. Lift your thumb to hold that setting. Move it sideways to roll. Keep steering with your left hand while moving your right thumb to **Boost** or **Brake**. Brake cuts the throttle. Touch either stick to take over from autopilot.
+
+## 2 · Cross a gate
+
+Tap **Star map** or press **M**, pick **Umbra Gate** in the quick routes, then **Engage Autopilot**. The selected target and action buttons are directly below the chart. **Set Target** sets the course without starting the flight. Steering lets you take over. In the chart, a cross-sector jump gets you to the selected sector. Pick your local destination again after transit.
 
 ![Star chart at phone width with controls visible](chart-touch.png)
+
+For the ringed planet in the following flight, choose **Vesper Gate** instead. Fly through the center. The blue vortex gathers as you approach. You can still turn away until you cross the opening.
+
+![Charged gate during manual approach](gate-charge.webp)
+
+During the 2.65 second crossing the instruments clear. Watch for the destination name, then steer again when the controls return. From Vesper choose **Umbra Gate** for the next step.
+
+![Chase camera inside the passage](transit.webp)
 
 ## 3 · Land and record
 
 ![Umbra cockpit](cockpit.png)
 
-Open **Tab**, find **Rim Observatory**, and choose **Fly**. When landing assist is offered, press **Enter** once. Wait for touchdown. Activate **X** if Echo is off and stay parked for two seconds until the recording is captured. Leaving the pad or disabling Echo interrupts the observation. The slope in your descent display describes the ground beneath the ship. Expect it to change as you cross the crater rim.
+Open the **Journal** or press **Tab**, find **Rim Observatory**, and choose **Fly**. When landing assist is offered, tap the highlighted action or press **Enter** once. Wait for touchdown. Activate **Echo** (**X** on keyboard) if Echo is off and stay parked for two seconds until the recording is captured. Leaving the pad or disabling Echo interrupts the observation. The slope in your descent display describes the ground beneath the ship. Expect it to change as you cross the crater rim.
 
-Press **Enter** to lift off. After ascent, open the journal and choose **Fly to Dock** for Cairn. At arrival, use **Enter** for clearance, then again to engage dock assist. Once docked, **Enter** transmits a pending record. Check the journal for the receipt before departing.
+![Rim Observatory receiving a ground return while safely parked](rim-pad.webp)
+
+On a phone, **m/s PAD** shows your speed relative to the moving pad. Keep Echo on until the survey reads **Recorded**. Tap **Liftoff** or press **Enter** to lift off. After ascent, open the journal and choose **Fly to Dock** for Cairn. At arrival, use **Enter** for clearance, then again to engage dock assist. Once docked, **Enter** transmits a pending record. Check the journal for the receipt before departing.
 
 ## 4 · Save your progress
 

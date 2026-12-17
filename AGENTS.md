@@ -1,6 +1,6 @@
 # ARCLIGHT-NEON — Agent Engineering Handbook
 
-**[Current assignment · Two-thumb flight and gate transit](handoff/NEON-FLIGHT-2026-12-17.md)** · [Startup and verification](START-HERE.md) · [Measured baseline](worklog/2026-12-17-flight-review.md)
+**[Two-thumb flight and gate transit · implementation and checks](worklog/2026-12-17-transit.md)** · [Startup and verification](START-HERE.md) · [Measured baseline](worklog/2026-12-17-flight-review.md)
 
 Read [Flight direction and acceptance criteria](docs/09-FLIGHT-DIRECTION.md) when resuming work. It records the owner's landscape-first priorities, rendering strategy, evidence requirements and the distinction between repository and deployed builds.
 
