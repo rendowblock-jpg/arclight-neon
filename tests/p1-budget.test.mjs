@@ -147,3 +147,26 @@ test('P1: Boot shader barrier warms count===0 InstancedMeshes and falls back cle
   assert.match(beaconsSrc, /collapseProtoByMaterialBucket/, 'gcoin-beacons.js must batch GLB primitives via lossless bucket merge')
   assert.match(beaconsSrc, /GCoinBeaconHalos/, 'gcoin-beacons.js must batch beacon halos into 1 InstancedMesh')
 })
+
+test('P1 flight feel: thrust reversers stay physically seated (no visible pop) & sky/dust provide 3D parallax without horizon crease', () => {
+  const shipSrc = fs.readFileSync(path.join(ROOT, 'src/ship.js'), 'utf8')
+  const skySrc = fs.readFileSync(path.join(ROOT, 'src/sky.js'), 'utf8')
+  const atmoSrc = fs.readFileSync(path.join(ROOT, 'src/view/atmosphere-fx.js'), 'utf8')
+
+  assert.ok(
+    !shipSrc.includes('airbrakes.visible = brakeOpen >'),
+    'ship.js must keep thrust reversers physically seated flush on nacelles instead of toggling visible pop-in/out'
+  )
+  assert.ok(
+    shipSrc.includes('airbrakes.visible = true'),
+    'ship.js update() must keep airbrakes mounted continuously'
+  )
+  assert.ok(
+    skySrc.includes('uniform vec3 uCamPos;') && skySrc.includes('float sunCone = smoothstep(0.96, 0.999, sunDot);') && !skySrc.includes('exp(-d * 2.8)'),
+    'sky.js must support 3D parallax uCamPos and gate the solar anamorphic streak inside sunCone'
+  )
+  assert.ok(
+    atmoSrc.includes('uniform vec3 uVel, uCamRight, uCamUp;') && atmoSrc.includes('vStreakAmt'),
+    'atmosphere-fx.js must project 3-shell 3D parallax dust and velocity streaks in one draw call'
+  )
+})

@@ -9,9 +9,9 @@ import { getPBRTexturesSync } from './pbr-textures.js'
  * 3. Chromatic radial hyperspace warp sheath active only during gate transit.
  */
 export function createAtmosphereFX(scene) {
-  // 1. Near-field volumetric space dust & upper-atmosphere skim motes (1 draw call)
+  // 1. Multi-shell 3D volumetric space dust, foreground parallax stars & velocity micro-streaks (1 draw call)
   const dustRand = randStream(8821)
-  const dustCount = 760
+  const dustCount = 1500
   const dustPos = new Float32Array(dustCount * 3)
   const dustSeed = new Float32Array(dustCount * 2)
   for (let i = 0; i < dustCount; i++) {
@@ -27,10 +27,13 @@ export function createAtmosphereFX(scene) {
   const dustUniforms = {
     uColor: { value: new T.Color(0x88cfff) },
     uTime: { value: 0 },
-    uAlpha: { value: 0.45 },
-    uBox: { value: 180.0 },
+    uAlpha: { value: 0.68 },
+    uBox: { value: 92.0 },
     uScale: { value: 1.0 },
-    uSpeed: { value: 0.0 }
+    uSpeed: { value: 0.0 },
+    uVel: { value: new T.Vector3() },
+    uCamRight: { value: new T.Vector3(1, 0, 0) },
+    uCamUp: { value: new T.Vector3(0, 1, 0) }
   }
   const dustMat = new T.ShaderMaterial({
     uniforms: dustUniforms,
@@ -41,28 +44,85 @@ export function createAtmosphereFX(scene) {
     vertexShader: `
       attribute vec2 aSeed;
       uniform float uTime, uBox, uScale, uSpeed;
+      uniform vec3 uVel, uCamRight, uCamUp;
       varying float vFade;
+      varying float vTier;
+      varying float vTintMix;
+      varying vec2 vStreakDir;
+      varying float vStreakAmt;
       void main() {
-        vec3 drift = vec3(sin(uTime * 0.17 + aSeed.x * 6.28), cos(uTime * 0.13 + aSeed.y * 6.28), sin(uTime * 0.11 + aSeed.x * 11.0)) * 0.008;
-        vec3 wrapped = fract(position + drift - cameraPosition / uBox + 0.5) - 0.5;
-        vec3 worldP = cameraPosition + wrapped * uBox;
+        // 3 interleaved 3D parallax shells inside one single draw call:
+        // Tier 0 (<0.42): near-field 92 m speed motes; Tier 1 (<0.78): mid 240 m dust; Tier 2 (>=0.78): far 780 m parallax stars.
+        float tier = aSeed.x < 0.42 ? 0.0 : (aSeed.x < 0.78 ? 1.0 : 2.0);
+        float boxSize = tier < 0.5 ? uBox : (tier < 1.5 ? uBox * 2.65 : uBox * 8.4);
+        float driftAmp = tier < 1.5 ? 0.008 : 0.0015;
+        vec3 drift = vec3(
+          sin(uTime * 0.17 + aSeed.x * 6.28),
+          cos(uTime * 0.13 + aSeed.y * 6.28),
+          sin(uTime * 0.11 + aSeed.x * 11.0)
+        ) * driftAmp;
+        vec3 wrapped = fract(position + drift - cameraPosition / boxSize + 0.5) - 0.5;
+        vec3 worldP = cameraPosition + wrapped * boxSize;
         vec4 mv = viewMatrix * vec4(worldP, 1.0);
         float dist = length(mv.xyz);
-        vFade = smoothstep(5.0, 26.0, dist) * (1.0 - smoothstep(58.0, 92.0, dist)) * (0.35 + 0.65 * aSeed.x) * (1.0 + uSpeed * 0.45);
-        gl_PointSize = clamp((1.5 + aSeed.y * 2.4 + uSpeed * 1.15) * uScale * (38.0 / max(8.0, dist)), 1.2, 7.6);
-        gl_Position = projectionMatrix * mv;
+        float nearIn = tier < 0.5 ? 4.5 : (tier < 1.5 ? 18.0 : 55.0);
+        float nearFull = tier < 0.5 ? 18.0 : (tier < 1.5 ? 58.0 : 145.0);
+        float farStart = boxSize * 0.34;
+        float farEnd = boxSize * 0.49;
+        float shellGain = tier < 0.5 ? (0.76 + 0.78 * uSpeed) : (tier < 1.5 ? (0.64 + 0.48 * uSpeed) : 0.86);
+        vFade = smoothstep(nearIn, nearFull, dist) * (1.0 - smoothstep(farStart, farEnd, dist)) * (0.45 + 0.55 * aSeed.y) * shellGain;
+        vTier = tier;
+        vTintMix = aSeed.y;
+
+        // Project apparent particle motion onto screen plane for clean anisotropic velocity micro-streaks (tier 0 & 1).
+        vec3 relVel = -uVel;
+        float spd = length(relVel);
+        vec3 pNext = worldP + relVel * 0.065;
+        vec4 clip0 = projectionMatrix * mv;
+        vec4 clip1 = projectionMatrix * (viewMatrix * vec4(pNext, 1.0));
+        vec2 ndcDelta = (clip1.xy / max(0.001, abs(clip1.w))) - (clip0.xy / max(0.001, abs(clip0.w)));
+        float ndcLen = length(ndcDelta);
+        vStreakDir = ndcLen > 1e-4 ? vec2(ndcDelta.x, -ndcDelta.y) / ndcLen : vec2(0.0, 1.0);
+        float streakScale = tier < 0.5 ? 1.0 : (tier < 1.5 ? 0.55 : 0.0);
+        vStreakAmt = clamp(ndcLen * 24.0 * streakScale * smoothstep(18.0, 125.0, spd), 0.0, 1.0) * (mv.z < -0.5 ? 1.0 : 0.0);
+
+        float baseSize = tier < 0.5
+          ? (1.8 + aSeed.y * 2.5 + uSpeed * 3.8 + vStreakAmt * 6.0) * (34.0 / max(7.0, dist))
+          : (tier < 1.5
+            ? (1.7 + aSeed.y * 2.2 + vStreakAmt * 3.5) * (68.0 / max(18.0, dist))
+            : (1.55 + aSeed.y * 2.15) * (240.0 / max(80.0, dist)));
+        gl_PointSize = clamp(baseSize * uScale, 1.35, tier < 0.5 ? 14.0 : (tier < 1.5 ? 9.5 : 5.2));
+        gl_Position = clip0;
       }
     `,
     fragmentShader: `
       uniform vec3 uColor;
       uniform float uAlpha;
       varying float vFade;
+      varying float vTier;
+      varying float vTintMix;
+      varying vec2 vStreakDir;
+      varying float vStreakAmt;
       void main() {
         vec2 st = gl_PointCoord - 0.5;
-        float r2 = dot(st, st);
-        if (r2 > 0.25) discard;
-        float glow = exp(-r2 * 18.0);
-        gl_FragColor = vec4(uColor, glow * vFade * uAlpha);
+        float glow;
+        if (vStreakAmt > 0.04) {
+          float along = dot(st, vStreakDir);
+          float across = length(st - vStreakDir * along);
+          float pinch = mix(1.0, 4.6, vStreakAmt);
+          float d2 = (along * along) / (0.22 + 0.03 * vStreakAmt) + (across * across) * (pinch * pinch * 4.2);
+          if (d2 > 1.0) discard;
+          glow = exp(-d2 * 4.4);
+        } else {
+          float r2 = dot(st, st);
+          if (r2 > 0.25) discard;
+          float expK = vTier > 1.5 ? 24.0 : 16.0;
+          glow = exp(-r2 * expK);
+        }
+        vec3 col = vTier > 1.5
+          ? mix(vec3(0.76, 0.86, 1.0), mix(vec3(1.0, 0.92, 0.78), uColor, 0.45), vTintMix)
+          : mix(uColor, vec3(0.95, 0.97, 1.0), 0.28 * vTintMix);
+        gl_FragColor = vec4(col, glow * vFade * uAlpha);
       }
     `
   })
@@ -301,6 +361,10 @@ export function createAtmosphereFX(scene) {
     new T.Color(0xff9c7c)  // Umbra high-altitude iron dust
   ]
   const _dustCol = new T.Color()
+  const _prevCamPos = new T.Vector3()
+  const _velTmp = new T.Vector3()
+  let hasPrevCam = false
+  let lastDustTime = NaN
   let lastIceTime = NaN
   let lastIceSector = -1
   let ringBlend = 0
@@ -310,16 +374,32 @@ export function createAtmosphereFX(scene) {
     const atmo = planetProx?.atmoIntensity || 0
     const ringDens = planetProx?.ringDensity || 0
 
-    // Space dust intensifies into crisp upper-atmosphere vapor when skimming low orbit.
+    // Space dust + 3-shell 3D parallax star-dust intensifies smoothly with flight speed and low-orbit skimming.
     dustUniforms.uTime.value = time
     _dustCol.copy(sectorDustColors[pose.sector] || sectorDustColors[0])
     if (atmo > 0.01) _dustCol.lerp(atmoDustColors[pose.sector] || atmoDustColors[0], atmo)
     dustUniforms.uColor.value.copy(_dustCol)
-    const baseAlpha = pose.warp > 0.05 ? 0.12 : (pose.speed > 5 ? 0.52 : 0.30)
-    const speedNorm = Math.min(1, (pose.speed || 0) / 1450)
-    dustUniforms.uSpeed.value = reducedMotion ? 0 : Math.min(1, speedNorm * 0.7 + (pose.boost || 0) * 0.55)
-    dustUniforms.uAlpha.value = Math.min(0.92, baseAlpha + atmo * 0.38 + ringDens * 0.25 + (pose.boost || 0) * 0.16)
-    dustUniforms.uScale.value = Math.min(1.6, (globalThis.innerHeight || 768) / 768) * (1 + atmo * 0.35)
+
+    const dtDust = Number.isFinite(lastDustTime) ? (time - lastDustTime) : 0
+    lastDustTime = time
+    if (reducedMotion) {
+      dustUniforms.uVel.value.set(0, 0, 0)
+    } else if (pose.vel) {
+      dustUniforms.uVel.value.copy(pose.vel)
+    } else if (hasPrevCam && dtDust > 0.001 && dtDust < 0.25) {
+      _velTmp.subVectors(camera.position, _prevCamPos).multiplyScalar(1 / dtDust)
+      dustUniforms.uVel.value.lerp(_velTmp, 0.35)
+    }
+    _prevCamPos.copy(camera.position)
+    hasPrevCam = true
+    dustUniforms.uCamRight.value.setFromMatrixColumn(camera.matrixWorld, 0)
+    dustUniforms.uCamUp.value.setFromMatrixColumn(camera.matrixWorld, 1)
+
+    const baseAlpha = pose.warp > 0.05 ? 0.16 : (pose.speed > 5 ? 0.84 : 0.56)
+    const speedNorm = Math.min(1, (pose.speed || 0) / 720)
+    dustUniforms.uSpeed.value = reducedMotion ? 0 : Math.min(1, speedNorm * 0.85 + (pose.boost || 0) * 0.55)
+    dustUniforms.uAlpha.value = Math.min(0.96, baseAlpha + atmo * 0.24 + ringDens * 0.20 + (pose.boost || 0) * 0.14)
+    dustUniforms.uScale.value = Math.min(1.6, (globalThis.innerHeight || 768) / 768) * (1 + atmo * 0.32)
 
     // Vesper Drift crystalline ice shards swell organically into Vesper's 3D physical rings
     // with constant wrap box (zero teleport) and smooth per-instance activation fade.

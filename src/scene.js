@@ -344,7 +344,7 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
       cockpit.update(time, dt, pose, camera.aspect, mission, lightState)
     }
 
-    sky(sector, time, canvas.height, sector === NACRE_SECTOR_INDEX)
+    sky(sector, time, canvas.height, sector === NACRE_SECTOR_INDEX, camera.position)
     postfx.render()
   }
 
