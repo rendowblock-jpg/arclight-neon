@@ -75,3 +75,55 @@ test('server verifier rejects replayed nonces, speed hacks, and inflated rewards
   const inflated = { ...receipt, nonce: 'gc-pilot_cheat-98-500', bankedG: 99999 }
   assert.equal(verifyBankClaim(inflated).code, 'TOTAL_MISMATCH')
 })
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { Flight } from '../src/flight.js'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const ROOT = path.resolve(__dirname, '..')
+
+test('Cycle 2 Modal-forged GLB hero assets exist with valid glTF 2.0 binary headers', () => {
+  const models = [
+    'assets/models/gcoin-vault-beacon.glb',
+    'assets/models/gcoin-medallion.glb',
+    'assets/models/arclight-mk4-07.glb'
+  ]
+  for (const rel of models) {
+    const abs = path.join(ROOT, rel)
+    assert.ok(fs.existsSync(abs), `missing forged GLB asset: ${rel}`)
+    const buf = fs.readFileSync(abs)
+    assert.ok(buf.length > 50_000, `${rel} unexpectedly small (${buf.length} bytes)`)
+    assert.equal(buf.subarray(0, 4).toString('ascii'), 'glTF', `${rel} invalid glTF magic header`)
+  }
+})
+
+test('Thruster Overdrive upgrade scales boost capacitor regen and top boost speed cleanly', () => {
+  const baseFlight = new Flight()
+  const upgFlight = new Flight()
+  baseFlight.charge = 0.25
+  upgFlight.charge = 0.25
+
+  // Recharge comparison (no boost pressed)
+  for (let i = 0; i < 60; i++) {
+    baseFlight.tick(1 / 60, { thrusterTier: 0 })
+    upgFlight.tick(1 / 60, { thrusterTier: 3 })
+  }
+  assert.ok(
+    upgFlight.charge > baseFlight.charge + 0.04,
+    `Tier 3 Thruster Overdrive should recharge capacitor faster (${upgFlight.charge} vs ${baseFlight.charge})`
+  )
+
+  // Boost top speed comparison
+  baseFlight.charge = 1
+  upgFlight.charge = 1
+  for (let i = 0; i < 180; i++) {
+    baseFlight.tick(1 / 60, { boost: true, thrust: 1, thrusterTier: 0 })
+    upgFlight.tick(1 / 60, { boost: true, thrust: 1, thrusterTier: 3 })
+  }
+  assert.ok(
+    upgFlight.speed > baseFlight.speed + 120,
+    `Tier 3 Thruster Overdrive should reach higher boost velocity (${upgFlight.speed} vs ${baseFlight.speed})`
+  )
+})

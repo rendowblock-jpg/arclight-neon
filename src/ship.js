@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 import { getPBRTexturesSync } from './view/pbr-textures.js'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import mk4HeroGlbUrl from '../assets/models/arclight-mk4-07.glb'
 
 // Coordinates are in metres. The prow points down -Z. Build the airframe as
 // material batches so that details and markings add triangles, not draw calls.
@@ -1182,6 +1184,96 @@ export function createShip() {
 
   group.add(...hullMeshes, airbrakes, landingGear, drives, searchlight)
 
+  // Modal Blender 4.2.3 LTS forged Mk-IV Interceptor '07' hero airframe + modular bolt-on upgrades
+  let heroModel = null
+  let heroLoaded = false
+  let upgradeNodes = null
+  const thrusterGridMats = []
+  let lastUpgKey = ''
+
+  function applyUpgradeVisibility(upgrades) {
+    if (!upgradeNodes) return
+    const siphonLv = Number(upgrades?.siphon_array) || 0
+    const overdriveLv = Number(upgrades?.thruster_overdrive) || 0
+    const shieldLv = Number(upgrades?.vault_shield) || 0
+    const key = siphonLv + ':' + overdriveLv + ':' + shieldLv
+    if (key === lastUpgKey) return
+    lastUpgKey = key
+    if (upgradeNodes.siphonBase) upgradeNodes.siphonBase.visible = true
+    if (upgradeNodes.siphonLv1) upgradeNodes.siphonLv1.visible = siphonLv >= 1
+    if (upgradeNodes.overdrive) upgradeNodes.overdrive.visible = overdriveLv >= 1
+    if (upgradeNodes.shield) upgradeNodes.shield.visible = shieldLv >= 1
+  }
+
+  if (typeof mk4HeroGlbUrl === 'string' && mk4HeroGlbUrl.length > 0) {
+    const loader = new GLTFLoader()
+    loader.load(
+      mk4HeroGlbUrl,
+      gltf => {
+        const root = gltf.scene
+        if (!root) return
+        root.name = 'ArclightMk4HeroModel'
+        root.traverse(child => {
+          if (child.isMesh && child.material) {
+            child.frustumCulled = true
+            const m = child.material
+            if (m.isMeshStandardMaterial) {
+              m.envMapIntensity = 1.65
+              const n = m.name || ''
+              if (n.includes('Ceramic') || n.includes('Livery')) {
+                m.emissive?.setHex(0x06090f)
+                m.emissiveIntensity = 0.08
+                m.roughness = 0.34
+                m.metalness = 0.18
+              } else if (n.includes('Gold')) {
+                m.emissive?.setHex(0x523505)
+                m.emissiveIntensity = 0.72
+                m.roughness = 0.22
+              } else if (n.includes('HeatBlued') || n.includes('Gunmetal')) {
+                m.emissive?.setHex(0x070d16)
+                m.emissiveIntensity = 0.16
+                m.roughness = 0.30
+              } else if (n.includes('AmberLivery')) {
+                m.emissive?.setHex(0x3a1402)
+                m.emissiveIntensity = 0.18
+                m.roughness = 0.34
+              } else if (n.includes('Canopy')) {
+                m.emissive?.setHex(0x05182d)
+                m.emissiveIntensity = 0.42
+                m.roughness = 0.05
+              } else if (n.includes('CyanVectorThruster')) {
+                m.emissive?.setHex(0x18e0ff)
+                m.emissiveIntensity = 1.65
+                thrusterGridMats.push(m)
+              } else if (n.includes('NavStrobe')) {
+                m.emissive?.setHex(0xff5a12)
+                m.emissiveIntensity = 2.2
+              }
+              m.needsUpdate = true
+            }
+          }
+        })
+        upgradeNodes = {
+          siphonBase: root.getObjectByName('Upgrade_SiphonPods_Base') || null,
+          siphonLv1: root.getObjectByName('Upgrade_SiphonPods_Lv1') || null,
+          overdrive: root.getObjectByName('Upgrade_ThrusterOverdrive') || null,
+          shield: root.getObjectByName('Upgrade_VaultShield') || null
+        }
+        // Start with default Lv0 hardware visibility (Sheet E2 brushed-gold siphon pods visible!)
+        applyUpgradeVisibility({ siphon_array: 0, thruster_overdrive: 0, vault_shield: 0 })
+        heroModel = root
+        heroLoaded = true
+        group.add(heroModel)
+        // Swap out legacy procedural hull while retaining millimeter-aligned airbrakes, gear, drives & searchlight
+        for (let i = 0; i < hullMeshes.length; i++) hullMeshes[i].visible = false
+      },
+      undefined,
+      () => {
+        // Keep procedural hull fallback if glTF load fails
+      }
+    )
+  }
+
   const uniforms = drives.material.uniforms
   const rcsTargets = new Float32Array(12)
   const rcsSmooth = new Float32Array(12)
@@ -1338,6 +1430,14 @@ export function createShip() {
     uniforms.rcs0.value.set(rcsSmooth[0], rcsSmooth[1], rcsSmooth[2], rcsSmooth[3])
     uniforms.rcs1.value.set(rcsSmooth[4], rcsSmooth[5], rcsSmooth[6], rcsSmooth[7])
     uniforms.rcs2.value.set(rcsSmooth[8], rcsSmooth[9], rcsSmooth[10], rcsSmooth[11])
+
+    if (extras?.upgrades) applyUpgradeVisibility(extras.upgrades)
+    if (thrusterGridMats.length > 0) {
+      const gridGlow = 1.15 + effectivePower * 1.15 + uniforms.surge.value * 1.85
+      for (let i = 0; i < thrusterGridMats.length; i++) {
+        thrusterGridMats[i].emissiveIntensity = gridGlow
+      }
+    }
   }
 
   function dispose() {
@@ -1355,5 +1455,5 @@ export function createShip() {
     searchlight.material.dispose()
   }
 
-  return { group, update, drawCalls: 7, dispose }
+  return { group, update, drawCalls: 7, dispose, setUpgrades: applyUpgradeVisibility, isHeroLoaded: () => heroLoaded }
 }

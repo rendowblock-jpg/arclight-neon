@@ -264,7 +264,8 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
       rcs: pose.rcs,
       headlight: hlIntensity,
       hoverVentral,
-      dockAssist
+      dockAssist,
+      upgrades: mission?.gcoin?.upgrades
     })
     for (let i = 0; i < sectorGates.length; i++) {
       gates[i].update(time, dt, 1 - clamp((pos.distanceTo(sectorGates[i].pos) - 400) / 2600))

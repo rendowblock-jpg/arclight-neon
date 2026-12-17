@@ -295,7 +295,8 @@ export class Flight {
       strafeY = 0,
       boost = false,
       brake = false,
-      matchVel = false
+      matchVel = false,
+      thrusterTier = 0
     } = keys
 
     const manualActive = Boolean(yaw || pitch || roll || thrust || strafeX || strafeY || boost || brake || matchVel)
@@ -375,7 +376,11 @@ export class Flight {
     if (braking) this.throttle = 0
     if (!boost && this.charge > 0.15) this.depleted = false
     const firing = Boolean(boost && !this.depleted && !braking)
-    this.charge = clamp(this.charge + dt * (firing ? -0.216 : 0.1))
+    const tTier = Math.max(0, Math.min(3, Number(thrusterTier) || 0))
+    const effBoostMax = BOOST * (1 + tTier * 0.06)
+    const drainRate = -0.216 * (1 - tTier * 0.08)
+    const regenRate = 0.1 * (1 + tTier * 0.16)
+    this.charge = clamp(this.charge + dt * (firing ? drainRate : regenRate))
     if (this.charge === 0) this.depleted = true
     this.boost = damp(this.boost, +firing, braking ? 10 : 4.5, dt)
 
@@ -384,7 +389,7 @@ export class Flight {
     up.set(0, 1, 0).applyQuaternion(this.q)
 
     if (this.assist || this.auto) {
-      const desiredSpeed = MathUtils.lerp(this.throttle * MAX, BOOST, this.boost)
+      const desiredSpeed = MathUtils.lerp(this.throttle * MAX, effBoostMax, this.boost)
       desiredVel.copy(fwd).multiplyScalar(desiredSpeed)
       if (!this.auto && (strafeX || strafeY)) {
         desiredVel.addScaledVector(right, strafeX * RCS_MAX)
@@ -406,7 +411,7 @@ export class Flight {
         if (strafeX) this.vel.addScaledVector(right, strafeX * DECOUPLED_RCS_ACCEL * dt)
         if (strafeY) this.vel.addScaledVector(up, strafeY * DECOUPLED_RCS_ACCEL * dt)
         // Preserve momentum after boost without letting normal thrust add more speed.
-        const speedLimit = Math.max(coastingSpeed, MathUtils.lerp(MAX, BOOST, this.boost))
+        const speedLimit = Math.max(coastingSpeed, MathUtils.lerp(MAX, effBoostMax, this.boost))
         const curLen = this.vel.length()
         if (curLen > speedLimit) this.vel.multiplyScalar(speedLimit / curLen)
       }
