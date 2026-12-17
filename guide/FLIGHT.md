@@ -1,6 +1,22 @@
-# Arclight 07 · First expedition
+# Arclight · First expedition
 
 Start from [the standalone game](../Arclight.html) or [the running local server](http://127.0.0.1:4173/). The server supports persistent checkpoints and an offline restart after the first complete load. Click in the flight deck or press a control to start audio.
+
+## Choose a ship
+
+Press **F2**, click the ship in the top bar, or open **Pause → Fleet hangar**. On a phone, use Pause. Drag to orbit, use the front and rear views, and zoom with the wheel or the + and − buttons. On a keyboard, focus the model and use the arrow keys. Select **Fly** to commit. Closing the hangar cancels the preview. Switching keeps the voyage and the G Coin balance. The selection is stored in this browser when storage is available.
+
+![Valkyrie in the 3D fleet hangar](fleet-hangar.png)
+
+| Airframe | Best use |
+|---|---|
+| 07 Valkyrie | Balanced first flight. Select **View legacy Mk IV** here to fly the earlier hull. |
+| 03 Spearhead | Accelerate across open space. Leave extra distance for braking. |
+| 04 Phantom | Turn tight and strafe precisely around rock formations. |
+| 09 Vanguard | Siphon from 180 m farther out. The twin jaws move on lock. |
+| 12 Reclaimer | Approach from the offset cockpit, with 120 m more reach and steady lateral control. |
+
+The autopilot keeps its usual approach profile. Fleet changes are available outside jumps and the cinematic tour.
 
 ## 1 · Depart Kepler
 

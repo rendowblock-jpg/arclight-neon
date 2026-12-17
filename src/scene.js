@@ -93,12 +93,27 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
   const nacreWorld = createNacreWorld(scene)
 
   let prevSector = -1
-  const ship = createShip()
+  // Keep a single instance per inspected craft, with only the live ship in the flight scene.
+  const fleet = new Map()
+  function prepareCraft(profile) {
+    if (!fleet.has(profile.id)) fleet.set(profile.id, createShip(profile))
+    return fleet.get(profile.id)
+  }
+  let ship = prepareCraft(flight.craft)
   const cockpit = createCockpit()
   camera.add(cockpit.group)
   scene.add(ship.group, camera)
 
   const state = {
+    prepareCraft,
+    get activeShip() { return ship },
+    mountCraft(next) {
+      if (!next.isHeroLoaded()) return false
+      scene.remove(ship.group)
+      ship = next
+      scene.add(ship.group)
+      return true
+    },
     camera,
     renderer,
     isSoftwareGl,
@@ -222,9 +237,8 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
       const repaired = Boolean(mission?.echo?.worldDeltas?.includes('repair-relay'))
       relay.update(time, dt, repaired)
     }
-    gcoinBeacons.update(time, dt, pose, mission?.gcoin)
-    if (false) {
-    }
+    _rigEnv.cameraScale = ship.craft.camera
+    _rigEnv.pilotOffset = ship.craft.id === '12' ? -2.42 : 0
 
     // Update camera rig (responds to rock proximity, low-orbit atmosphere skim, Nacre surface wash & touchdown shock)
     _rigEnv.atmoIntensity = planetProx?.atmoIntensity || 0
@@ -256,7 +270,9 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     ship.group.translateZ(motion * brakeLoad * 0.32)
     ship.group.rotateZ(bank + motion * (Math.sin(time * 0.54) * 0.012 + Math.cos(time * 41) * 0.006 * brakeLoad))
     ship.group.rotateX(motion * (Math.sin(time * 0.75) * 0.008 - brakeLoad * 0.048))
-    ship.update(time, dt, clamp(speed / 680), Math.max(boost, warp), {
+    gcoinBeacons.update(time, dt, pose, mission?.gcoin, ship.group, ship.craft.pod, camera)
+    ship.update(time, dt, clamp(Math.max(pose.throttle || 0, pose.assist ? speed/680 : 0)), Math.max(boost, warp), {
+      siphoning: mission?.gcoin?.siphoning,
       airbrake: brakeOpenNow,
       speed,
       gear: mission?.nacre?.gearDeploy || 0,
@@ -316,11 +332,10 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     }
   }
 
-  // Await Modal Blender hero GLB models BEFORE shader pre-compilation and lifting the boot screen
-  // so Frame 1 ALWAYS displays Mk-IV Interceptor '07', Kepler Spire Alpha Mk2, and Physical 3D G Coins.
-  await Promise.race([
-    Promise.allSettled([ship.ready, gcoinBeacons.ready]),
-    new Promise(r => setTimeout(r, 4000))
+  // Keep the selected airframe and the local vault geometry behind a single boot barrier.
+  await Promise.all([
+    ship.ready,
+    Promise.race([gcoinBeacons.ready, new Promise(r=>setTimeout(r,4000))])
   ])
 
   if (typeof renderer.compileAsync === 'function') {

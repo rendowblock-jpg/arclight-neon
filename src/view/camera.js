@@ -124,6 +124,8 @@ export function createCameraRig(camera) {
       )
     }
 
+    if (!fp) _offset.multiplyScalar(env?.cameraScale || 1)
+    else _offset.x += env?.pilotOffset || 0
     camera.position.copy(pos).add(_offset.applyQuaternion(_orient))
     camera.quaternion.copy(_orient).multiply(
       _local.setFromEuler(_euler.set(

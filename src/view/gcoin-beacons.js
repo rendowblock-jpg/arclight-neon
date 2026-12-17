@@ -5,6 +5,11 @@ import {
   CylinderGeometry,
   DoubleSide,
   Group,
+  InstancedMesh,
+  Matrix4,
+  Frustum,
+  Sphere,
+  DynamicDrawUsage,
   Line,
   LineBasicMaterial,
   Mesh,
@@ -95,6 +100,41 @@ function createFallbackCoin() {
   return coin
 }
 
+// One instanced draw per GLB material, independent of the number of orbiting
+// or collected coins. Preserve each Blender primitive's local transform.
+function makePool(group, proto, capacity) {
+  const layers = []
+  const temp = new Matrix4()
+  proto.updateMatrixWorld(true)
+  proto.traverse(obj=>{
+    if (!obj.isMesh) return
+    const mesh = new InstancedMesh(obj.geometry,obj.material,capacity)
+    mesh.count = 0
+    mesh.instanceMatrix.setUsage(DynamicDrawUsage)
+    mesh.frustumCulled = false // the field culls holders before filling the pool
+    group.add(mesh)
+    layers.push({mesh,local:obj.matrixWorld.clone()})
+  })
+  return {
+    begin() {
+      for (let i=0;i<layers.length;i++) layers[i].mesh.count=0
+    },
+    add(holder) {
+      for (let i=0;i<layers.length;i++) {
+        const {mesh,local}=layers[i]
+        mesh.setMatrixAt(mesh.count++,temp.multiplyMatrices(holder.matrixWorld,local))
+      }
+    },
+    finish() {
+      for (let i=0;i<layers.length;i++) {
+        const mesh=layers[i].mesh
+        mesh.visible=mesh.count>0
+        if (mesh.visible) mesh.instanceMatrix.needsUpdate=true
+      }
+    }
+  }
+}
+
 export function createGCoinBeaconField() {
   const group = new Group()
   group.name = 'GCoinVaultBeaconField'
@@ -159,6 +199,7 @@ export function createGCoinBeaconField() {
       spinGroup,
       orbitGroup,
       orbitCoins,
+      phase: index,
       fallback,
       model: null,
       halo,
@@ -207,6 +248,8 @@ export function createGCoinBeaconField() {
   beam.visible = false
   group.add(beam)
 
+  const frustum = new Frustum(), projection = new Matrix4(), bounds = new Sphere()
+  let spires, medallions
   let loaded = false
   let medallionLoaded = false
   let resolveBeacon = null
@@ -222,12 +265,8 @@ export function createGCoinBeaconField() {
         const proto = gltf.scene
         if (!proto) return
         tuneVaultMaterials(proto)
-        for (const node of nodes) {
-          const clone = proto.clone(true)
-          node.spinGroup.remove(node.fallback)
-          node.spinGroup.add(clone)
-          node.model = clone
-        }
+        spires=makePool(group,proto,nodes.length)
+        for (const node of nodes) node.spinGroup.remove(node.fallback)
         loaded = true
         resolveBeacon?.(true)
       },
@@ -248,20 +287,11 @@ export function createGCoinBeaconField() {
         const proto = gltf.scene
         if (!proto) return
         tuneVaultMaterials(proto)
+        medallions=makePool(group,proto,nodes.length*AMBIENT_COIN_COUNT+MAGNETIC_POOL_SIZE)
         for (const node of nodes) {
-          for (const oc of node.orbitCoins) {
-            const clone = proto.clone(true)
-            oc.holder.remove(oc.fallback)
-            oc.holder.add(clone)
-            oc.model = clone
-          }
+          for (const oc of node.orbitCoins) oc.holder.remove(oc.fallback)
         }
-        for (const mc of magneticCoins) {
-          const clone = proto.clone(true)
-          mc.holder.remove(mc.fallback)
-          mc.holder.add(clone)
-          mc.model = clone
-        }
+        for (const mc of magneticCoins) mc.holder.remove(mc.fallback)
         medallionLoaded = true
         resolveMedallion?.(true)
       },
@@ -312,9 +342,12 @@ export function createGCoinBeaconField() {
     beam.visible = false
     burstTimer = 0
     lastSiphoningId = null
+    spawnTimer = 0
   }
 
-  function update(time, dt, pose, gcoin) {
+  function update(time, dt, pose, gcoin, mount, pod, camera) {
+    // Align both beams and the last metre of collection with the banked, animated hull.
+
     const cooldowns = gcoin?.cooldowns
     const activeId = gcoin?.siphoning ? gcoin.activeBeaconId : null
     let beamDrawn = false
@@ -326,6 +359,8 @@ export function createGCoinBeaconField() {
 
       const cd = cooldowns ? cooldowns[i] : 0
       const onCooldown = cd > 0
+      const cameraDistance = node.holder.position.distanceTo(camera.position)
+      const coinScale = .36 * Math.max(0,Math.min(1,(3200-cameraDistance)/1250))
       const isSiphoning = activeId === node.def.id
       const spinRate = isSiphoning ? 1.95 : onCooldown ? 0.14 : 0.44
 
@@ -334,13 +369,15 @@ export function createGCoinBeaconField() {
       node.holder.position.y = node.def.y + Math.sin(time * 0.9 + i * 1.7) * 5.5
 
       // Orbiting 3D physical G Coin medallions hovering visibly around every ready Spire
-      node.orbitGroup.visible = !onCooldown
-      if (!onCooldown) {
+      node.orbitGroup.visible = !onCooldown && coinScale>0
+      if (node.orbitGroup.visible) {
         const orbitSpd = isSiphoning ? 2.8 : 0.85
+        node.phase += dt*orbitSpd
         for (let c = 0; c < node.orbitCoins.length; c++) {
-          const ang = time * orbitSpd + c * ((Math.PI * 2) / AMBIENT_COIN_COUNT) + i
+          const ang = node.phase + c * ((Math.PI * 2) / AMBIENT_COIN_COUNT)
           const r = isSiphoning ? 2.45 : 2.95
           const oc = node.orbitCoins[c].holder
+          oc.scale.setScalar(coinScale)
           oc.position.set(Math.cos(ang) * r, Math.sin(time * 1.8 + c * 2.1) * 0.55, Math.sin(ang) * r)
           oc.rotation.y = time * 2.4 + c
           oc.rotation.x = Math.sin(time * 1.3 + c) * 0.25
@@ -360,22 +397,22 @@ export function createGCoinBeaconField() {
         lastSourceZ = node.holder.position.z
 
         // Connect glowing siphon beam to BOTH under-wing brushed-gold G-Coin Siphon Pods!
-        _podOffset.set(5.65, -0.26, 1.75)
-        if (pose.q) _podOffset.applyQuaternion(pose.q)
-        beamPos[0] = pose.pos.x + _podOffset.x
-        beamPos[1] = pose.pos.y + _podOffset.y
-        beamPos[2] = pose.pos.z + _podOffset.z
+        _podOffset.set(pod[0],pod[1],pod[2])
+        _podOffset.applyQuaternion(mount.quaternion)
+        beamPos[0] = mount.position.x + _podOffset.x
+        beamPos[1] = mount.position.y + _podOffset.y
+        beamPos[2] = mount.position.z + _podOffset.z
         beamPos[3] = lastSourceX
         beamPos[4] = lastSourceY
         beamPos[5] = lastSourceZ
         beamPos[6] = lastSourceX
         beamPos[7] = lastSourceY
         beamPos[8] = lastSourceZ
-        _podOffset.set(-5.65, -0.26, 1.75)
-        if (pose.q) _podOffset.applyQuaternion(pose.q)
-        beamPos[9] = pose.pos.x + _podOffset.x
-        beamPos[10] = pose.pos.y + _podOffset.y
-        beamPos[11] = pose.pos.z + _podOffset.z
+        _podOffset.set(-pod[0],pod[1],pod[2])
+        _podOffset.applyQuaternion(mount.quaternion)
+        beamPos[9] = mount.position.x + _podOffset.x
+        beamPos[10] = mount.position.y + _podOffset.y
+        beamPos[11] = mount.position.z + _podOffset.z
         beamGeo.attributes.position.needsUpdate = true
         beam.visible = true
         beamDrawn = true
@@ -385,7 +422,7 @@ export function createGCoinBeaconField() {
     if (!beamDrawn) beam.visible = false
 
     // Trigger celebratory magnetic coin burst if a beacon just finished siphoning
-    if (lastSiphoningId && !activeId) {
+    if (lastSiphoningId && !activeId && nodes.some(node => node.def.id === lastSiphoningId && cooldowns?.[node.index] > 0)) {
       burstTimer = 0.85
     }
     lastSiphoningId = activeId
@@ -419,9 +456,9 @@ export function createGCoinBeaconField() {
         const u = mc.t
         const inv = 1 - u
         // Compute world target right inside Arclight 07's port or starboard under-wing gold siphon pod
-        _podOffset.set(5.65 * mc.podSide, -0.26, 1.75)
-        if (pose.q) _podOffset.applyQuaternion(pose.q)
-        _podWorld.copy(pose.pos).add(_podOffset)
+        _podOffset.set(pod[0]*mc.podSide,pod[1],pod[2])
+        _podOffset.applyQuaternion(mount.quaternion)
+        _podWorld.copy(mount.position).add(_podOffset)
 
         // Elevated curved midpoint so coins visibly arc through space around the ship!
         _ctrlPt.set(
@@ -447,6 +484,31 @@ export function createGCoinBeaconField() {
         mc.holder.scale.setScalar(Math.max(0.1, sc))
       }
     }
+
+    projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+    frustum.setFromProjectionMatrix(projection)
+    spires?.begin()
+    medallions?.begin()
+    for (let i=0;i<nodes.length;i++) {
+      const n=nodes[i]
+      if (!n.holder.visible) continue
+      bounds.center.copy(n.holder.position)
+      bounds.radius=BEACON_SCALE*4
+      if (!frustum.intersectsSphere(bounds)) continue
+      n.holder.updateMatrixWorld(true)
+      spires?.add(n.spinGroup)
+      if (n.orbitGroup.visible) {
+        for (let j=0;j<n.orbitCoins.length;j++) medallions?.add(n.orbitCoins[j].holder)
+      }
+    }
+    for (let i=0;i<magneticCoins.length;i++) {
+      const mc=magneticCoins[i]
+      if (!mc.active) continue
+      mc.holder.updateMatrixWorld(true)
+      medallions?.add(mc.holder)
+    }
+    spires?.finish()
+    medallions?.finish()
   }
 
   return {

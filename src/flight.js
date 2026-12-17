@@ -1,4 +1,5 @@
 import { Vector3 as V, Quaternion as Q, Matrix4, MathUtils } from 'three'
+import { getCraft } from './world/fleet.js'
 import { WORLD_GRAPH } from './world/graph.js'
 import { DEFAULT_ROCK_CATALOG, createRockCatalog } from './world/rocks.js'
 import { findEarliestContact } from './sim/contacts.js'
@@ -48,6 +49,7 @@ export class Flight {
   constructor(cue = () => {}, options = {}) {
     this.cue = typeof cue === 'function' ? cue : () => {}
     this.onEvent = typeof options.onEvent === 'function' ? options.onEvent : null
+    this.craft = getCraft(options.craftId)
     this.graph = options.graph || WORLD_GRAPH
     this.rockCatalog = options.rockCatalog || (options.graph ? createRockCatalog(this.graph) : DEFAULT_ROCK_CATALOG)
     this.runId = options.runId || 'voyage-1'
@@ -299,6 +301,7 @@ export class Flight {
       thrusterTier = 0
     } = keys
 
+    const craft = this.craft
     const manualActive = Boolean(yaw || pitch || roll || thrust || strafeX || strafeY || boost || brake || matchVel)
     if (this.auto && manualActive) this.autopilot(false)
 
@@ -354,16 +357,16 @@ export class Flight {
         this.rcs.pitch = this.rcs.yaw = this.rcs.roll = this.rcs.strafeX = this.rcs.strafeY = this.rcs.brake = 0
       }
     } else {
-      this.rate.x = damp(this.rate.x, pitch * 1.05, 7, dt)
-      this.rate.y = damp(this.rate.y, -yaw * 1.18, 7, dt)
-      this.rate.z = damp(this.rate.z, roll * 1.55, 8, dt)
+      this.rate.x = damp(this.rate.x, pitch * 1.05 * craft.turn, 7 * craft.turn, dt)
+      this.rate.y = damp(this.rate.y, -yaw * 1.18 * craft.turn, 7 * craft.turn, dt)
+      this.rate.z = damp(this.rate.z, roll * 1.55 * craft.turn, 8 * craft.turn, dt)
       this.q
         .multiply(rot.setFromAxisAngle(X, this.rate.x * dt))
         .multiply(rot.setFromAxisAngle(Y, this.rate.y * dt))
         .multiply(rot.setFromAxisAngle(Z, this.rate.z * dt))
         .normalize()
       this.bank = damp(this.bank, this.rate.y * 0.43, 5, dt)
-      this.throttle = clamp(this.throttle + thrust * dt * 0.58, -0.32, 1)
+      this.throttle = clamp(this.throttle + thrust * dt * 0.58 * craft.acceleration, -0.32, 1)
       this.rcs.pitch = pitch
       this.rcs.yaw = yaw
       this.rcs.roll = roll
@@ -377,7 +380,7 @@ export class Flight {
     if (!boost && this.charge > 0.15) this.depleted = false
     const firing = Boolean(boost && !this.depleted && !braking)
     const tTier = Math.max(0, Math.min(3, Number(thrusterTier) || 0))
-    const effBoostMax = BOOST * (1 + tTier * 0.06)
+    const effBoostMax = BOOST * (this.auto ? 1 : craft.boost) * (1 + tTier * 0.06)
     const drainRate = -0.216 * (1 - tTier * 0.08)
     const regenRate = 0.1 * (1 + tTier * 0.16)
     this.charge = clamp(this.charge + dt * (firing ? drainRate : regenRate))
@@ -392,10 +395,10 @@ export class Flight {
       const desiredSpeed = MathUtils.lerp(this.throttle * MAX, effBoostMax, this.boost)
       desiredVel.copy(fwd).multiplyScalar(desiredSpeed)
       if (!this.auto && (strafeX || strafeY)) {
-        desiredVel.addScaledVector(right, strafeX * RCS_MAX)
-        desiredVel.addScaledVector(up, strafeY * RCS_MAX)
+        desiredVel.addScaledVector(right, strafeX * RCS_MAX * craft.lateral)
+        desiredVel.addScaledVector(up, strafeY * RCS_MAX * craft.lateral)
       }
-      this.vel.lerp(desiredVel, 1 - Math.exp(-dt * (braking ? 6 : this.auto ? 4 : 2.7)))
+      this.vel.lerp(desiredVel, 1 - Math.exp(-dt * (braking ? 6 : this.auto ? 4 : 2.7 * craft.acceleration)))
       if (!matchVel && !desiredSpeed && !strafeX && !strafeY && this.vel.lengthSq() < 0.1) {
         this.vel.set(0, 0, 0)
       }
@@ -406,10 +409,10 @@ export class Flight {
         if (!matchVel && this.vel.lengthSq() < 0.1) this.vel.set(0, 0, 0)
       } else {
         const coastingSpeed = this.vel.length()
-        if (this.throttle) this.vel.addScaledVector(fwd, this.throttle * DECOUPLED_THRUST_ACCEL * dt)
-        if (this.boost > 0.01) this.vel.addScaledVector(fwd, this.boost * DECOUPLED_BOOST_ACCEL * dt)
-        if (strafeX) this.vel.addScaledVector(right, strafeX * DECOUPLED_RCS_ACCEL * dt)
-        if (strafeY) this.vel.addScaledVector(up, strafeY * DECOUPLED_RCS_ACCEL * dt)
+        if (this.throttle) this.vel.addScaledVector(fwd, this.throttle * DECOUPLED_THRUST_ACCEL * craft.acceleration * dt)
+        if (this.boost > 0.01) this.vel.addScaledVector(fwd, this.boost * DECOUPLED_BOOST_ACCEL * craft.acceleration * dt)
+        if (strafeX) this.vel.addScaledVector(right, strafeX * DECOUPLED_RCS_ACCEL * craft.lateral * dt)
+        if (strafeY) this.vel.addScaledVector(up, strafeY * DECOUPLED_RCS_ACCEL * craft.lateral * dt)
         // Preserve momentum after boost without letting normal thrust add more speed.
         const speedLimit = Math.max(coastingSpeed, MathUtils.lerp(MAX, effBoostMax, this.boost))
         const curLen = this.vel.length()

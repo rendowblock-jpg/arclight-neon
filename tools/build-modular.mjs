@@ -1,4 +1,5 @@
 import { build } from 'esbuild'
+import { inlineFleet } from './fleet/pack.mjs'
 import { mkdir, readFile, writeFile, rename, unlink } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { join, relative } from 'node:path'
@@ -11,7 +12,7 @@ await mkdir(join(outDir, 'assets'), { recursive: true })
 
 const result = await build({
   entryPoints: ['src/main.js', 'src/ui.css'],
-  bundle: true,
+  bundle: true, plugins: [inlineFleet],
   minify: true,
   format: 'esm',
   target: 'es2021',
@@ -30,7 +31,8 @@ const mainJs = outputs.find(p => /main-.*\.js$/.test(p)).replace(/^dist\//, './'
 const mainCss = outputs.find(p => /ui-.*\.css$/.test(p)).replace(/^dist\//, './')
 
 const rawHtml = await readFile('src/index.html', 'utf8')
-const modularHtml = rawHtml
+const fflateNotice = (await readFile('tools/fleet/fflate-LICENSE.txt','utf8')).replaceAll('\r\n','\n')
+const modularHtml = (rawHtml+'\n<!-- fflate\n'+fflateNotice+'-->\n')
   .replace('<style>/*css*/</style>', `<link rel="stylesheet" href="${mainCss}">`)
   .replace('<script>/*js*/</script>', `<script type="module" src="${mainJs}"></script>\n<script>if('serviceWorker' in navigator && location.protocol!=='file:' && !location.search.includes('nosw=1')){const hadCtrl=Boolean(navigator.serviceWorker.controller);let swReloaded=false;if(hadCtrl){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!swReloaded){swReloaded=true;location.reload()}})}navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update().catch(()=>{})).catch(()=>{})}</script>`)
 

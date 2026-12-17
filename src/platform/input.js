@@ -2,6 +2,7 @@ import { clamp } from '../flight.js'
 
 const ACTION_KEYS = {
   KeyF: 'pilot',
+  F2: 'fleet',
   KeyT: 'cycle',
   KeyM: 'map',
   KeyC: 'view',

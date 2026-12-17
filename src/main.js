@@ -16,6 +16,8 @@ import { getStationForSector, WORLD_DELTA_COPY } from './world/expedition.js'
 import { renderJournalHTML } from './view/journal.js'
 import { createGCoinSystem, GCOIN_UPGRADES, getUpgradeCost, loadGCoinFromStorage, saveGCoinToStorage } from './sim/gcoin.js'
 
+import { designation, savedCraft, rememberCraft, getCraft } from './world/fleet.js'
+import { openHangar } from './view/hangar.js'
 const settings = createSettingsStore()
 const audio = new FlightAudio()
 audio.setVoicePack(VOICE_PACK_URLS)
@@ -36,6 +38,7 @@ const flight = new Flight(name => {
     }
   }
 })
+flight.craft = savedCraft()
 const clock = new SimulationClock(flight)
 const voyageStore = new VoyageStore({ validSectors: new Set(WORLD_GRAPH.sectors.map(s => s.id)) })
 const slot = 'pilot-01'
@@ -521,6 +524,7 @@ function showPause() {
     primary('return', 'Resume flight') +
     '<div class="pause-grid">' +
       '<div class="pause-sec">Navigation &amp; Flight</div>' +
+      menuButton('fleet', 'Fleet hangar', flight.craft.name + ' · F2') +
       menuButton('map', '3D Star chart', 'M') +
       menuButton('journal', 'Expedition journal', 'Tab') +
       menuButton('vault', 'G Coin Vault', gcoin.state.bankedG.toLocaleString('en-US') + ' G') +
@@ -542,11 +546,28 @@ function showPause() {
       menuButton('telemetry', 'Perf HUD', showTelemetry ? 'On' : 'Off') +
       menuButton('reset', 'Reset ship', 'R') +
     '</div>' +
-    '<div class="credits">ARCLIGHT 07 &nbsp; / &nbsp; ' + flight.jumps + ' transit' + (flight.jumps === 1 ? '' : 's') +
+    '<div class="credits">ARCLIGHT ' + designation(flight.craft) + ' &nbsp; / &nbsp; ' + flight.jumps + ' transit' + (flight.jumps === 1 ? '' : 's') +
     ' · Planet maps adapted from <a target="_blank" rel="noopener" href="https://www.solarsystemscope.com/textures/">Solar System Scope</a> (<a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)</div>'
 }
 
+let closeHangar = null
+function mountAirframe(next) {
+  const changed = next !== scene.activeShip
+  if (!scene.mountCraft(next)) return
+  flight.craft = next.craft
+  const saved = rememberCraft(next.craft)
+  menu(null)
+  if (changed) {
+    scene.rig.reset()
+    scene.view = 0
+    audio.cue('select')
+    hud.notice(next.craft.name + '  ·  ' + (saved ? 'Flight ready' : 'Session only'))
+  }
+}
 function menu(name) {
+  closeHangar?.()
+  closeHangar = null
+  dialog.classList.toggle('hangar',name === 'fleet')
   inputCtrl?.release()
   disposeHolomap()
   section = name
@@ -559,6 +580,7 @@ function menu(name) {
   }
   chosen = flight.targetIndex
   $('#dialogTitle').textContent = ({
+    fleet: 'Fleet hangar',
     pause: 'Flight paused',
     mixer: 'Audio mixer',
     map: '3D Star chart',
@@ -566,13 +588,14 @@ function menu(name) {
     controls: 'Flight controls',
     vault: 'G Coin Vault'
   })[name]
-  $('#eyebrow').textContent = name === 'map' || name === 'journal' ? worlds[flight.sector].name : 'Arclight   /   07'
+  $('#eyebrow').textContent = name === 'fleet' ? 'Active  /  ' + flight.craft.name : name === 'map' || name === 'journal' ? worlds[flight.sector].name : 'Arclight   /   ' + designation(flight.craft)
   if (name === 'map') showMap()
   if (name === 'journal') showJournal()
   if (name === 'pause') showPause()
   if (name === 'mixer') showMixer()
   if (name === 'controls') showControls()
   if (name === 'vault') showVault()
+  if (name === 'fleet') closeHangar = openHangar(sheet, scene, gcoin.state.upgrades, mountAirframe)
   if (!dialog.open) dialog.showModal()
   dialog.scrollTop = 0
 }
@@ -616,6 +639,15 @@ function action(name) {
       hud.notice(`Autopilot · ${worlds[plan.goal.sectorIndex].name} → ${plan.goal.name}`)
     }
     return
+  }
+  if (name === 'fleet') {
+    if (flight.jump || tour) {
+      if (section) menu(null)
+      hud.notice('Hangar available after transit or tour')
+      return
+    }
+    audio.cue('click')
+    return menu(section === 'fleet' ? null : 'fleet')
   }
   if (name === 'vault') {
     menu(section === 'vault' ? null : 'vault')
@@ -998,7 +1030,8 @@ function frame(now) {
         flight.speed,
         activeSt?.pos || null,
         missionSnapshot?.docking?.state === 'docked',
-        onGCoinEvent
+        onGCoinEvent,
+        flight.craft
       )
     }
   )
@@ -1091,6 +1124,10 @@ async function launch() {
 
   await initPersistence()
   scene = await createScene(canvas, flight, WORLD_GRAPH, { tier: settings.state.graphicsTier })
+  if (!scene.activeShip.isHeroLoaded() && flight.craft.id !== '07') {
+    const fallback = scene.prepareCraft(getCraft())
+    if (await fallback.ready && scene.mountCraft(fallback)) flight.craft = fallback.craft
+  }
   scene.reducedMotion = settings.state.reducedMotion
   await document.fonts.ready
   hud = createHUD(flight, scene, WORLD_GRAPH)
@@ -1169,7 +1206,7 @@ async function launch() {
 
   clock.snap()
   missionSnapshot = mission.tick(0, flight, {}, DEFAULT_ROCK_CATALOG, clock.simTime, false)
-  const initMission = { ...missionSnapshot, headlight: mission.headlight, echoRender: mission.toEchoRenderSnapshot(clock.renderPose, clock.simTime) }
+  const initMission = { ...missionSnapshot, gcoin:gcoinSnapshot, headlight: mission.headlight, echoRender: mission.toEchoRenderSnapshot(clock.renderPose, clock.simTime) }
   scene.draw(clock.simTime, 0, clock.renderPose, initMission)
   hud.draw(0, clock.renderPose, initMission)
 

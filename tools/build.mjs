@@ -1,4 +1,5 @@
 import { build } from 'esbuild'
+import { inlineFleet } from './fleet/pack.mjs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
@@ -10,7 +11,7 @@ const pack = async entry => {
     entryPoints: [entry],
     minify: true,
     write: false,
-    bundle: true,
+    bundle: true, plugins: [inlineFleet],
     target: 'es2021',
     loader: { '.webp': 'dataurl', '.jpg': 'dataurl', '.woff2': 'dataurl', '.mp3': 'dataurl', '.glb': 'dataurl' },
     legalComments: 'none'
@@ -24,6 +25,7 @@ export async function assemble(outputPath = 'Arclight.html') {
     pack('src/ui.css'),
     file('src/index.html'),
     file('node_modules/three/LICENSE'),
+    file('tools/fleet/fflate-LICENSE.txt'),
     ...['orbitron', 'space-grotesk', 'ibm-plex-mono'].map(f => file('node_modules/@fontsource/' + f + '/LICENSE'))
   ])
   const notices = [license, ...fonts].join('\n\n').replaceAll('--', '–')

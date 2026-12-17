@@ -4,6 +4,8 @@ Play live on Cloudflare Workers at **[arclight.sahelflow.workers.dev](https://ar
 
 ## First flight
 
+**Five-ship build** · Open the standalone file or serve this branch locally for the fleet. Press **F2** or choose **Pause → Fleet hangar**, inspect a craft and select **Fly**. The Valkyrie slot also holds the earlier Mk IV. The [Blender workshop](tools/fleet/README.md) covers geometry production, packaging and checks.
+
 [Open the illustrated flight guide](guide/FLIGHT.md) for a complete trip to Nacre and back. For automatic recovery, run `node tools/serve.mjs` and open [the local game](http://127.0.0.1:4173/). The standalone file keeps checkpoints in memory for that session. Export your voyage from the journal before closing that version.
 
 ![Kepler Reach in chase view](guide/kepler.png)
@@ -20,6 +22,7 @@ Play live on Cloudflare Workers at **[arclight.sahelflow.workers.dev](https://ar
 
 | Input | Function |
 | --- | --- |
+| **F2** | Open or close the 3D fleet hangar |
 | **W / S** or mouse wheel | Raise or lower throttle (continue below zero for reverse) |
 | **A / D** or **← / →** | Yaw |
 | **↑ / ↓** | Pitch |

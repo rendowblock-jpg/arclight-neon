@@ -10,6 +10,7 @@ import {
   RepeatWrapping,
   Texture
 } from "three"
+import { gunzipSync } from 'three/examples/jsm/libs/fflate.module.js'
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js"
 
 const WEBGL_FILTERS = {
@@ -49,6 +50,7 @@ export function decodeDataUrlToBuffer(dataUrl) {
   const len = binary.length
   const bytes = new Uint8Array(len)
   for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i)
+  if (meta === 'application/gzip;base64') return gunzipSync(bytes).buffer
   return bytes.buffer
 }
 
@@ -140,8 +142,13 @@ export function loadGlbSafe(url, label, onLoad, onError) {
         buffer,
         "",
         gltf => {
-          recordModelState(label, true, null)
-          if (onLoad) onLoad(gltf)
+          try {
+            if (onLoad) onLoad(gltf)
+            recordModelState(label, true, null)
+          } catch (err) {
+            recordModelState(label, false, err)
+            onError?.(err)
+          }
         },
         err => {
           recordModelState(label, false, err)

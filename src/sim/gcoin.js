@@ -132,6 +132,7 @@ export function createGCoinSystem(savedState = null) {
   const cooldowns = new Float32Array(GCOIN_BEACONS.length)
   let activeBeaconIdx = -1
   let siphonProgress = 0
+  let inRange = false
   let sortieStartSimTime = 0
   let sortieMaxSpeedMps = 0
   let sortieCheckpoints = []
@@ -171,12 +172,12 @@ export function createGCoinSystem(savedState = null) {
     snapshot.multiplier = state.multiplier
     snapshot.stationDistM = stationDistM
     snapshot.canBankAtStation = state.unbankedG > 0 && stationDistM <= GCOIN_RULES.stationBankRadiusM
-    snapshot.siphoning = activeBeaconIdx >= 0 && siphonProgress > 0.001
+    snapshot.siphoning = inRange && activeBeaconIdx >= 0 && siphonProgress > 0.001
     snapshot.siphonProgress = siphonProgress
     return snapshot
   }
 
-  function tick(dt, simTime, sector, shipPos, speedMps, stationPos, isDocked, onEvent) {
+  function tick(dt, simTime, sector, shipPos, speedMps, stationPos, isDocked, onEvent, craft = null) {
     if (dt > 0) {
       for (let i = 0; i < cooldowns.length; i++) {
         if (cooldowns[i] > 0) cooldowns[i] = Math.max(0, cooldowns[i] - dt)
@@ -187,7 +188,7 @@ export function createGCoinSystem(savedState = null) {
       sortieMaxSpeedMps = speedMps
     }
 
-    const siphonRadius = getEffectiveSiphonRadius(state.upgrades)
+    const siphonRadius = getEffectiveSiphonRadius(state.upgrades) + (craft?.reach || 0)
     const siphonDuration = getEffectiveSiphonDuration(state.upgrades)
 
     let nearestIdx = -1
@@ -227,7 +228,8 @@ export function createGCoinSystem(savedState = null) {
       snapshot.nearestBeaconDistM = Infinity
     }
 
-    if (lockIdx >= 0) {
+    inRange = lockIdx >= 0
+    if (inRange) {
       if (activeBeaconIdx !== lockIdx) {
         activeBeaconIdx = lockIdx
         siphonProgress = 0
@@ -265,6 +267,10 @@ export function createGCoinSystem(savedState = null) {
         state.multiplier = getMultiplierForStreak(state.streak)
         cooldowns[lockIdx] = GCOIN_RULES.beaconCooldownSec
         activeBeaconIdx = -1
+        snapshot.activeBeaconId = null
+        snapshot.activeBeaconName = null
+        snapshot.activeBeaconReward = 0
+        snapshot.activeBeaconDistM = Infinity
         siphonProgress = 0
         if (onEvent) {
           onEvent({

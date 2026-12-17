@@ -1,6 +1,12 @@
 import * as THREE from 'three'
 import { getPBRTexturesSync } from './view/pbr-textures.js'
 import { loadGlbSafe } from './view/glb-loader.js'
+import { getCraft, LEGACY } from './world/fleet.js'
+import valkyrie from '../assets/models/fleet/07.glb'
+import spearhead from '../assets/models/fleet/03.glb'
+import phantom from '../assets/models/fleet/04.glb'
+import vanguard from '../assets/models/fleet/09.glb'
+import reclaimer from '../assets/models/fleet/12.glb'
 import mk4HeroGlbUrl from '../assets/models/arclight-mk4-07.glb'
 
 // Coordinates are in metres. The prow points down -Z. Build the airframe as
@@ -50,7 +56,7 @@ function makeGrain() {
   return map
 }
 
-function weatherHull(material, heatUniform) {
+function weatherHull(material, heatUniform, craft = getCraft()) {
   const grain = makeGrain()
   material.customProgramCacheKey = () => 'arclight-fuselage-v3'
   material.onBeforeCompile = shader => {
@@ -59,6 +65,7 @@ function weatherHull(material, heatUniform) {
     shader.uniforms.uSkinDetail = { value: skin.shipSkinNrm }
     shader.uniforms.grain = { value: grain }
     shader.uniforms.nozzleHeat = heatUniform
+    shader.uniforms.driveMount = { value: new THREE.Vector4(...craft.drive) }
     shader.vertexShader = `
       attribute vec4 edgeDistance;
       varying vec4 gap;
@@ -82,6 +89,7 @@ function weatherHull(material, heatUniform) {
       varying vec3 skinU;
       varying vec3 skinV;
       uniform float nozzleHeat;
+      uniform vec4 driveMount;
       varying vec4 gap;
       varying vec3 hull;
       varying vec2 sheet;
@@ -91,6 +99,8 @@ function weatherHull(material, heatUniform) {
       vec4 marks = texture2D(grain,sheet*.572+vec2(.37,.63));
       float x = abs(hull.x);
       float height = hull.y;
+      float aft = hull.z - driveMount.y + 5.57;
+      float collarX = abs(x-driveMount.x) * 1.33 / driveMount.z;
       float d = min(min(gap.x,gap.y),min(gap.z,gap.w));
       float aa = clamp(fwidth(d),.006,.09);
       float span = min(gap.x+gap.z,gap.y+gap.w);
@@ -115,7 +125,7 @@ function weatherHull(material, heatUniform) {
       float scuff = clamp(.51*chip*rim+.58*patina.a+.36*marks.a,0.,1.);
       // Scorched ceramic nearest the nozzles, with cooler shadow falling
       // across the narrow liner between each intake and the crew module.
-      float soot = smoothstep(2.84,5.02,hull.z)*(1.-smoothstep(1.03,1.72,abs(x-3.43)));
+      float soot = smoothstep(2.84,5.02,aft)*(1.-smoothstep(1.03,1.72,collarX));
       float recess = (1.-smoothstep(.04,.8,abs(x-1.836)))*(1.-smoothstep(.38,1.55,height));
       float dirt = .92+.68*(stain-.5)+.31*(patina.b-.5)+.19*(patina.r-.5);
       dirt *= 1.-.46*recess;
@@ -146,8 +156,8 @@ function weatherHull(material, heatUniform) {
       outgoingLight += vec3(.81,.91,1.)*glint*(.72+.28*sky);
       // Subtle titanium nozzle collar blackbody thermal glow under sustained boost.
       if (nozzleHeat > 0.005) {
-        float collarMask = smoothstep(4.74, 5.46, hull.z) * (1. - smoothstep(1.06, 1.44, abs(x - 3.43)));
-        float lipHot = smoothstep(5.26, 5.56, hull.z);
+        float collarMask = smoothstep(4.74, 5.46, aft) * (1. - smoothstep(1.06, 1.44, collarX));
+        float lipHot = smoothstep(5.26, 5.56, aft);
         vec3 blackbody = mix(vec3(.92, .19, .03), vec3(1.52, .72, .22), clamp(nozzleHeat * .8 + lipHot * .4, 0., 1.));
         outgoingLight += blackbody * nozzleHeat * collarMask * (.48 + .52 * lipHot) * (.75 + .25 * rim);
       }
@@ -211,7 +221,7 @@ function airframe(heatUniform) {
       const seam = Math.max(0, 1-Math.abs(x-4.97)/.91) * Math.max(0, 1.46-y)
       const cavity = material === 0 ? Math.min(.72, .63*root+.54*seam) : 0
       const ao = material === 0 ? (1-cavity)*Math.min(1,.784+y*.156) : 1
-      const reflected = material === 0 ? Math.max(0,z-4.5)*Math.max(0,1.4-Math.abs(x-3.43)) : 0
+      const reflected = material === 0 ? Math.max(0,z-4.5)*Math.max(0,1.4-Math.collarX) : 0
       batch.rgb.push(paint.r*ao, paint.g*ao+.039*reflected, paint.b*ao+.11*reflected)
     }
     for (let i = 2; i < points.length; i++) {
@@ -573,7 +583,7 @@ function createHardwareBuilder() {
  *    physically cup and choke the ion exhaust stream while dorsal & outboard cascade louvers
  *    flare open +35 deg, exposing recessed plasma deflector vanes and forward-angled spill fans.
  */
-function buildAirbrakes(airbrakeUniform, brakeLoadUniform, heatUniform) {
+function buildAirbrakes(airbrakeUniform, brakeLoadUniform, heatUniform, craft) {
   const b = createHardwareBuilder()
   const xAxis = [1, 0, 0]
   const yAxis = [0, 1, 0]
@@ -720,6 +730,18 @@ function buildAirbrakes(airbrakeUniform, brakeLoadUniform, heatUniform) {
       `)
   }
   const mesh = b.finish(mat)
+  // Transform both the vertex and its hinge so buckets stay seated on each exhaust.
+  const attrs = mesh.geometry.attributes
+  const [spacing, tail, width, height] = craft.drive
+  for (const a of [attrs.position, attrs.aPivot]) {
+    for (let i = 0; i < a.count; i++) {
+      const x = a.getX(i)
+      a.setXYZ(i, Math.sign(x) * (spacing + (Math.abs(x)-3.43)*width/1.33),
+        (a.getY(i)+.037)*height/.9-.037, a.getZ(i)+tail-5.57)
+    }
+  }
+  attrs.aSlide.applyMatrix3(new THREE.Matrix3().set(1,0,0, 0,height/.9,0, 0,0,1))
+  mesh.geometry.computeBoundingSphere()
   mesh.name = 'Thrust reverser clamshells & cascade vents'
   mesh.visible = false
   return mesh
@@ -729,7 +751,7 @@ function buildAirbrakes(airbrakeUniform, brakeLoadUniform, heatUniform) {
  * Deployable 3-strut hydraulic landing gear (nose + port/starboard main gear) in ONE draw call.
  * Retracts completely invisible when stowed (`gear === 0`) and supports touchdown compression.
  */
-function buildLandingGear(gearUniform, compressUniform) {
+function buildLandingGear(gearUniform, compressUniform, craft) {
   const b = createHardwareBuilder()
 
   const struts = [
@@ -741,6 +763,11 @@ function buildLandingGear(gearUniform, compressUniform) {
   ]
 
   for (const st of struts) {
+    if (st.x) {
+      st.x = Math.sign(st.x)*craft.gear
+      st.y = -Math.min(craft.drive[3]*.81,.99)
+    }
+    st.drop = 3.23 + st.y
     const piv = [st.x, st.y, st.z]
     const ax = [1, 0, 0]
     const upperLen = st.drop * 0.56
@@ -948,7 +975,9 @@ const RCS_MOUNTS = [
   { pos: [-2.74, 0.18, -3.76], dir: [0, 0, -1] }  // 11: forward port retro (-Z)
 ]
 
-function propulsion() {
+function propulsion(craft) {
+  const [spacing, tail, width, height] = craft.drive
+  const [tip, tipY, tipZ] = craft.tip
   // All light haloes, both main exhaust ribbons, and all 12 directional RCS
   // micro-plumes share ONE additive pass (1 draw call).
   const origins = [], coords = [], kinds = []
@@ -966,9 +995,9 @@ function propulsion() {
   }
 
   for (const side of [1, -1]) {
-    quad(3.43 * side, -.037, 5.5, 0)
-    quad(3.43 * side, -.037, 5.75, 1)
-    quad(7.265 * side, .639, 4.44, 2)
+    quad(spacing * side, -.037, tail-.07, 0)
+    quad(spacing * side, -.037, tail+.18, 1)
+    quad(tip * side, tipY, tipZ, 2)
   }
 
   // Append 12 crossed-plane RCS micro-plume jets (kind = 3) into the exact same pass.
@@ -978,7 +1007,11 @@ function propulsion() {
   const refZ = new THREE.Vector3(0, 0, 1)
   const refY = new THREE.Vector3(0, 1, 0)
   for (let i = 0; i < RCS_MOUNTS.length; i++) {
-    const m = RCS_MOUNTS[i]
+    const m = {...RCS_MOUNTS[i]}
+    const side = Math.sign(m.pos[0])
+    if (i>=10) m.pos = [side*craft.intake[0],craft.intake[1],craft.intake[2]]
+    else if (i>=8) m.pos = [side*(spacing+width),0,tail-1.6]
+    else if (i>=4) m.pos = [side*tip,tipY+(i%2 ? -.18 : .18),tipZ-.63]
     vDir.set(m.dir[0], m.dir[1], m.dir[2]).normalize()
     const ref = Math.abs(vDir.z) < 0.9 ? refZ : refY
     vSideA.crossVectors(vDir, ref).normalize()
@@ -1002,6 +1035,9 @@ function propulsion() {
   ]
   for (let i = 0; i < REVERSER_PLUMES.length; i++) {
     const m = REVERSER_PLUMES[i]
+    m.pos[0] = Math.sign(m.pos[0])*(spacing + (Math.abs(m.pos[0])-3.43)*width/1.33)
+    m.pos[1] *= height/.9
+    m.pos[2] += tail-5.57
     vDir.set(m.dir[0], m.dir[1], m.dir[2]).normalize()
     const ref = Math.abs(vDir.y) < 0.85 ? refY : refZ
     vSideA.crossVectors(vDir, ref).normalize()
@@ -1024,6 +1060,7 @@ function propulsion() {
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
     uniforms: {
+      driveScale: { value: new THREE.Vector2(width/1.33,height/.9) },
       power: { value: .18 },
       surge: { value: 0 },
       reverser: { value: 0 },
@@ -1034,6 +1071,7 @@ function propulsion() {
       rcs2: { value: new THREE.Vector4(0, 0, 0, 0) }
     },
     vertexShader: `
+      uniform vec2 driveScale;
       uniform float power, surge, reverser, choke;
       uniform vec4 rcs0, rcs1, rcs2;
       attribute float kind;
@@ -1067,11 +1105,11 @@ function propulsion() {
           vec3 jet = position;
           float chokeLen = 1.0 - 0.78 * choke;
           jet.z += p.y * (1.96 + power * 2.4 + surge * 3.95) * chokeLen;
-          jet.x += uv.x * (1.81 - .42 * p.y) * (1.0 - 0.22 * choke);
+          jet.x += driveScale.x * uv.x * (1.81 - .42 * p.y) * (1.0 - 0.22 * choke);
           mv = modelViewMatrix * vec4(jet, 1.);
         } else if (kind < 2.5) {
           float unit = length(modelViewMatrix[0].xyz);
-          vec2 size = kind < 1.5 ? vec2(3.64,2.47) : vec2(.57,.46);
+          vec2 size = kind < 1.5 ? vec2(3.64,2.47)*driveScale : vec2(.57,.46);
           mv.xy += unit * uv*size;
           mv.z += unit * (kind < 1.5 ? .55 : .11);
         } else if (kind < 3.5) {
@@ -1164,9 +1202,41 @@ function propulsion() {
   return fx
 }
 
-export function createShip() {
+// Exported flat plates share indices across their internal triangulation only.
+// Interpolate distances to real borders so patina never traces mesh diagonals.
+function panelGeometry(source) {
+  if (!source.index) throw new Error('Expected indexed fleet hull')
+  const index = source.index.array
+  const stride = source.attributes.position.count
+  const use = new Map()
+  const edge = (a,b) => Math.min(a,b)*stride + Math.max(a,b)
+  for (let i=0;i<index.length;i+=3) for(let j=0;j<3;j++) {
+    const key = edge(index[i+j],index[i+(j+1)%3])
+    use.set(key,1+(use.get(key)||0))
+  }
+  const geo = source.toNonIndexed()
+  const positions = geo.attributes.position
+  const gap = new Float32Array(positions.count*4).fill(1)
+  const a=new THREE.Vector3(), b=new THREE.Vector3(), p=new THREE.Vector3()
+  for (let i=0;i<index.length;i+=3) for (let j=0;j<3;j++) {
+    const u=i+(j+1)%3, v=i+(j+2)%3
+    if (use.get(edge(index[u],index[v]))!==1) continue
+    a.fromBufferAttribute(positions,u)
+    b.fromBufferAttribute(positions,v).sub(a).normalize()
+    p.fromBufferAttribute(positions,i+j).sub(a)
+    gap[u*4+j]=gap[v*4+j]=0
+    gap[(i+j)*4+j]=p.cross(b).length()
+  }
+  geo.setAttribute('edgeDistance',new THREE.BufferAttribute(gap,4))
+  source.dispose()
+  return geo
+}
+
+const models = { '07':valkyrie, '03':spearhead, '04':phantom, '09':vanguard, '12':reclaimer, classic:mk4HeroGlbUrl }
+
+export function createShip(craft = getCraft()) {
   const group = new THREE.Group()
-  group.name = 'Arclight 07'
+  group.name = 'Arclight ' + craft.name
 
   // Shared preallocated uniform holders (zero per-frame allocations).
   const heatUniform = { value: 0 }
@@ -1176,29 +1246,32 @@ export function createShip() {
   const compressUniform = { value: 0 }
   const headlightUniform = { value: 0 }
 
-  const hullMeshes = airframe(heatUniform)
-  const drives = propulsion()
-  const airbrakes = buildAirbrakes(airbrakeUniform, brakeLoadUniform, heatUniform)
-  const landingGear = buildLandingGear(gearUniform, compressUniform)
+  const hullMeshes = []
+  const drives = propulsion(craft)
+  const airbrakes = buildAirbrakes(airbrakeUniform, brakeLoadUniform, heatUniform, craft)
+  const landingGear = buildLandingGear(gearUniform, compressUniform, craft)
   const searchlight = buildSearchlight(headlightUniform, drives.material.uniforms.clock)
 
   group.add(...hullMeshes, airbrakes, landingGear, drives, searchlight)
 
-  // Modal Blender 4.2.3 LTS forged Mk-IV Interceptor '07' hero airframe + modular bolt-on upgrades
+  const jaws = []
+  let burn = null
+  let grip = 0
+  const model = models[craft.id]
   let heroModel = null
   let heroLoaded = false
   let resolveHeroReady = null
   const ready = new Promise(r => { resolveHeroReady = r })
   let upgradeNodes = null
   const thrusterGridMats = []
-  let lastUpgKey = ''
+  let lastUpgKey = -1
 
   function applyUpgradeVisibility(upgrades) {
     if (!upgradeNodes) return
     const siphonLv = Number(upgrades?.siphon_array) || 0
     const overdriveLv = Number(upgrades?.thruster_overdrive) || 0
     const shieldLv = Number(upgrades?.vault_shield) || 0
-    const key = siphonLv + ':' + overdriveLv + ':' + shieldLv
+    const key = siphonLv + 4*overdriveLv + 16*shieldLv
     if (key === lastUpgKey) return
     lastUpgKey = key
     if (upgradeNodes.siphonBase) upgradeNodes.siphonBase.visible = true
@@ -1207,13 +1280,48 @@ export function createShip() {
     if (upgradeNodes.shield) upgradeNodes.shield.visible = shieldLv >= 1
   }
 
-  if (typeof mk4HeroGlbUrl === 'string' && mk4HeroGlbUrl.length > 0) {
+  if (model) {
     loadGlbSafe(
-      mk4HeroGlbUrl,
-      'ship',
+      model,
+      craft.id === '07' ? 'ship' : 'ship-' + craft.id,
       gltf => {
         const root = gltf.scene
-        if (!root) return
+        if (!root) throw new Error('Missing airframe scene')
+        if (craft !== LEGACY) {
+          const shell = root.getObjectByName('Shell')
+          const glass = root.getObjectByName('Glass')
+          burn = root.getObjectByName('Burn')
+          if (!shell || !glass || !burn) throw new Error('Incomplete airframe mesh')
+          const metal = new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.42, metalness:.37 })
+          root.traverse(mesh=>{
+            if (!mesh.isMesh) return
+            mesh.material = metal
+            if (mesh.name === 'Glow' || mesh.name === 'Burn') {
+              mesh.material = new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false})
+            }
+            if (craft.jaw && /^(Left|Right)(Outer|Inner)$/.test(mesh.name)) {
+              const [x,y,z] = craft.jaw
+              mesh.position.set(mesh.name.startsWith('Left') ? -x : x,y,z)
+              mesh.geometry.translate(-mesh.position.x,-y,-z)
+              jaws.push(mesh)
+            }
+          })
+          shell.geometry = panelGeometry(shell.geometry)
+          shell.material = new THREE.MeshStandardMaterial({vertexColors:true,roughness:.42})
+          weatherHull(shell.material,heatUniform,craft)
+          glass.material = new THREE.MeshPhongMaterial({vertexColors:true, specular:0xc4e5ff,shininess:93})
+          glazeCanopy(glass.material)
+          upgradeNodes = {
+            siphonLv1:root.getObjectByName('Siphon'), overdrive:root.getObjectByName('Overdrive'),
+            shield:root.getObjectByName('Shield')
+          }
+          applyUpgradeVisibility({})
+          heroModel = root
+          heroLoaded = true
+          group.add(root)
+          resolveHeroReady(true)
+          return
+        }
         root.name = 'ArclightMk4HeroModel'
         root.traverse(child => {
           if (child.isMesh && child.material) {
@@ -1222,7 +1330,7 @@ export function createShip() {
             if (m.isMeshStandardMaterial) {
               m.envMapIntensity = 1.65
               const n = m.name || ''
-              if (n.includes('Ceramic') || n.includes('Livery')) {
+              if (n.includes('Ceramic') || n.includes('LiveryDeck')) {
                 m.emissive?.setHex(0x06090f)
                 m.emissiveIntensity = 0.08
                 m.roughness = 0.34
@@ -1266,12 +1374,12 @@ export function createShip() {
         heroModel = root
         heroLoaded = true
         group.add(heroModel)
-        // Swap out legacy procedural hull while retaining millimeter-aligned airbrakes, gear, drives & searchlight
-        for (let i = 0; i < hullMeshes.length; i++) hullMeshes[i].visible = false
         resolveHeroReady?.(true)
       },
       () => {
-        // Keep procedural hull fallback if glTF load fails
+        // Offline emergency airframe if the embedded GLB cannot be parsed
+        hullMeshes.push(...airframe(heatUniform))
+        group.add(...hullMeshes)
         resolveHeroReady?.(false)
       }
     )
@@ -1437,6 +1545,13 @@ export function createShip() {
     uniforms.rcs2.value.set(rcsSmooth[8], rcsSmooth[9], rcsSmooth[10], rcsSmooth[11])
 
     if (extras?.upgrades) applyUpgradeVisibility(extras.upgrades)
+    if (burn) burn.material.color.setScalar((1.01 + effectivePower*.43 + uniforms.surge.value*.78)*(1-.7*uniforms.choke.value))
+    if (jaws.length) {
+      grip += ((extras.siphoning ? 1 : 0)-grip)*k
+      for (let i=0; i<jaws.length; i++) {
+        jaws[i].rotation.y = (jaws[i].name.endsWith('Outer') ? -1 : 1)*grip*.31
+      }
+    }
     if (thrusterGridMats.length > 0) {
       const gridGlow = 1.15 + effectivePower * 1.15 + uniforms.surge.value * 1.85
       for (let i = 0; i < thrusterGridMats.length; i++) {
@@ -1450,6 +1565,13 @@ export function createShip() {
       hullMeshes[i].geometry.dispose()
       hullMeshes[i].material.dispose()
     }
+    heroModel?.traverse(node=>{
+      if (node.isMesh) {
+        node.geometry.dispose()
+        node.material.map?.dispose()
+        node.material.dispose()
+      }
+    })
     airbrakes.geometry.dispose()
     airbrakes.material.dispose()
     landingGear.geometry.dispose()
@@ -1460,5 +1582,5 @@ export function createShip() {
     searchlight.material.dispose()
   }
 
-  return { group, update, drawCalls: 7, dispose, setUpgrades: applyUpgradeVisibility, isHeroLoaded: () => heroLoaded, ready }
+  return { group, craft, get model() { return heroModel }, update, dispose, setUpgrades: applyUpgradeVisibility, isHeroLoaded: () => heroLoaded, ready }
 }
