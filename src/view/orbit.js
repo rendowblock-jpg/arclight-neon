@@ -5,7 +5,7 @@ import { Vector3 } from 'three'
 export function pixelBudget(w,h,dpr,cap,pixels,quality,compactTouch) {
   const base = Math.min(dpr,cap,Math.sqrt(pixels / (w*h)))
   if (!compactTouch) return base * quality
-  const ceiling = Math.max(base,Math.min(dpr,2,Math.sqrt(850000 / (w*h))))
+  const ceiling = Math.max(base,Math.min(dpr,2,Math.sqrt(1150000 / (w*h))))
   return ceiling * quality
 }
 

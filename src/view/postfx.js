@@ -124,16 +124,46 @@ const KAWASE_UP_FRAG = `
   }
 `
 
-// Additive bloom composite + subtle blue-noise-style hash dither + optional ultra micro-vignette.
+// Additive bloom composite + single-pass FXAA-lite (when MSAA=0) + subtle dither + optional ultra vignette.
 const COMPOSITE_FRAG = `
   uniform sampler2D uScene;
   uniform sampler2D uBloom;
+  uniform vec2 uTexel;
+  uniform float uFxaa;
   uniform float uBloomStrength;
   uniform float uVignette;
   varying vec2 vUv;
 
+  vec3 sampleSceneAA(vec2 uv) {
+    vec3 rgbM = texture2D(uScene, uv).rgb;
+    if (uFxaa < 0.5) return rgbM;
+    vec3 lumaW = vec3(0.299, 0.587, 0.114);
+    vec3 rgbNW = texture2D(uScene, uv + vec2(-uTexel.x, -uTexel.y)).rgb;
+    vec3 rgbNE = texture2D(uScene, uv + vec2( uTexel.x, -uTexel.y)).rgb;
+    vec3 rgbSW = texture2D(uScene, uv + vec2(-uTexel.x,  uTexel.y)).rgb;
+    vec3 rgbSE = texture2D(uScene, uv + vec2( uTexel.x,  uTexel.y)).rgb;
+    float lumaM  = dot(rgbM,  lumaW);
+    float lumaNW = dot(rgbNW, lumaW);
+    float lumaNE = dot(rgbNE, lumaW);
+    float lumaSW = dot(rgbSW, lumaW);
+    float lumaSE = dot(rgbSE, lumaW);
+    float lumaMin = min(lumaM, min(min(lumaNW, lumaNE), min(lumaSW, lumaSE)));
+    float lumaMax = max(lumaM, max(max(lumaNW, lumaNE), max(lumaSW, lumaSE)));
+    if (lumaMax - lumaMin < max(0.055, lumaMax * 0.125)) return rgbM;
+    vec2 dir;
+    dir.x = -((lumaNW + lumaNE) - (lumaSW + lumaSE));
+    dir.y =  ((lumaNW + lumaSW) - (lumaNE + lumaSE));
+    float dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * 0.03125, 0.0078125);
+    float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+    dir = clamp(dir * rcpDirMin, vec2(-4.0), vec2(4.0)) * uTexel;
+    vec3 rgbA = 0.5 * (texture2D(uScene, uv + dir * (1.0/3.0 - 0.5)).rgb + texture2D(uScene, uv + dir * (2.0/3.0 - 0.5)).rgb);
+    vec3 rgbB = rgbA * 0.5 + 0.25 * (texture2D(uScene, uv + dir * -0.5).rgb + texture2D(uScene, uv + dir * 0.5).rgb);
+    float lumaB = dot(rgbB, lumaW);
+    return (lumaB < lumaMin || lumaB > lumaMax) ? rgbA : rgbB;
+  }
+
   void main() {
-    vec3 base = texture2D(uScene, vUv).rgb;
+    vec3 base = sampleSceneAA(vUv);
     vec3 bloom = texture2D(uBloom, vUv).rgb;
     // Soft highlight shoulder only on the additive bloom halo so extreme emitters
     // retain saturated hue instead of clipping to flat white.
@@ -230,6 +260,8 @@ export function createPostPipeline(renderer, scene, camera, options = {}) {
     uniforms: {
       uScene: { value: null },
       uBloom: { value: null },
+      uTexel: { value: new THREE.Vector2(1, 1) },
+      uFxaa: { value: 0.0 },
       uBloomStrength: { value: 0.44 },
       uVignette: { value: 0.0 }
     },
@@ -262,7 +294,16 @@ export function createPostPipeline(renderer, scene, camera, options = {}) {
 
   function resolveRTType() {
     if (!renderer || !renderer.capabilities) return THREE.HalfFloatType
-    if (renderer.capabilities.isWebGL2) return THREE.HalfFloatType
+    if (renderer.capabilities.isWebGL2) {
+      const ext = renderer.extensions
+      if (ext && typeof ext.has === "function") {
+        if (ext.has("EXT_color_buffer_float") || ext.has("EXT_color_buffer_half_float")) {
+          return THREE.HalfFloatType
+        }
+        return THREE.UnsignedByteType
+      }
+      return THREE.HalfFloatType
+    }
     return THREE.UnsignedByteType
   }
 
@@ -512,6 +553,8 @@ export function createPostPipeline(renderer, scene, camera, options = {}) {
     // 7. Final additive composite -> default framebuffer.
     compositeMat.uniforms.uScene.value = sceneRT.texture
     compositeMat.uniforms.uBloom.value = upMips[0].texture
+    compositeMat.uniforms.uTexel.value.set(1 / Math.max(1, sceneRT.width), 1 / Math.max(1, sceneRT.height))
+    compositeMat.uniforms.uFxaa.value = allocatedSamples === 0 ? 1.0 : 0.0
     runPass(compositeMat, null)
 
     renderer.autoClear = prevAutoClear

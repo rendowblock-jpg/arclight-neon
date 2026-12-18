@@ -256,9 +256,12 @@ void main() {
 }
 `
 
-export async function createSky(scene) {
+export async function createSky(scene, renderer = null) {
   const loader = new T.TextureLoader()
   const loaded = {}
+  const maxAniso = renderer?.capabilities?.getMaxAnisotropy
+    ? Math.min(8, Math.max(2, renderer.capabilities.getMaxAnisotropy()))
+    : 2
 
   const pbrNebula = getPBRTexturesSync().jwstNebula
   const useSharedNebula = Boolean(pbrNebula && !pbrNebula.isDataTexture)
@@ -280,7 +283,8 @@ export async function createSky(scene) {
     tex.wrapS = T.RepeatWrapping
     tex.wrapT = spec.wrapT
     tex.colorSpace = spec.colorSpace
-    tex.anisotropy = 2
+    tex.minFilter = T.LinearMipmapLinearFilter
+    tex.anisotropy = maxAniso
     loaded[spec.key] = tex
   }))
 
@@ -361,7 +365,7 @@ export async function createSky(scene) {
     const safeSector = sector === 1 ? 1 : sector === 2 ? 2 : 0
     skyUniforms.sector.value = safeSector
     skyUniforms.time.value = time
-    starUniforms.scale.value = Math.min(1.8, (height || 768) / 800)
+    starUniforms.scale.value = Math.min(2.1, Math.max(0.95, (height || 768) / 800))
     skyUniforms.sun.value.copy(SECTOR_SUN_DIRS[safeSector])
     if (camPos) skyUniforms.uCamPos.value.copy(camPos)
   }

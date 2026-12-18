@@ -466,6 +466,14 @@ a{color:#c9def4}
 
 /* In portrait the variable-height flight messages stack. The context key has
    a permanent slot between the speed readout and radar above both thumb rows. */
+@media (pointer:coarse){
+  #hud #instruments{text-shadow:0 1px 4px rgba(0,6,16,.96),0 0 10px rgba(0,6,16,.78)}
+  #hud #instruments .readout i{background:rgba(5,16,30,.72);box-shadow:0 0 8px rgba(105,222,255,.22)}
+  #hud .thumb{
+    border-color:color-mix(in srgb,var(--ink) 68%,transparent);
+    box-shadow:0 4px 16px rgba(0,0,0,.55),inset 0 1px 6px rgba(202,242,255,.28)
+  }
+}
 @media (pointer:coarse) and (orientation:portrait){
   #hud{
     --speed-w:clamp(106px,31vw,151px);--scope-w:clamp(61px,20vw,97px);

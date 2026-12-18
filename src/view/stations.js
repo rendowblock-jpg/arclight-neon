@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { getPBRTexturesSync } from './pbr-textures.js'
 
 // Shared aerospace palette aligned with Arclight 07 & Orbital Transit Gates.
@@ -2085,7 +2086,7 @@ export function createTrafficPool(maxCount = 4) {
 
 // Non-berthing solar collectors. The transport loop and rotor reuse the
 // station hull shader, keeping the moving structures in the same draw.
-export function createSolarExchange() {
+export function createSolarExchange(glbUrl = null) {
   const spine=createBatch(), rotor=createBatch(), tenders=createBatch(), lamps=createBatch()
   spine.cylinder(0,0,0,15,15,172,16,C_IRON)
   for(const side of [-1,1]){
@@ -2129,9 +2130,64 @@ export function createSolarExchange() {
   }
   const geo=mergeStationHullBatches([{batch:spine},{batch:rotor,spinSlot:1},{batch:tenders,spinSlot:2}])
   const mat=makeHullMaterial(.46,.52)
+  const hullMesh=new THREE.Mesh(geo,mat)
+  const lampMesh=new THREE.Mesh(lamps.toGeometry(),makeEmissiveMaterial(2))
   const group=new THREE.Group()
   group.name='Solar exchange'
-  group.add(new THREE.Mesh(geo,mat),new THREE.Mesh(lamps.toGeometry(),makeEmissiveMaterial(2)))
+  group.add(hullMesh,lampMesh)
+  let heroLoaded=false
+  let glbRotor=null
+  const ready=(async () => {
+    if (!glbUrl || typeof fetch !== 'function') return false
+    try {
+      const loader = new GLTFLoader()
+      const gltf = await loader.loadAsync(glbUrl)
+      let srcHull = null
+      let srcRotor = null
+      gltf.scene.traverse(obj => {
+        if (!obj.isMesh) return
+        if (/rotor/i.test(obj.name)) srcRotor = obj
+        else if (!srcHull) srcHull = obj
+      })
+      if (!srcHull || !srcRotor) return false
+      const scale = 128
+      for (const [dst, src] of [[hullMesh, srcHull], [lampMesh, srcRotor]]) {
+        const prevGeo = dst.geometry
+        const prevMat = dst.material
+        const g = src.geometry.clone()
+        g.scale(scale, scale, scale)
+        g.computeBoundingSphere()
+        const m = src.material.clone()
+        m.vertexColors = Boolean(g.attributes.color)
+        m.color?.setHex?.(0xffffff)
+        m.emissive?.setHex?.(0x000000)
+        m.emissiveIntensity = 0
+        m.metalness = src === srcHull ? 0.66 : 0.56
+        m.roughness = src === srcHull ? 0.32 : 0.36
+        m.envMapIntensity = 1.35
+        m.onBeforeCompile = shader => {
+          shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <emissivemap_fragment>',
+            `#include <emissivemap_fragment>
+            #ifdef USE_COLOR
+              float isCyanBeacon = step(0.76, vColor.b) * step(0.70, vColor.g) * (1.0 - step(0.42, vColor.r));
+              float isAmberWin = step(0.90, vColor.r) * step(0.58, vColor.g) * (1.0 - step(0.82, vColor.g)) * (1.0 - step(0.38, vColor.b));
+              totalEmissiveRadiance += vec3(0.32, 0.92, 1.35) * isCyanBeacon * 1.4 + vec3(1.35, 0.78, 0.24) * isAmberWin * 1.35;
+            #endif`
+          )
+        }
+        dst.geometry = g
+        dst.material = m
+        prevGeo?.dispose?.()
+        prevMat?.dispose?.()
+      }
+      glbRotor = lampMesh
+      heroLoaded = true
+      return true
+    } catch {
+      return false
+    }
+  })()
   const positions=[[840,-80,-1500],[-1190,-235,-2090],[940,110,-1670]]
   let active=-1
   function update(sector,time){
@@ -2140,7 +2196,11 @@ export function createSolarExchange() {
       group.rotation.set(.48+sector*.15,sector === 1 ? .46 : -.42,sector===1?-.35:.31)
       active=sector
     }
-    mat.userData.spinAngles.set(.135*time,-.41*time,0,0)
+    if (glbRotor) {
+      glbRotor.rotation.y = .135 * time
+    } else {
+      mat.userData.spinAngles.set(.135*time,-.41*time,0,0)
+    }
   }
-  return {group,update}
+  return {group,update,ready,isHeroLoaded:()=>heroLoaded}
 }

@@ -331,7 +331,7 @@ export function createAtmosphereFX(scene) {
   let ringBlend = 0
   let iceDensitySmooth = 0.28
 
-  function update(time, pose, camera, reducedMotion = false, planetProx = null) {
+  function update(time, pose, camera, reducedMotion = false, planetProx = null, pixelHeight = 0) {
     const atmo = planetProx?.atmoIntensity || 0
     const ringDens = planetProx?.ringDensity || 0
 
@@ -360,7 +360,8 @@ export function createAtmosphereFX(scene) {
     const speedNorm = Math.min(1, (pose.speed || 0) / 720)
     dustUniforms.uSpeed.value = reducedMotion ? 0 : Math.min(1, speedNorm * 0.85 + (pose.boost || 0) * 0.55)
     dustUniforms.uAlpha.value = Math.min(0.96, baseAlpha + atmo * 0.24 + ringDens * 0.20 + (pose.boost || 0) * 0.14)
-    dustUniforms.uScale.value = Math.min(1.6, (globalThis.innerHeight || 768) / 768) * (1 + atmo * 0.32)
+    const refH = pixelHeight > 64 ? pixelHeight : (globalThis.innerHeight || 768) * Math.min(2, globalThis.devicePixelRatio || 1)
+    dustUniforms.uScale.value = Math.min(1.85, Math.max(0.92, refH / 768)) * (1 + atmo * 0.32)
 
     // Vesper Drift crystalline ice shards swell organically into Vesper's 3D physical rings
     // with constant wrap box (zero teleport) and smooth per-instance activation fade.

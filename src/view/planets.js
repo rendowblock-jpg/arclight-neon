@@ -765,9 +765,21 @@ void main() {
     // The same filtered 6 m signal supplies hill facets and the lights of
     // separate buildings. Rotate the octaves so their axes never line up.
     float blocks = noise3(OCT_ROT * lDir * 4220.0 + vec3(fine * 0.9));
-    vec2 loc = st + (vec2(ridge, fine) - 0.5) * 0.00046;
-    vec3 base = texture2D(uTerrain, loc).rgb;
-    float sea = smoothstep(0.003, 0.030, base.b - base.r) * (1.0 - smoothstep(0.009, 0.027, base.r));
+    // 5-tap organic 3D-warped terrain filter dissolves 2K bilinear JPEG coastline blocks into natural bays.
+    float macro = noise3(lDir * 68.0);
+    float midCoast = noise3(OCT_ROT * lDir * 175.0 + vec3(macro * 1.4));
+    vec2 shoreWarp = vec2(macro - 0.5, midCoast - 0.5) * 0.0034 + vec2(ridge - 0.5, 0.5 - midCoast) * 0.0009;
+    vec2 loc = vec2(st.x + shoreWarp.x, clamp(st.y + shoreWarp.y, 0.004, 0.996));
+    vec2 tx = vec2(0.00062, 0.00124);
+    vec3 bC = texture2D(uTerrain, loc).rgb;
+    vec3 b1 = texture2D(uTerrain, loc + vec2( tx.x,  tx.y)).rgb;
+    vec3 b2 = texture2D(uTerrain, loc + vec2(-tx.x,  tx.y)).rgb;
+    vec3 b3 = texture2D(uTerrain, loc + vec2( tx.x, -tx.y)).rgb;
+    vec3 b4 = texture2D(uTerrain, loc + vec2(-tx.x, -tx.y)).rgb;
+    vec3 base = bC * 0.36 + (b1 + b2 + b3 + b4) * 0.16;
+    float seaRaw = smoothstep(0.001, 0.048, base.b - base.r) * (1.0 - smoothstep(0.008, 0.042, base.r));
+    float coastPerturb = (midCoast - 0.5) * 0.34 + (ridge - 0.5) * 0.18;
+    float sea = smoothstep(0.18, 0.82, seaRaw + coastPerturb);
     float limb = clamp(1.0 - dot(N, V), 0.0, 1.0);
     float light = dot(N, uSunDir);
     float day = smoothstep(-0.09, 0.24, light);
@@ -779,12 +791,15 @@ void main() {
     float rock = mix(ridge, highland * highland, 0.54 * nearGround);
     float height = rock * 20.0 + fine * 4.5 + nearGround * blocks * 1.65;
     vec3 slope = perturbNormal(N, vWorldPos, height * (1.0 - 0.94 * sea), 0.75);
-    vec3 land = base * vec3(0.68,0.79,0.84) * (0.63 + 0.72 * rock);
+    vec3 land = base * vec3(0.66,0.80,0.84) * (0.62 + 0.76 * rock);
     float shelf = 4.0 * sea * (1.0 - sea);
-    vec3 ocean = vec3(0.003,0.029,0.112) * (0.85 + 0.26 * fine)
-               + vec3(0.024,0.18,0.16) * shelf * nearGround;
+    float reef = smoothstep(0.22, 0.62, sea) * (1.0 - smoothstep(0.62, 0.94, sea));
+    vec3 ocean = vec3(0.003,0.030,0.116) * (0.86 + 0.24 * fine)
+               + vec3(0.008,0.072,0.135) * reef * (0.28 + 0.62 * nearGround)
+               + vec3(0.014,0.105,0.135) * shelf * (0.12 + 0.58 * nearGround);
     vec3 color = mix(land, ocean, sea);
-    float glint = safePow(dot(slope, normalize(uSunDir + V)), 56.0) * sea * 0.50;
+    float ndhWater = max(0.0, dot(slope, normalize(uSunDir + V)));
+    float glint = (safePow(ndhWater, 64.0) * 0.65 + safePow(ndhWater, 16.0) * 0.14) * sea;
     color = (color * (0.38 + 2.8 * max(dot(slope,uSunDir),0.0)) + glint) * (0.025 + 0.98 * day) * (1.0 - 0.63 * cloudCover);
     float cities = texture2D(uLights, loc).r;
     // Cool skylight on the twilight foothills gives relief between towns.
@@ -1559,7 +1574,7 @@ void main() {
     float dustVa = 0.18 + 0.64 * abs(fract(baseUv.y * 1.45 + 0.12 - uTime * 0.00003) * 2.0 - 1.0);
     float veil = texture2D(uWeather, vec2(baseUv.x * 2.2 + uTime * 0.00008, dustVa)).r;
     float veilSoft = smoothstep(0.28, 0.90, veil * (0.76 + 0.42 * cMacro));
-    vec3 desertCol = marsTex * vec3(0.62, 0.24, 0.14) * (0.72 + 0.42 * canyons) * (0.82 + 0.34 * cFine);
+    vec3 desertCol = marsTex * vec3(0.64, 0.24, 0.14) * (0.62 + 0.56 * canyons) * (0.78 + 0.40 * cFine);
     desertCol *= 1.0 + lowOrbit * ((scarp - 1.0) * 0.16 + (strata - 0.5) * 0.36 - gully * 0.19);
     desertCol += vec3(0.075,0.041,0.020) * lowOrbit * smoothstep(0.62,0.78,shelfHeight);
     vec3 albedo = desertCol + vec3(0.42, 0.18, 0.10) * veilSoft * mix(0.40, 0.22, lowOrbit);
@@ -2076,23 +2091,28 @@ export function createPlanets(scene, sharedTextures = {}) {
           vec2 uv = vUv;
           float basin = texture2D(crust,uv).r;
           vec3 p = normalize(vLocalDir);
-          float fault = noise3(OCT_ROT * p * 37.);
-          float ridges = 1.-abs(2.*noise3(p*108.+fault*2.)-1.);
-          float detail = noise3(OCT_ROT*p*387.+ridges*.6);
-          float proximity = 1.-smoothstep(260.,2100.,length(cameraPosition-vWorldPos));
-          vec3 slope = perturbNormal(N,vWorldPos,fault*5.6+ridges*1.26+detail*.56,proximity*.86);
-          vec2 wind = uv+vec2(clock*.00062,0.);
+          float fault = noise3(OCT_ROT * p * 18.);
+          float ridges = 1.-abs(2.*noise3(p*52.+fault*1.7)-1.);
+          float detail = noise3(OCT_ROT*p*195.+ridges*.5);
+          float proximity = 1.-smoothstep(260.,2600.,length(cameraPosition-vWorldPos));
+          vec3 slope = perturbNormal(N,vWorldPos,fault*6.8+ridges*2.0+detail*.45,0.28+proximity*.62);
+          vec2 wind = uv+vec2(clock*.00062+fault*.022,sin(p.y*7.5+fault*2.2)*.014);
           float scatter = texture2D(weather,wind).r;
-          float cloud = smoothstep(.12,.93,scatter+.09*ridges);
-          float shade = texture2D(weather,wind+vec2(.005,.002)).r;
-          vec3 surface = mix(vec3(.018,.027,.049),tint,smoothstep(.09,.7,basin+.26*ridges));
-          surface *= (.27+.83*ridges+.48*detail) * (1.-.67*shade);
-          vec3 albedo = mix(surface,vec3(.93,.89,.85),cloud*.62);
-          float day = smoothstep(-.13,.22,light);
+          float latBand = 0.5 + 0.5 * sin(p.y * 8.5 + fault * 2.4);
+          float cloud = smoothstep(.28,.86,scatter*0.78 + latBand*0.24 - fault*0.10);
+          float shade = texture2D(weather,wind+vec2(.006,.003)).r;
+          vec3 canyonDark = tint * vec3(.16,.14,.22) + vec3(.008,.010,.022);
+          vec3 ridgeBright = mix(tint, vec3(.96,.90,.84), .18);
+          vec3 surface = mix(canyonDark, ridgeBright, smoothstep(.18,.80,basin*.68 + fault*.34 + ridges*.18));
+          surface *= (.48 + .38*ridges + .16*detail) * (1.-.46*shade);
+          vec3 cloudHue = mix(vec3(.92,.89,.86), mix(air, vec3(1.0), .62), .30);
+          vec3 albedo = mix(surface, cloudHue, cloud*.42);
+          float day = smoothstep(-.08,.34,light);
           float rim = 1.-mu;
-          vec3 col = albedo*(.025+day*max(0.,mix(dot(slope,sun),light,cloud))*1.09)+vec3(.002,.004,.011);
-          col += air*(.025+day*.79)*rim*rim*rim;
-          col += vec3(.61,.75,1.)*day*(1.-smoothstep(0.,.13,mu));
+          float litNdl = max(0., mix(dot(slope,sun), light, cloud*.72));
+          vec3 col = albedo*(.014+day*(.14+litNdl*1.12))+vec3(.002,.004,.010);
+          col += air*(.025+day*.88)*rim*rim*rim;
+          col += mix(air,vec3(.80,.90,1.),.48)*day*(1.-smoothstep(0.,.11,mu))*.82;
           gl_FragColor=vec4(col,1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

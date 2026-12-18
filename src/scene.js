@@ -12,6 +12,7 @@ import { createCameraRig } from './view/camera.js'
 import { createLightingRig } from './view/lighting.js'
 import { createPostPipeline, classifyGpuRenderer } from './view/postfx.js'
 import { createStationSet, createRelayBeacon, createTrafficPool, createSolarExchange } from './view/stations.js'
+import solarExchangeGlbUrl from '../assets/models/solar-exchange.glb'
 import { createGCoinBeaconField } from './view/gcoin-beacons.js'
 import { createEchoLayer } from './view/echo-fx.js'
 import { createNacreWorld } from './view/nacre-mesh.js'
@@ -59,7 +60,7 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
 
   const lighting = createLightingRig(scene, renderer)
   await loadPBRTextures(renderer, PBR_URLS)
-  const sky = await createSky(scene)
+  const sky = await createSky(scene, renderer)
   const planets = createPlanets(scene, sky.textures)
   sky.setLattice(planets.lattice)
   const field = createField(scene)
@@ -87,7 +88,7 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
   const gcoinBeacons = createGCoinBeaconField()
   scene.add(gcoinBeacons.group)
 
-  const exchange = createSolarExchange()
+  const exchange = createSolarExchange(solarExchangeGlbUrl)
   scene.add(exchange.group)
   const trafficPool = createTrafficPool(4)
   const orbitalPair = createOrbitalPair()
@@ -355,7 +356,7 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
       nacreWorld.update(time, dt, pose, _nacreDrawState, Boolean(echoRender.active))
     }
 
-    atmosphere.update(time, pose, camera, rig.reducedMotion, planetProx)
+    atmosphere.update(time, pose, camera, rig.reducedMotion, planetProx, canvas.height)
 
     cockpit.group.visible = fp
     if (fp) {
@@ -408,11 +409,16 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     }
   }
 
-  // Keep the selected airframe and the local vault geometry behind a single boot barrier.
+  // Keep the selected airframe, vault geometry, and Solar Exchange Mk.II behind a single boot barrier.
   await Promise.all([
     ship.ready,
-    Promise.race([gcoinBeacons.ready, new Promise(r=>setTimeout(r,4000))])
+    Promise.race([gcoinBeacons.ready, new Promise(r=>setTimeout(r,4000))]),
+    Promise.race([exchange.ready, new Promise(r=>setTimeout(r,4000))])
   ])
+  state.models = { 'solar-exchange-mk2': { loaded: exchange.isHeroLoaded() } }
+  // Pre-build all 3 sector PMREM environment cubemaps behind the boot barrier so entering
+  // Vesper or Umbra mid-flight swaps cached IBL textures in <0.1 ms with zero GPU stall.
+  lighting.warmUp?.()
 
   // Pre-compile EVERY mesh, hidden upgrade, sector landmark, cockpit, and count===0 InstancedMesh
   // (vault spires, medallions, halos, asteroid LODs, traffic, drones, ice) behind the boot barrier
@@ -448,6 +454,19 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
         }
       } else {
         renderer.compile(scene, camera)
+      }
+      // Upload every sector VBO/IBO/VAO and GPU texture (Vesper, Umbra, Nacre, stations, clutter)
+      // behind the boot curtain via a 16x16 offscreen render target (zero canvas flash, ~256 px ALU).
+      if (typeof renderer.render === 'function' && typeof renderer.setRenderTarget === 'function') {
+        const warmRT = new T.WebGLRenderTarget(16, 16, { depthBuffer: true, stencilBuffer: false })
+        const prevTarget = typeof renderer.getRenderTarget === 'function' ? renderer.getRenderTarget() : null
+        try {
+          renderer.setRenderTarget(warmRT)
+          renderer.render(scene, camera)
+        } finally {
+          renderer.setRenderTarget(prevTarget)
+          warmRT.dispose()
+        }
       }
       if (ship) ship._shadersWarmed = true
       postfx.warmUp?.()
