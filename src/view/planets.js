@@ -364,6 +364,43 @@ function createPlanetSphereGeometry(radius, widthSegs, heightSegs) {
   return geo
 }
 
+// Actual rims break the lunar silhouette. Evaluate the height gradient on
+// the unit sphere so normals agree at both poles and along the UV seam.
+// A disjoint ejecta field keeps all relief below 4% of the clearance floor.
+function moonRelief(body, phase, strength) {
+  const geo = createPlanetSphereGeometry(body.surfaceRadiusM, 112, 72)
+  const { position, normal } = geo.attributes
+  const n = new THREE.Vector3(), slope = new THREE.Vector3()
+  const impacts = []
+  for (let k = 0; k < 112; k++) {
+    const y = (k + .5) / 56 - 1
+    const a = k * 2.39996323 + phase
+    const r = Math.sqrt(1 - y*y)
+    const radius = .046 + .085 * Math.pow(.5 + .5 * Math.sin(k*53.14), 3)
+    impacts.push({ axis:new THREE.Vector3(r*Math.cos(a),y,r*Math.sin(a)), inv:2/(radius*radius), radius })
+  }
+  for (let i=0; i<position.count; i++) {
+    n.fromBufferAttribute(position,i).normalize()
+    let height = 0
+    slope.set(0,0,0)
+    for (const {axis,inv,radius} of impacts) {
+      const x = (1-n.dot(axis))*inv
+      if (x >= 2.25) continue
+      const wall = 1-x
+      const bed = Math.max(0,wall)
+      const rim = Math.exp(-7*wall*wall)
+      const gain = radius * strength
+      height += gain * (.028 * rim - .088 * bed*bed)
+      slope.addScaledVector(axis, gain * inv * (.392 * wall * rim + .176 * bed))
+    }
+    const r = body.surfaceRadiusM * (1+height)
+    position.setXYZ(i,n.x*r,n.y*r,n.z*r)
+    slope.addScaledVector(n,1+height-slope.dot(n)).normalize()
+    normal.setXYZ(i,slope.x,slope.y,slope.z)
+  }
+  return geo
+}
+
 // Exact world->local orientation aligning flipped-U SphereGeometry to guide/kepler.png & guide/umbra.png.
 const KEPLER_ORIENT_Q = new THREE.Quaternion()
   .setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.083)
@@ -490,7 +527,11 @@ vec3 perturbNormal(vec3 N, vec3 pos, float h, float strength) {
   vec3 surfGrad = sign(det) * (dhdx * r1 + dhdy * r2) / absDet;
   float gLen = length(surfGrad);
   if (gLen > 3.5) surfGrad *= 3.5 / gLen;
-  return normalize(N - surfGrad * strength);
+  // Suppress sub-pixel ridges on the limb where neighbouring fragments
+  // sample hundreds of metres apart and derivative quads alias.
+  vec3 ray = cameraPosition-pos;
+  float facing = dot(N,ray)/max(length(ray),.0001);
+  return normalize(N - surfGrad * strength * smoothstep(.04,.34,facing));
 }
 `
 
@@ -657,7 +698,7 @@ function createAtmosphereShellMesh(config) {
 }
 
 // ---------------------------------------------------------------------------
-// SECTOR 0 — KEPLER (Surface Sphere + Elevated Cloud Deck + Atmosphere) & TIDE
+// SECTOR 0 â€” KEPLER (Surface Sphere + Elevated Cloud Deck + Atmosphere) & TIDE
 // ---------------------------------------------------------------------------
 
 const PLANET_BASE_VERT = `
@@ -979,10 +1020,13 @@ void main() {
     // self-shadowing. Integer longitude repeats keep the meridian closed.
     float curls = texture2D(uWeather, st * vec2(11.0,14.0)
                          + vec2(0.32,0.61 + uTime * 0.00018)).r;
+    float billow = noise3(OCT_ROT * lDir * 189.0 + vec3(uTime*.012,0.,0.));
+    float tuft = noise3(lDir * 772.0 + billow * 1.7);
     float density = front * (0.91 + 0.39 * wisps) + 0.19 * wisps;
+    density += cloudClose * (billow*.39+tuft*.29-.34) * smoothstep(.015,.2,density);
     density *= 1.0 + cloudClose * (curls - 0.28) * 0.88;
     float relief = front - texture2D(uWeather, st + vec2(0.0015,0.00065)).r;
-    relief += cloudClose * ((wisps - 0.28) * 0.29 + (curls - 0.28) * 0.32);
+    relief += cloudClose * ((billow-.5)*.48 + (tuft-.5)*.37 + (wisps - 0.28) * 0.29 + (curls - 0.28) * 0.32);
     float light = dot(N, uSunDir);
     float day = smoothstep(-0.055,0.30,light);
     vec3 lit = mix(vec3(0.29,0.43,0.66),vec3(0.96,0.99,1.0),smoothstep(-0.32,0.29,relief));
@@ -1081,9 +1125,10 @@ void main() {
   if (!uDetail) {
     float cA = noise3(lDir * 44.0);
     float cB = noise3(lDir * 135.0);
-    float h = cA * 0.55 + cB * 0.45;
-    vec3 Np = perturbNormal(N, vWorldPos, h, 0.24 + 0.34 * closeFactor);
-    vec3 albedo = rockTex * vec3(0.96, 0.93, 0.89) * (0.82 + 0.36 * h);
+    float grit = noise3(OCT_ROT * lDir * 468.0 + cB);
+    float h = cA * .49 + cB * .34 + grit * .17;
+    vec3 Np = perturbNormal(N, vWorldPos, cA*4.2+cB*1.7+grit*.54, .84 * closeFactor);
+    vec3 albedo = rockTex * vec3(.82,.81,.80) * (.42 + .93 * h);
     float horizonVis = smoothstep(-0.08, 0.12, dot(N, uSunDir));
     float ndl = max(0.0, dot(Np, uSunDir)) * horizonVis;
     float ndv = clamp(dot(N, V), 0.0, 1.0);
@@ -1130,7 +1175,7 @@ void main() {
 `
 
 // ---------------------------------------------------------------------------
-// SECTOR 1 — VESPER (Gas Giant + 3D Fly-Through Rings + Atmosphere) & RIME
+// SECTOR 1 â€” VESPER (Gas Giant + 3D Fly-Through Rings + Atmosphere) & RIME
 // ---------------------------------------------------------------------------
 
 const VESPER_SURFACE_FRAG = `
@@ -1147,6 +1192,27 @@ varying vec3 vLocalDir;
 
 ${GLSL_NOISE_AND_BUMP}
 ${GLSL_VESPER_RING_DENSITY}
+
+// Convective cells entrained in the east-west jets. Scale in the axial
+// frame rather than UV space so the fronts cross the date line intact.
+vec3 lowerDeck(vec3 base, vec3 p, float dist) {
+  float weight = 1.0 - smoothstep(2600.,15800.,dist);
+  vec3 q = p * vec3(29.,105.,29.) + vec3(.004,0.,-.008)*uTime;
+  float jet = noise3(q);
+  vec3 swirled = q * 3.7 + vec3(jet*3.,jet*1.65,-jet*3.);
+  float cell = noise3(swirled);
+  float wake = noise3(OCT_ROT * (swirled * 3.2) + vec3(2.,-.9,.8)*cell);
+  float lace = noise3(p*1730. + (wake+cell)*1.8);
+  float ridge = 1.-abs(2.*(.63*cell+.37*wake)-1.);
+  float cloud = .47*jet+.29*cell+.16*wake+.08*lace;
+  float height = cloud*137. + ridge*9. + lace*1.6;
+  vec3 N = normalize(vWorldNormal);
+  vec3 normal = perturbNormal(N,vWorldPos,height,.79);
+  float shading = clamp(1.+dot(normal-N,uSunDir)*1.18,.4,1.42);
+  vec3 amber = base * mix(vec3(.52,.31,.24),vec3(1.3,1.29,1.31),smoothstep(.24,.68,cloud));
+  amber += vec3(.25,.17,.106) * smoothstep(.43,.84,cloud+.12*ridge);
+  return mix(base,amber*shading,weight);
+}
 
 void main() {
   vec3 N = normalize(vWorldNormal);
@@ -1172,6 +1238,7 @@ void main() {
     float gasStreak = texture2D(uWeather, vec2(guv.x * 1.4, guv.y * 5.2)).r;
     vec3 bands = atmTex * vec3(0.68, 0.44, 0.28) * (0.86 + 0.28 * eddy)
                + vec3(0.075, 0.045, 0.022) * gasStreak * (0.72 + 0.56 * eddy);
+    bands = lowerDeck(bands,lDir,camDist);
     float ringShadow = 1.0;
     float denom = dot(uSunDir, uRingAxis);
     if (abs(denom) > 0.005) {
@@ -1211,6 +1278,7 @@ void main() {
   vec3 bands = atmTex * vec3(0.68, 0.44, 0.28) * (0.84 + 0.32 * fineFilaments)
              + vec3(0.075, 0.045, 0.022) * gasStreak * (0.65 + 0.70 * warpB);
 
+  bands = lowerDeck(bands,lDir,camDist);
   // Analytic ring-on-planet shadow projection (lets golden sunlight slice through Cassini & Encke gaps!).
   float ringShadow = 1.0;
   float denom = dot(uSunDir, uRingAxis);
@@ -1339,7 +1407,7 @@ void main() {
               + vec3(0.95, 0.42, 0.14) * penumbraRim * ringAlbedo
               + vec3(1.0, 0.84, 0.58) * iceSparkle * umbra;
 
-  // Softly feather grazing knife-edge fade right inside ±90 m of the geometric ring plane so fly-through feels volumetric.
+  // Softly feather grazing knife-edge fade right inside Â±90 m of the geometric ring plane so fly-through feels volumetric.
   float camPlaneDist = abs(dot(cameraPosition - uCenter, uRingAxis));
   float grazingFade = smoothstep(0.008, 0.085, abs(dot(viewDir, uRingAxis)) + clamp(camPlaneDist / 450.0, 0.0, 1.0));
   alpha *= (0.28 + 0.72 * grazingFade);
@@ -1380,7 +1448,7 @@ void main() {
     float crackA = 1.0 - abs(noise3(lDir * 10.5 + vec3(warp)) * 2.0 - 1.0);
     float fissure = clamp(safePow(crackA, 22.0) * 1.15, 0.0, 1.0);
     float grain = noise3(lDir * 115.0);
-    vec3 Np = perturbNormal(N, vWorldPos, grain * 0.25 - fissure * 0.40, 0.26 + 0.36 * closeFactor);
+    vec3 Np = perturbNormal(N, vWorldPos, grain*2.8 - fissure*5.5 + noise3(lDir*415.0)*.94, .79 * closeFactor);
     vec3 albedo = mix(rockTex * vec3(0.86, 0.92, 0.98) * (0.86 + 0.28 * grain), vec3(0.24, 0.56, 0.76), fissure * 0.72);
     float horizonVis = smoothstep(-0.08, 0.14, dot(N, uSunDir));
     float ndl = max(0.0, dot(Np, uSunDir)) * horizonVis;
@@ -1438,7 +1506,7 @@ void main() {
 `
 
 // ---------------------------------------------------------------------------
-// SECTOR 2 — UMBRA (Iron Desert World + Crimson Dust-Scatter Atmosphere)
+// SECTOR 2 â€” UMBRA (Iron Desert World + Crimson Dust-Scatter Atmosphere)
 // ---------------------------------------------------------------------------
 
 const UMBRA_SURFACE_FRAG = `
@@ -1537,7 +1605,7 @@ void main() {
 
   vec3 Np = perturbNormal(N, vWorldPos, terrainHeightM, 1.0);
 
-  // Drifting dual-layer translucent iron-dust storm veil (mid-latitude band ONLY — zero polar cap wrap seam!).
+  // Drifting dual-layer translucent iron-dust storm veil (mid-latitude band ONLY â€” zero polar cap wrap seam!).
   float dustVa = 0.18 + 0.64 * abs(fract(baseUv.y * 1.45 + 0.12 - uTime * 0.00003) * 2.0 - 1.0);
   float dustVb = 0.18 + 0.64 * abs(fract(baseUv.y * 2.75 + 0.48 + uTime * 0.00004) * 2.0 - 1.0);
   vec2 dustUvA = vec2(baseUv.x * 2.2 + uTime * 0.00008, dustVa);
@@ -1743,7 +1811,7 @@ export function createPlanets(scene, sharedTextures = {}) {
 
   // 4. Tide (Kepler's Moon, R = 950 m)
   const tideBounceDir = KEPLER_BODY.center.clone().sub(TIDE_BODY.center).normalize()
-  const tideGeo = createPlanetSphereGeometry(TIDE_BODY.surfaceRadiusM, 64, 48)
+  const tideGeo = moonRelief(TIDE_BODY,0,1)
   const tideMat = new THREE.ShaderMaterial({
     uniforms: {
       uRock: { value: texRock },
@@ -1850,7 +1918,7 @@ export function createPlanets(scene, sharedTextures = {}) {
 
   // 4. Rime (Vesper's Cryovolcanic Icy Moon, R = 1400 m)
   const rimeBounceDir = VESPER_BODY.center.clone().sub(RIME_BODY.center).normalize()
-  const rimeGeo = createPlanetSphereGeometry(RIME_BODY.surfaceRadiusM, 64, 48)
+  const rimeGeo = moonRelief(RIME_BODY,2.2,.48)
   const rimeMat = new THREE.ShaderMaterial({
     uniforms: {
       uRock: { value: texRock },
@@ -1929,6 +1997,57 @@ export function createPlanets(scene, sharedTextures = {}) {
     scene.add(group)
   }
 
+  // A separate curved deck supplies true parallax over the lower jets and
+  // desert canyons. Cull it entirely outside low orbit on all quality tiers.
+  const weatherDecks = []
+  function addWeather(body,parent,elevation,giant) {
+    const geo = createPlanetSphereGeometry(body.surfaceRadiusM+elevation,96,64)
+    const mat = new THREE.ShaderMaterial({
+      transparent:true, depthWrite:false,
+      uniforms:{
+        uSun:{value:body.sunDir}, uTime:{value:0}, uFade:{value:0},
+        uGas:{value:giant}, uHue:{value:new THREE.Color(giant ? 0xffebcb : 0xffae79)}
+      },
+      vertexShader:PLANET_BASE_VERT,
+      fragmentShader:`
+        ${GLSL_NOISE_AND_BUMP}
+        varying vec3 vLocalDir,vWorldNormal,vWorldPos;
+        uniform float uTime,uFade;
+        uniform bool uGas;
+        uniform vec3 uHue,uSun;
+        void main() {
+          vec3 N = normalize(vWorldNormal);
+          vec3 eye = cameraPosition-vWorldPos;
+          float mu = dot(N,eye/max(length(eye),.0001));
+          float light = dot(N,uSun);
+          vec3 p = normalize(vLocalDir);
+          vec3 q = p * (uGas ? vec3(51.,149.,51.) : vec3(38.,71.,46.));
+          q += vec3(.019,0.,-.032)*uTime;
+          float swell = noise3(q);
+          float curl = noise3(OCT_ROT*q*3.32+swell*2.46);
+          float vapor = noise3(q*11.1+curl*2.24);
+          float d = swell*.48+curl*.33+vapor*.19;
+          float opacity = smoothstep(.47,.81,d)*uFade*smoothstep(.05,.42,mu);
+          vec3 normal = perturbNormal(N,vWorldPos,d*94.,.92);
+          float day = smoothstep(-.18,.23,light);
+          vec3 color = uHue * (.034+day*(.21+1.24*max(0.,dot(normal,uSun))));
+          gl_FragColor = vec4(color,opacity*(uGas ? .74 : .39));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `
+    })
+    track(geo,mat)
+    timedUniforms.push(mat.uniforms.uTime)
+    const mesh = new THREE.Mesh(geo,mat)
+    mesh.name = body.name+'_weather'
+    mesh.visible = false
+    mesh.renderOrder = 1
+    parent.add(mesh)
+    weatherDecks.push({mesh,body})
+  }
+  addWeather(VESPER_BODY,vesperMesh,425,true)
+  addWeather(UMBRA_BODY,umbraMesh,248,false)
   const sectorGroups = [keplerGroup, vesperGroup, umbraGroup]
   // One visible draw. Share orbital imagery and add an animated, thin
   // haze layer with shadowed relief and a lit atmospheric limb.
@@ -1936,15 +2055,16 @@ export function createPlanets(scene, sharedTextures = {}) {
     const geo = createPlanetSphereGeometry(body.surfaceRadiusM,64,40)
     const mat = new THREE.ShaderMaterial({
       uniforms:{
-        crust:{value:texMars}, weather:{value:texWeather}, rock:{value:texRock},
+        crust:{value:texMars}, weather:{value:texWeather},
         sun:{value:body.sunDir}, tint:{value:new THREE.Color(body.tint)},
         air:{value:new THREE.Color(body.atmosphereColor)}, clock:{value:0}
       },
       vertexShader:PLANET_BASE_VERT,
       fragmentShader:`
         varying vec2 vUv;
-        varying vec3 vWorldNormal, vWorldPos;
-        uniform sampler2D crust, weather, rock;
+        varying vec3 vWorldNormal, vWorldPos, vLocalDir;
+        ${GLSL_NOISE_AND_BUMP}
+        uniform sampler2D crust, weather;
         uniform vec3 sun,tint,air;
         uniform float clock;
         void main(){
@@ -1955,16 +2075,22 @@ export function createPlanets(scene, sharedTextures = {}) {
           float light = dot(sun,N);
           vec2 uv = vUv;
           float basin = texture2D(crust,uv).r;
-          float ridges = texture2D(rock,uv*vec2(3.,2.)).r;
-          float scatter = texture2D(weather,uv+vec2(clock*.00062,0.)).r;
-          float cloud = smoothstep(.12,.93,scatter+.08*ridges);
-          float detail = texture2D(rock,uv*vec2(11.,7.)).r;
+          vec3 p = normalize(vLocalDir);
+          float fault = noise3(OCT_ROT * p * 37.);
+          float ridges = 1.-abs(2.*noise3(p*108.+fault*2.)-1.);
+          float detail = noise3(OCT_ROT*p*387.+ridges*.6);
+          float proximity = 1.-smoothstep(260.,2100.,length(cameraPosition-vWorldPos));
+          vec3 slope = perturbNormal(N,vWorldPos,fault*5.6+ridges*1.26+detail*.56,proximity*.86);
+          vec2 wind = uv+vec2(clock*.00062,0.);
+          float scatter = texture2D(weather,wind).r;
+          float cloud = smoothstep(.12,.93,scatter+.09*ridges);
+          float shade = texture2D(weather,wind+vec2(.005,.002)).r;
           vec3 surface = mix(vec3(.018,.027,.049),tint,smoothstep(.09,.7,basin+.26*ridges));
-          surface *= .28+1.34*ridges+.71*detail;
+          surface *= (.27+.83*ridges+.48*detail) * (1.-.67*shade);
           vec3 albedo = mix(surface,vec3(.93,.89,.85),cloud*.62);
           float day = smoothstep(-.13,.22,light);
           float rim = 1.-mu;
-          vec3 col = albedo*(.022+max(0.,light)*1.09)+vec3(.002,.004,.011);
+          vec3 col = albedo*(.025+day*max(0.,mix(dot(slope,sun),light,cloud))*1.09)+vec3(.002,.004,.011);
           col += air*(.025+day*.79)*rim*rim*rim;
           col += vec3(.61,.75,1.)*day*(1.-smoothstep(0.,.13,mu));
           gl_FragColor=vec4(col,1.);
@@ -1995,6 +2121,14 @@ export function createPlanets(scene, sharedTextures = {}) {
     if (pose && pose.sector !== undefined && pose.sector !== activeSector) {
       setSector(pose.sector)
     }
+    if (pose?.pos) {
+      for (let i=0; i<weatherDecks.length; i++) {
+        const {mesh,body} = weatherDecks[i]
+        const altitude = pose.pos.distanceTo(body.center)-body.surfaceRadiusM
+        mesh.visible = body.sectorIndex === activeSector && altitude < 9400
+        if (mesh.visible) mesh.material.uniforms.uFade.value = 1-THREE.MathUtils.smoothstep(altitude,2200,9400)
+      }
+    }
     for (let i = 0; i < timedUniforms.length; i++) {
       timedUniforms[i].value = time
     }
@@ -2020,6 +2154,7 @@ export function createPlanets(scene, sharedTextures = {}) {
 
   return {
     group,
+    lattice,
     setSector,
     update,
     setDetail(enabled) { detail.value = enabled },

@@ -1,14 +1,12 @@
 import { Vector3 } from 'three'
 
-// Keep the adaptive governor meaningful on dense screens. At 760x277 we can
-// afford the full 2x backing buffer under 850k pixels. Back off to the original
-// 0.9x under sustained load. Never raise the ceiling on large tablets.
+// Scale from the actual phone ceiling. A quality step should change the
+// linear dimension by 8%, even on dense devices. Keep tablet bounds.
 export function pixelBudget(w,h,dpr,cap,pixels,quality,compactTouch) {
   const base = Math.min(dpr,cap,Math.sqrt(pixels / (w*h)))
   if (!compactTouch) return base * quality
   const ceiling = Math.max(base,Math.min(dpr,2,Math.sqrt(850000 / (w*h))))
-  const headroom = Math.max(0, Math.min(1, (quality - .72) / .28))
-  return base * quality + (ceiling - base) * headroom
+  return ceiling * quality
 }
 
 // A pair of low-orbit weather ships on the far side of the flight boundary.

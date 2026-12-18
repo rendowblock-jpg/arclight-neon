@@ -23,8 +23,6 @@ export function bindTouchDeck(root, { blocked, takeover, brakeCue }) {
       event.preventDefault()
       el.setPointerCapture(event.pointerId)
       owner = event.pointerId
-      takeover()
-      if (owner === null) return
       el.classList.add('engaged')
       move(event, true)
     })
@@ -40,21 +38,35 @@ export function bindTouchDeck(root, { blocked, takeover, brakeCue }) {
     const el = root.querySelector(id)
     const knob = el.querySelector('i')
     const state = { x: 0, y: 0, active: false }
-    let cx, cy, travel
+    let cx, cy, travel, captured
     own(el, (event, start) => {
       if (start) {
         const rect = el.getBoundingClientRect()
         cx = rect.left + rect.width * 0.5
         cy = rect.top + rect.height * 0.5
         travel = Math.max(1, rect.width * 0.35)
+        // Resting a thumb anywhere on the puck must be neutral. Outer
+        // compass marks remain direct presses, including throttle +/-.
+        if (Math.hypot(event.clientX-cx, event.clientY-cy) < travel*.55) {
+          cx = event.clientX
+          cy = event.clientY
+        }
+        captured = false
         state.active = true
       }
       const dx = (event.clientX - cx) / travel
       const dy = (cy - event.clientY) / travel
       const factor = 1 / Math.max(1, Math.hypot(dx, dy))
-      // Slightly wider roll detent lets a pilot adjust power without banking.
-      state.x = axis(dx * factor, drive ? 0.22 : 0.1)
-      state.y = axis(dy * factor, drive ? 0.15 : 0.1)
+      // Keep a vertical power stroke straight even with sideways thumb
+      // drift. A diagonal stroke still gives both axes proportionally.
+      const x = dx * factor, y = dy * factor
+      state.x = axis(x, drive ? .16 + Math.abs(y)*.22 : .09)
+      state.y = axis(y, drive ? .12 + Math.abs(x)*.18 : .09)
+      if (!captured && (state.x || state.y)) {
+        captured = true
+        takeover()
+        if (!state.active) return
+      }
       knob.style.transform = `translate(${dx * factor * travel}px,${-dy * factor * travel}px)`
     }, () => {
       state.x = state.y = 0
@@ -71,6 +83,7 @@ export function bindTouchDeck(root, { blocked, takeover, brakeCue }) {
     own(root.querySelector(`[data-hold="${key}"]`), (_, start) => {
       if (!start) return
       holds[name] = true
+      takeover()
       if (name === 'brake') brakeCue()
     }, () => { holds[name] = false })
   }

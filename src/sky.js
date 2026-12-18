@@ -18,22 +18,42 @@ const SECTOR_SUN_DIRS = [
 ]
 
 const SKY_VERTEX_SHADER = `
+uniform highp sampler3D uLattice;
+uniform vec3 uCamPos;
+uniform int sector;
+varying vec3 vDust;
 varying vec3 vDir;
 void main() {
   // Reconstruct camera-rotation-only world ray so the deep-space skybox sits at true infinity.
   vDir = vec3(position.xy / vec2(projectionMatrix[0][0], projectionMatrix[1][1]), -1.0) * mat3(viewMatrix);
+  vec3 r = normalize(vDir);
+  // The stellar plate stays at infinity. Integrate two banks of interstellar
+  // extinction and a finer, backlit front in sector coordinates. No UV scroll.
+  vec3 origin = uCamPos / 6100.0 + vec3(15.7, 4.1, 9.6) * float(sector);
+  vec3 farP = origin + r * 4.9;
+  vec3 nearP = origin + r * 1.28;
+  float bank = textureLod(uLattice, farP / 64.0, 0.).r;
+  float billow = textureLod(uLattice, (farP * 3.23 + bank * 2.6) / 64.0, 0.).r;
+  float curl = textureLod(uLattice, (farP * 6.3 + billow * 1.7) / 64.0, 0.).r;
+  float front = textureLod(uLattice, (nearP * 1.8) / 64.0, 0.).r;
+  float dustLane = textureLod(uLattice, (nearP * 7.9 + front * 2.1) / 64.0, 0.).r;
+  float density = bank * .54 + billow * .31 + curl * .15;
+  float veil = smoothstep(.39,.76,density);
+  float edge = 1.0 - smoothstep(.0,.105,abs(density-.58));
+  float extinction = smoothstep(.42,.76,front*.69+dustLane*.31);
+  vDust = vec3(veil, edge * curl, extinction);
   gl_Position = vec4(position.xy, 1.0, 1.0);
 }
 `
 
 // Pure deep-space Milky Way galactic dust dome + photographic solar corona & horizontal anamorphic streak.
-// Zero painted skybox planets/moons — real 3D worlds in planets.js naturally occlude the sky via depth buffer.
+// Zero painted skybox planets/moons â€” real 3D worlds in planets.js naturally occlude the sky via depth buffer.
 const SKY_FRAGMENT_SHADER = `
 uniform sampler2D stars;
 uniform vec3 sun;
 uniform float time;
 uniform int sector;
-uniform vec3 uCamPos;
+varying vec3 vDust;
 varying vec3 vDir;
 
 const float PI = 3.14159265359;
@@ -114,21 +134,18 @@ void main() {
   vec3 bandTint = sector == 1
     ? vec3(0.0052, 0.0031, 0.0016)
     : (sector == 2 ? vec3(0.0064, 0.0018, 0.0070) : vec3(0.0014, 0.0040, 0.0096));
-  // Layered foreground volumetric dust veil that shifts smoothly with 3D camera translation so open space never feels like a flat wallpaper.
-  vec3 camShift = uCamPos * 2.6e-5;
-  vec3 rNear = normalize(r - camShift * 0.22);
-  vec3 grNear0 = vec3(rNear.x * GAL_COS + rNear.y * GAL_SIN, -rNear.x * GAL_SIN + rNear.y * GAL_COS, rNear.z);
-  vec3 grNear = vec3(grNear0.x, grNear0.y * PIT_COS - grNear0.z * PIT_SIN, grNear0.y * PIT_SIN + grNear0.z * PIT_COS);
-  float nearFilA = cosmicFilament(grNear * 1.65 + camShift * 2.2);
-  float nearFilB = cosmicFilament(grNear * 2.95 - camShift * 3.6 + vec3(float(sector) * 1.7));
-  float veil = smoothstep(0.40, 0.88, nearFilA * 0.62 + nearFilB * 0.38);
+  float veil = vDust.x;
+  float edgeLight = vDust.y;
+  float extinction = vDust.z;
   vec3 veilTint = sector == 1
     ? vec3(0.016, 0.010, 0.006)
     : (sector == 2 ? vec3(0.018, 0.006, 0.020) : vec3(0.005, 0.012, 0.024));
 
   bg *= 0.68;
   bg += bandTint * band * (0.70 + 0.30 * fil);
-  bg += veilTint * veil * (0.38 + 0.62 * band);
+  bg += veilTint * (veil * (0.88 + 0.94 * band) + edgeLight * 0.53);
+  bg *= 1.0 - extinction * .74;
+  bg += veilTint.bgr * (.08 * extinction);
 
   // Crisp solar photosphere + warm golden corona + angularly-gated anamorphic lens streak (zero frozen horizon line in open space).
   vec3 dx = mat3(viewMatrix) * (r - sun);
@@ -175,10 +192,8 @@ varying float vCoreExp;
 varying float vHaloAmp;
 
 void main() {
-  // Subtle 3D parallax depth shift for brighter foreground stars as the ship traverses a sector.
-  float nearStar = smoothstep(0.60, 1.0, light.z);
-  float pScale = nearStar * (0.9e-5 + 1.5e-5 * max(light.x, 1e-4));
-  vec3 starDir = normalize(position - uCamPos * pScale);
+  // Distant stars keep their bearings even after a long sector crossing.
+  vec3 starDir = position;
   vec3 p = mat3(viewMatrix) * starDir;
   gl_Position = projectionMatrix * vec4(p, 1.0);
   gl_Position.z = gl_Position.w;
@@ -273,11 +288,14 @@ export async function createSky(scene) {
     stars: { value: useSharedNebula ? pbrNebula : loaded.stars },
     sun: { value: SECTOR_SUN_DIRS[0].clone() },
     uCamPos: { value: new T.Vector3() },
+    uLattice: { value: null },
     time: { value: 0 },
     sector: { value: 0 }
   }
 
-  const bgGeo = new T.PlaneGeometry(2, 2)
+  // Evaluate the low-frequency volume at fixed cost (~10k rays), keeping
+  // the photographic sky, stars and sun at full device resolution.
+  const bgGeo = new T.PlaneGeometry(2, 2, 136, 76)
   const bgMat = new T.ShaderMaterial({
     uniforms: skyUniforms,
     vertexShader: SKY_VERTEX_SHADER,
@@ -358,6 +376,7 @@ export async function createSky(scene) {
     mars: loaded.mars
   })
 
+  updateSky.setLattice = volume => { skyUniforms.uLattice.value = volume }
   updateSky.update = updateSky
 
   updateSky.dispose = () => {

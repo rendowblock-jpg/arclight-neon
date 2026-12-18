@@ -800,7 +800,9 @@ export function createHolomap(containerEl, options = {}) {
     }
     modeBtn.textContent = viewMode === '3d' ? 'View: 3D' : 'View: Flat'
     modeBtn.setAttribute('aria-pressed', viewMode === 'flat' ? 'true' : 'false')
-    hint.textContent = viewMode === '3d'
+    hint.textContent = options.touch
+      ? (viewMode === '3d' ? 'Drag to orbit · Pinch to zoom · Two fingers to pan' : 'Drag to pan · Pinch to zoom')
+      : viewMode === '3d'
       ? 'Drag orbit · Shift-drag pan · Scroll zoom · Click select'
       : 'Flat 2D · Drag pan · Scroll zoom · Click select'
   }
@@ -1874,6 +1876,27 @@ export function createHolomap(containerEl, options = {}) {
   // -------------------------------------------------------------------------
 
   let drag = null
+  const touches = new Map()
+  // Invert the chart's projection at its focus plane. Keep the same point
+  // under the midpoint through both zoom and pan, including after a yaw.
+  function panFromTo(x0,y0,x1,y1,oldDistance) {
+    const focal = Math.max(1,Math.min(width,height)) * .52 / Math.tan(camTarget.fovDeg * DEG2RAD * .5)
+    const pitch = camTarget.pitch
+    const sp = Math.sin(pitch), cp = Math.cos(pitch)
+    const c = Math.cos(camTarget.yaw), s = Math.sin(camTarget.yaw)
+    x0 -= width*.5
+    x1 -= width*.5
+    y0 -= height*.5
+    y1 -= height*.5
+    // Bound the ray-plane intersection near the horizon of a tilted map.
+    const z0 = y0 * oldDistance / Math.max(focal*.22, focal*sp+y0*cp)
+    const z1 = y1 * camTarget.distance / Math.max(focal*.22, focal*sp+y1*cp)
+    const dx = (x0*(oldDistance-z0*cp) - x1*(camTarget.distance-z1*cp)) / focal
+    const dz = z0-z1
+    camTarget.focus[0] += dx*c + dz*s
+    camTarget.focus[2] += dz*c - dx*s
+    if (reducedMotion) snapCamera()
+  }
 
   function findHit(cx, cy) {
     let best = null
@@ -1896,6 +1919,15 @@ export function createHolomap(containerEl, options = {}) {
 
   function onPointerDown(e) {
     const { x, y } = canvasCoords(e)
+    if (e.pointerType === 'touch') {
+      if (touches.size >= 2) return
+      touches.set(e.pointerId,{x,y})
+      if (touches.size === 2) {
+        canvas.setPointerCapture?.(e.pointerId)
+        drag.moved = true
+        return
+      }
+    } else if (touches.size) return
     drag = {
       id: e.pointerId,
       startX: x,
@@ -1913,6 +1945,25 @@ export function createHolomap(containerEl, options = {}) {
 
   function onPointerMove(e) {
     const { x, y } = canvasCoords(e)
+    if (e.pointerType === 'touch') {
+      const finger = touches.get(e.pointerId)
+      if (!finger) return
+      const dx = x-finger.x, dy = y-finger.y
+      finger.x=x
+      finger.y=y
+      if (touches.size === 2) {
+        for (const other of touches.values()) {
+          if (other === finger) continue
+          const sx = x-other.x, sy = y-other.y
+          const before = Math.max(12,Math.hypot(sx-dx,sy-dy))
+          const distance = camTarget.distance
+          const mx = (x+other.x)*.5, my = (y+other.y)*.5
+          zoomBy(before/Math.max(12,Math.hypot(sx,sy)))
+          panFromTo(mx-dx*.5,my-dy*.5,mx,my,distance)
+        }
+        return
+      }
+    }
     if (drag && drag.id === e.pointerId) {
       const dx = x - drag.lastX
       const dy = y - drag.lastY
@@ -1921,11 +1972,7 @@ export function createHolomap(containerEl, options = {}) {
       if (Math.hypot(x - drag.startX, y - drag.startY) > 5) drag.moved = true
 
       if (drag.pan) {
-        const panScale = (camTarget.distance / Math.max(240, Math.min(width, height))) * 1.1
-        const cy = Math.cos(camTarget.yaw)
-        const sy = Math.sin(camTarget.yaw)
-        camTarget.focus[0] -= (dx * cy - dy * sy) * panScale
-        camTarget.focus[2] -= (dx * sy + dy * cy) * panScale
+        panFromTo(x-dx,y-dy,x,y,camTarget.distance)
       } else {
         camTarget.yaw -= dx * 0.0085
         camTarget.pitch = clamp(camTarget.pitch + dy * 0.0075, 0.14, Math.PI * 0.495)
@@ -1943,8 +1990,15 @@ export function createHolomap(containerEl, options = {}) {
   }
 
   function onPointerUp(e) {
+    if (touches.delete(e.pointerId) && touches.size && drag) {
+      // Rebase on the survivor. Neither lifting nor losing capture after a
+      // pinch can select a destination or snap the camera to the old origin.
+      const [id,p] = touches.entries().next().value
+      Object.assign(drag,{id,startX:p.x,startY:p.y,lastX:p.x,lastY:p.y,moved:true})
+      return
+    }
     if (!drag || drag.id !== e.pointerId) return
-    const wasClick = !drag.moved
+    const wasClick = !drag.moved && e.type === 'pointerup'
     const { x, y } = canvasCoords(e)
     drag = null
     canvas.classList.remove('dragging')
@@ -1999,6 +2053,7 @@ export function createHolomap(containerEl, options = {}) {
   canvas.addEventListener('pointermove', onPointerMove)
   canvas.addEventListener('pointerup', onPointerUp)
   canvas.addEventListener('pointercancel', onPointerUp)
+  canvas.addEventListener('lostpointercapture', onPointerUp)
   canvas.addEventListener('dblclick', onDblClick)
   canvas.addEventListener('wheel', onWheel, { passive: false })
   canvas.addEventListener('contextmenu', onContextMenu)
@@ -2076,6 +2131,8 @@ export function createHolomap(containerEl, options = {}) {
     canvas.removeEventListener('pointermove', onPointerMove)
     canvas.removeEventListener('pointerup', onPointerUp)
     canvas.removeEventListener('pointercancel', onPointerUp)
+    canvas.removeEventListener('lostpointercapture', onPointerUp)
+    touches.clear()
     canvas.removeEventListener('dblclick', onDblClick)
     canvas.removeEventListener('wheel', onWheel)
     canvas.removeEventListener('contextmenu', onContextMenu)
@@ -2092,6 +2149,7 @@ export function createHolomap(containerEl, options = {}) {
     update,
     setMode,
     getMode: () => viewMode,
+    cameraState: () => ({ distance:camTarget.distance, yaw:camTarget.yaw, selectedTargetId, contacts:touches.size }),
     setTab,
     getTab: () => activeTab,
     selectTarget,

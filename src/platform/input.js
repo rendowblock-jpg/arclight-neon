@@ -63,7 +63,7 @@ export function createInputController({
   const pointer = { id: null, x: 0, y: 0, yaw: 0, pitch: 0, look: false }
   const prevPadButtons = new Set()
   const stickKnob = stickEl?.querySelector('i')
-  let deck
+  let deck, lastTouch = false
 
   function release() {
     deck?.release()
@@ -123,8 +123,10 @@ export function createInputController({
 
   function sampleControls() {
     const pad = pollGamepad()
+    if (pad.yaw || pad.pitch || pad.roll) lastTouch = false
     const steering = deck?.steer.active
     return {
+      touchFlight: lastTouch,
       yaw: clamp(held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') + (steering ? deck.steer.x : pointer.yaw) + pad.yaw, -1, 1),
       pitch: clamp(held('ArrowUp') - held('ArrowDown') + (steering ? deck.steer.y : pointer.pitch) + pad.pitch, -1, 1),
       roll: clamp(held('KeyQ') - held('KeyE') + pad.roll - (deck?.drive.x ?? 0), -1, 1),
@@ -190,6 +192,7 @@ export function createInputController({
       if (FLIGHT_KEYS.has(k) && !isBlocked() && !isJumping() && !(k === 'Space' && ev.target?.tagName === 'BUTTON')) {
         ev.preventDefault()
         if (!ev.repeat) {
+          lastTouch = false
           onWake()
           onManualTakeover()
           keys.add(k)
@@ -209,6 +212,7 @@ export function createInputController({
       onVisibilityChange(document.hidden)
     })
     let deckWidth = innerWidth, portrait = innerHeight > innerWidth
+    let resizeFrame = 0
     const resized = () => {
       // A rotating screen invalidates both pad centers and canvas drag origins.
       if (Math.abs(innerWidth - deckWidth) > 12 || portrait !== (innerHeight > innerWidth)) {
@@ -217,7 +221,10 @@ export function createInputController({
         deckWidth = innerWidth
         portrait = innerHeight > innerWidth
       }
-      onResize()
+      if (!resizeFrame) resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = 0
+        onResize()
+      })
     }
     window.addEventListener('resize', resized)
     window.visualViewport?.addEventListener('resize', resized)
@@ -232,6 +239,8 @@ export function createInputController({
 
     canvas.addEventListener('pointerdown', ev => {
       if (pointer.id !== null || isBlocked() || isJumping()) return
+      lastTouch = ev.pointerType === 'touch'
+      if (lastTouch && (deck?.steer.active || deck?.drive.active)) return
       onWake()
       onManualTakeover()
       canvas.setPointerCapture(ev.pointerId)
@@ -276,7 +285,12 @@ export function createInputController({
     const touch = document.getElementById('touch')
     if (touch) deck = bindTouchDeck(touch, {
       blocked: () => isBlocked() || isJumping(),
-      takeover: () => { onWake(); onManualTakeover() },
+      takeover: () => {
+        lastTouch = true
+        if (pointer.id !== null && !pointer.look) endDrag()
+        onWake()
+        onManualTakeover()
+      },
       brakeCue: onBrakeCue
     })
   }

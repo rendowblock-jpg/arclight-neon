@@ -108,7 +108,7 @@ export function createCameraRig(camera) {
     const atmoBuffet = (env?.atmoIntensity || 0) * (0.015 + speedFactor * 0.055)
     const groundWash = (env?.dustIntensity || 0) * 0.032
     const brakeBuffet = (airbrake || 0) * clamp(speed / 260) * 0.026
-    const vibration = motion * (0.027 * boost + 0.28 * shake + 0.07 * warp + proximity + atmoBuffet + groundWash + brakeBuffet)
+    const vibration = motion * (env?.handheld ? 0.45 : 1) * (0.027 * boost + 0.28 * shake + 0.07 * warp + proximity + atmoBuffet + groundWash + brakeBuffet)
 
     if (fp) {
       _offset.set(
@@ -119,7 +119,7 @@ export function createCameraRig(camera) {
     } else {
       _offset.set(
         Math.sin(time * 53) * vibration + rig.lagX * (far ? 1.25 : 1),
-        (far ? 14.2 : 9.45) * zoom + bob * 0.37 + rig.lagY + rig.thumpY * 1.15 + Math.sin(time * 78) * vibration + portrait * (height < 751 ? -1.9 : 3.4),
+        (far ? 14.2 : 9.45) * zoom + bob * 0.37 + rig.lagY + rig.thumpY * 1.15 + Math.sin(time * 78) * vibration + portrait * (-1.9 + 5.3 * clamp((height - 650) / 190)),
         (far ? 49 : 31) * zoom + rig.lagZ * (far ? 1.2 : 1)
       )
     }

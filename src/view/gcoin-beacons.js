@@ -1,548 +1,229 @@
 import {
-  AdditiveBlending,
-  BufferAttribute,
-  BufferGeometry,
-  Color,
-  CylinderGeometry,
-  DoubleSide,
-  Group,
-  InstancedMesh,
-  Matrix4,
-  Frustum,
-  Sphere,
-  DynamicDrawUsage,
-  Line,
-  LineBasicMaterial,
-  Mesh,
-  MeshBasicMaterial,
-  MeshStandardMaterial,
-  Object3D,
-  OctahedronGeometry,
-  RingGeometry,
-  TorusGeometry,
-  Vector3
+  AdditiveBlending, BoxGeometry, Color, CylinderGeometry, DynamicDrawUsage,
+  ExtrudeGeometry, Frustum, Group, InstancedMesh, Matrix4, Mesh,
+  MeshBasicMaterial, MeshStandardMaterial, Object3D, PlaneGeometry,
+  Quaternion, Shape, Sphere, TorusGeometry, Vector3
 } from 'three'
-import { loadGlbSafe } from './glb-loader.js'
 import { collapseProtoByMaterialBucket } from './mesh-batch.js'
-import beaconGlbUrl from '../../assets/models/gcoin-vault-beacon.glb'
-import medallionGlbUrl from '../../assets/models/gcoin-medallion.glb'
 import { GCOIN_BEACONS } from '../sim/gcoin.js'
 
-const BEACON_SCALE = 15.5
-const AMBIENT_COIN_COUNT = 3
-const MAGNETIC_POOL_SIZE = 16
+const TAU = Math.PI*2
+const clamp = x => Math.max(0,Math.min(1,x))
+const smooth = x => { x=clamp(x); return x*x*(3-2*x) }
 
-// Preallocated scratch vectors & colors for zero-allocation 120 Hz beacon/coin updates
-const _podOffset = new Vector3()
-const _podWorld = new Vector3()
-const _ctrlPt = new Vector3()
-const _arcPos = new Vector3()
-const _cyanHaloColor = new Color(0x59dcff)
-const _goldHaloColor = new Color(0xffc84a)
-const _haloColorTmp = new Color()
-
-function tuneVaultMaterials(proto) {
-  proto.traverse(child => {
-    if (child.isMesh && child.material) {
-      child.frustumCulled = true
-      const m = child.material
-      if (m.isMeshStandardMaterial) {
-        m.envMapIntensity = 2.2
-        const n = m.name || ''
-        if (n.includes('Gold')) {
-          m.emissive?.setHex(0x563906)
-          m.emissiveIntensity = 0.85
-          m.roughness = 0.24
-        } else if (n.includes('Obsidian') || n.includes('Grime')) {
-          m.emissive?.setHex(0x0c1828)
-          m.emissiveIntensity = 0.50
-        } else if (n.includes('Gunmetal')) {
-          m.emissive?.setHex(0x162436)
-          m.emissiveIntensity = 0.55
-        } else if (n.includes('Circuit')) {
-          m.emissiveIntensity = 1.65
-        } else if (n.includes('Cyan') || n.includes('Plasma')) {
-          m.emissiveIntensity = 2.2
-        } else if (n.includes('Amber') || n.includes('Strobe')) {
-          m.emissiveIntensity = 2.0
-        }
-        m.needsUpdate = true
-      }
-    }
-  })
-}
-
-function createFallbackCore() {
-  const g = new Group()
-  const hull = new Mesh(
-    new OctahedronGeometry(1.1, 0),
-    new MeshStandardMaterial({ color: 0x1e2836, metalness: 0.88, roughness: 0.3 })
-  )
-  const ring = new Mesh(
-    new TorusGeometry(1.75, 0.12, 10, 28),
-    new MeshStandardMaterial({ color: 0xf4bc32, metalness: 0.94, roughness: 0.24, emissive: 0x452d04, emissiveIntensity: 0.6 })
-  )
-  ring.rotation.x = 0.45
-  const core = new Mesh(
-    new CylinderGeometry(0.95, 0.95, 0.35, 12),
-    new MeshBasicMaterial({ color: 0x42ecff })
-  )
-  g.add(hull, ring, core)
-  return g
-}
-
-function createFallbackCoin() {
-  const coin = new Mesh(
-    new CylinderGeometry(0.85, 0.85, 0.24, 8),
-    new MeshStandardMaterial({
-      color: 0xf6c338,
-      metalness: 0.94,
-      roughness: 0.22,
-      emissive: 0x5c3e06,
-      emissiveIntensity: 0.85
-    })
-  )
-  coin.rotation.x = Math.PI * 0.5
-  return coin
-}
-
-// Lossless bucketed instanced pool: collapses untextured PBR/emitter GLB primitives into 1
-// vertex-attributed Standard draw call while keeping textured circuit decals intact.
-function makePool(group, proto, capacity) {
-  const collapsed = collapseProtoByMaterialBucket(proto, { envMapIntensity: 2.2 })
-  const layers = []
-  const temp = new Matrix4()
-  for (let i = 0; i < collapsed.length; i++) {
-    const entry = collapsed[i]
-    const mesh = new InstancedMesh(entry.geometry, entry.material, capacity)
-    mesh.count = 0
-    mesh.instanceMatrix.setUsage(DynamicDrawUsage)
-    mesh.frustumCulled = false // the field culls holders before filling the pool
-    group.add(mesh)
-    layers.push({ mesh, local: entry.local })
+// One metallic bucket for the moving collector jaws and one shared by the
+// suspended seals and incoming coins. All geometry is built at boot.
+function mint(seal) {
+  const proto = new Group()
+  const metal = (color,roughness,metalness,emissive) =>
+    new MeshStandardMaterial({color,roughness,metalness,emissive})
+  const graphite = metal(0x192533,.39,.72,0x050911)
+  const steel = metal(0x8c9dab,.29,.8,0x10161e)
+  const bronze = metal(0xae5f1e,.32,.85,0x321102)
+  const gold = metal(0xffbd46,.22,.87,0xa04c05)
+  const light = metal(0xffe8ab,.19,.73,0xffc35f)
+  const ion = metal(0x68dcee,.25,.26,0x28d9ff)
+  const add = (geometry,material,z=0) => {
+    const m = new Mesh(geometry,material)
+    m.position.z = z
+    proto.add(m)
+    return m
   }
-  return {
-    layerCount: layers.length,
-    begin() {
-      for (let i = 0; i < layers.length; i++) layers[i].mesh.count = 0
-    },
-    add(holder) {
-      for (let i = 0; i < layers.length; i++) {
-        const { mesh, local } = layers[i]
-        mesh.setMatrixAt(mesh.count++, temp.multiplyMatrices(holder.matrixWorld, local))
-      }
-    },
-    finish() {
-      for (let i = 0; i < layers.length; i++) {
-        const mesh = layers[i].mesh
-        mesh.visible = mesh.count > 0
-        if (mesh.visible) mesh.instanceMatrix.needsUpdate = true
-      }
-    }
+  function block(angle,r,z,w,h,d,material) {
+    const m = add(new BoxGeometry(w,h,d),material,z)
+    m.position.x = r*Math.cos(angle)
+    m.position.y = r*Math.sin(angle)
+    m.rotation.z = angle
   }
+  function arc(r,t,z,start,len,material) {
+    add(new TorusGeometry(r,t,6,Math.max(4,Math.ceil(len*7)),len),material,z).rotation.z=start
+  }
+  if (seal) {
+    add(new CylinderGeometry(.97,.97,.23,32),bronze).rotation.x = Math.PI/2
+    add(new CylinderGeometry(.83,.83,.26,32),graphite).rotation.x = Math.PI/2
+    arc(.928,.068,.085,0,TAU,gold)
+    arc(.79,.023,.145,0,TAU,light)
+    // Same cut-corner hallmark as the flight instrument.
+    const g = new Shape()
+    g.moveTo(.51,.29)
+    for (const [x,y] of [[.27,.53],[-.28,.53],[-.54,.27],[-.54,-.27],[-.28,-.53],[.49,-.53],[.49,.06],[-.04,.06],[-.04,-.13],[.29,-.13],[.29,-.32],[-.18,-.32],[-.33,-.17],[-.33,.17],[-.18,.32],[.18,.32],[.34,.16]]) g.lineTo(x,y)
+    g.closePath()
+    add(new ExtrudeGeometry(g,{depth:.048,bevelThickness:.017,bevelSize:.015,bevelSegments:1}),light,.15)
+    for (let i=0;i<24;i++) block(i*TAU/24,.895,.159,.068,.036,.015,i%3 ? bronze : light)
+  } else {
+    // One of three independent radial locks. Thick chamfered faces, split
+    // conducting rails, ceramic insulators and a recessed cyan status strip.
+    const shell = new Shape()
+    shell.absarc(0,0,1.63,-.82,.82,false)
+    shell.absarc(0,0,1.32,.82,-.82,true)
+    shell.closePath()
+    add(new ExtrudeGeometry(shell,{depth:.28,curveSegments:10,bevelSize:.044,bevelThickness:.046,bevelSegments:1}),graphite,-.14)
+    arc(1.33,.045,.18,-.82,1.64,gold)
+    arc(1.64,.057,-.09,-.92,1.84,steel)
+    arc(1.53,.035,.20,-.69,1.38,bronze)
+    for (const s of [-1,1]) {
+      arc(1.47,.023,.194,s<0?-.67:.16,.51,light)
+      block(s*.779,1.49,0,.46,.15,.53,gold)
+      block(s*.779,1.49,.27,.26,.093,.02,steel)
+      for(let k=0;k<4;k++) block(s*(.26+k*.086),1.69,0,.11,.062,.23,steel)
+    }
+    block(0,1.49,0,.72,.328,.59,steel)
+    block(0,1.48,.28,.59,.244,.14,graphite)
+    block(0,1.41,.36,.34,.077,.024,ion)
+    block(0,1.79,.01,.18,.43,.61,bronze)
+    block(0,1.80,.32,.085,.39,.04,gold)
+  }
+  const [layer] = collapseProtoByMaterialBucket(proto,{envMapIntensity:1.85})
+  return layer
+}
+
+function pool(group,geo,mat,count,name) {
+  const mesh = new InstancedMesh(geo,mat,count)
+  mesh.name = name
+  mesh.instanceMatrix.setUsage(DynamicDrawUsage)
+  mesh.setColorAt(0,new Color(1,1,1))
+  mesh.instanceColor.setUsage(DynamicDrawUsage)
+  mesh.frustumCulled=false
+  mesh.count=0
+  group.add(mesh)
+  return mesh
 }
 
 export function createGCoinBeaconField() {
   const group = new Group()
   group.name = 'GCoinVaultBeaconField'
-
-  // Single instanced additive halo pool for all beacon inner + outer rings (6 -> 1 draw call).
-  // Additive blending adds rgb * opacity linearly, so scaling instanceColor by opacity is exact.
-  const haloGeo = new RingGeometry(2.58, 2.68, 48)
-  const haloSharedMat = new MeshBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 1.0,
-    side: DoubleSide,
-    blending: AdditiveBlending,
-    depthWrite: false
-  })
-  const haloPool = new InstancedMesh(haloGeo, haloSharedMat, GCOIN_BEACONS.length * 2)
-  haloPool.name = 'GCoinBeaconHalos'
-  haloPool.count = 0
-  haloPool.visible = false
-  haloPool.frustumCulled = false
-  haloPool.instanceMatrix.setUsage(DynamicDrawUsage)
-  haloPool.setColorAt(0, _cyanHaloColor)
-  if (haloPool.instanceColor) haloPool.instanceColor.setUsage(DynamicDrawUsage)
-  group.add(haloPool)
-
-  const nodes = GCOIN_BEACONS.map((def, index) => {
-    const holder = new Group()
-    holder.name = 'GCoinBeacon_' + def.id
-    holder.position.set(def.x, def.y, def.z)
-    holder.scale.setScalar(BEACON_SCALE)
-
-    const spinGroup = new Group()
-    const fallback = createFallbackCore()
-    spinGroup.add(fallback)
-    holder.add(spinGroup)
-
-    // 3 ambient physical 3D G Coin medallions orbiting each active Vault Spire
-    const orbitGroup = new Group()
-    const orbitCoins = []
-    for (let c = 0; c < AMBIENT_COIN_COUNT; c++) {
-      const coinHolder = new Group()
-      const fbCoin = createFallbackCoin()
-      coinHolder.add(fbCoin)
-      coinHolder.scale.setScalar(0.36)
-      orbitGroup.add(coinHolder)
-      orbitCoins.push({ holder: coinHolder, fallback: fbCoin, model: null })
-    }
-    holder.add(orbitGroup)
-
-    // Lightweight transform anchors (zero individual draw calls — rendered via haloPool).
-    const halo = new Object3D()
-    halo.rotation.x = Math.PI * 0.5
-    holder.add(halo)
-
-    const outerHalo = new Object3D()
-    outerHalo.scale.setScalar(1.38)
-    outerHalo.rotation.set(0.75, 0.4, 0)
-    holder.add(outerHalo)
-
-    holder.visible = def.sector === 0
-    group.add(holder)
-
-    return {
-      index,
-      def,
-      holder,
-      spinGroup,
-      orbitGroup,
-      orbitCoins,
-      phase: index,
-      fallback,
-      model: null,
-      halo,
-      outerHalo,
-      haloOpacity: 0.42,
-      goldOpacity: 0.34
-    }
-  })
-
-  // Zero-allocation pool of 16 magnetic physical 3D G Coin medallions streaming into Arclight's siphon pods
-  const magneticCoins = []
-  for (let i = 0; i < MAGNETIC_POOL_SIZE; i++) {
-    const holder = new Group()
-    holder.visible = false
-    const fb = createFallbackCoin()
-    holder.add(fb)
-    group.add(holder)
-    magneticCoins.push({
-      holder,
-      fallback: fb,
-      model: null,
-      active: false,
-      t: 0,
-      duration: 0.95,
-      podSide: i % 2 === 0 ? 1 : -1,
-      arcLift: 14 + (i % 5) * 6,
-      arcSide: ((i % 3) - 1) * 18,
-      startX: 0,
-      startY: 0,
-      startZ: 0
-    })
+  const seal = mint(true), lock = mint(false)
+  const coins = pool(group,seal.geometry,seal.material,GCOIN_BEACONS.length+8,'VaultSeals')
+  const jaws = pool(group,lock.geometry,lock.material,GCOIN_BEACONS.length*3,'VaultLocks')
+  const glow = new MeshBasicMaterial({transparent:true,blending:AdditiveBlending,depthWrite:false})
+  glow.onBeforeCompile = shader => {
+    shader.vertexShader='varying vec2 haloPt;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n haloPt=position.xy*2.;')
+    shader.fragmentShader='varying vec2 haloPt;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',
+      'float f=max(0.,1.-dot(haloPt,haloPt)); diffuseColor.a*=f*f*f;\n#include <opaque_fragment>')
   }
-
-  // Dual curved quantum siphon energy beams from Vault Spire to Arclight's Left & Right Siphon Pods
-  const beamPos = new Float32Array(12)
-  const beamGeo = new BufferGeometry()
-  beamGeo.setAttribute('position', new BufferAttribute(beamPos, 3))
-  const beamMat = new LineBasicMaterial({
-    color: 0x62f0ff,
-    transparent: true,
-    opacity: 0.88,
-    blending: AdditiveBlending
-  })
-  const beam = new Line(beamGeo, beamMat)
-  beam.frustumCulled = false
-  beam.visible = false
-  group.add(beam)
-
-  const frustum = new Frustum(), projection = new Matrix4(), bounds = new Sphere()
-  let spires, medallions
-  let loaded = false
-  let medallionLoaded = false
-  let resolveBeacon = null
-  let resolveMedallion = null
-  const beaconReady = new Promise(r => { resolveBeacon = r })
-  const medallionReady = new Promise(r => { resolveMedallion = r })
-  const ready = Promise.all([beaconReady, medallionReady])
-  if (typeof beaconGlbUrl === 'string' && beaconGlbUrl.length > 0) {
-    loadGlbSafe(
-      beaconGlbUrl,
-      'beacon',
-      gltf => {
-        const proto = gltf.scene
-        if (!proto) return
-        tuneVaultMaterials(proto)
-        spires = makePool(group, proto, nodes.length)
-        for (const node of nodes) node.spinGroup.remove(node.fallback)
-        loaded = true
-        resolveBeacon?.(true)
-      },
-      () => {
-        // Keep clean procedural fallback on error
-        resolveBeacon?.(false)
-      }
-    )
-  } else {
-    resolveBeacon?.(false)
+  const halos = pool(group,new PlaneGeometry(1,1),glow,160,'GCoinBeaconHalos')
+  const layers = [jaws,coins,halos]
+  const tmp = new Object3D(), star = new Object3D()
+  const frame = new Quaternion(), path = new Vector3(), target = new Vector3()
+  const view = new Matrix4(), frustum = new Frustum(), bounds = new Sphere()
+  const warm = new Color(0xffb334), white = new Color(0xffefa8), cool = new Color(0x51dfff)
+  const dim = new Color(.23,.28,.36), clear = new Color(1,1,1), tint = new Color()
+  const nodes = GCOIN_BEACONS.map(b=>({b,center:new Vector3(b.x,b.y,b.z),rotation:new Quaternion(),aligned:false}))
+  let sector=0, last=-1, flash=0
+  function setSector(id) {
+    sector=id
+    last=-1
+    flash=0
+    for(const n of nodes) n.aligned=false
   }
-
-  if (typeof medallionGlbUrl === 'string' && medallionGlbUrl.length > 0) {
-    loadGlbSafe(
-      medallionGlbUrl,
-      'medallion',
-      gltf => {
-        const proto = gltf.scene
-        if (!proto) return
-        tuneVaultMaterials(proto)
-        medallions = makePool(group, proto, nodes.length * AMBIENT_COIN_COUNT + MAGNETIC_POOL_SIZE)
-        for (const node of nodes) {
-          for (const oc of node.orbitCoins) oc.holder.remove(oc.fallback)
+  function put(mesh,obj,color) {
+    obj.updateMatrix()
+    mesh.setMatrixAt(mesh.count,obj.matrix)
+    mesh.setColorAt(mesh.count++,color)
+  }
+  function flare(p,size,color,energy) {
+    star.position.copy(p)
+    star.scale.setScalar(size)
+    put(halos,star,tint.copy(color).multiplyScalar(energy))
+  }
+  // Cubic approach with a decelerating last few metres. The last bend is
+  // in the ship's current local frame so each stream follows a banking wing.
+  function sample(u,side,origin,mount,pod) {
+    const h = 1-u
+    path.set(side*(pod[0]+u*h*(38+u*29)),pod[1]+u*h*19,pod[2]-h*10)
+      .applyQuaternion(mount.quaternion).add(mount.position).lerp(origin,h*h*h)
+    return path
+  }
+  function update(time,dt,pose,gc,mount,pod,camera,reduced=false) {
+    coins.count=jaws.count=halos.count=0
+    view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+    frustum.setFromProjectionMatrix(view)
+    star.quaternion.copy(camera.quaternion)
+    flash = Math.max(0,flash-dt)
+    if (last>=0 && gc?.cooldowns?.[last]>0) flash=.34
+    last=-1
+    for (let i=0;i<nodes.length;i++) {
+      const n=nodes[i], b=n.b
+      if (b.sector!==sector) continue
+      const active = gc?.siphoning && gc.activeBeaconId===b.id
+      const spent = gc?.cooldowns?.[i]>0
+      const charge = active ? gc.siphonProgress : 0
+      if (active) last=i
+      bounds.center.copy(n.center)
+      bounds.radius=54
+      // Clear the sight line if the camera passes through the lock.
+      const size = smooth((camera.position.distanceTo(n.center)-21)/91)
+      if (size>.01 && frustum.intersectsSphere(bounds)) {
+        // Gimbal the core towards the approaching pilot. Freeze its bearing
+        // during a very close fly-through to avoid a mirrored one-frame flip.
+        if (camera.position.distanceToSquared(n.center)>1600 || !n.aligned) {
+          view.lookAt(camera.position,n.center,camera.up)
+          frame.setFromRotationMatrix(view)
+          if (!n.aligned) n.rotation.copy(frame)
+          else n.rotation.slerp(frame,1-Math.exp(-dt*3))
+          n.aligned=true
         }
-        for (const mc of magneticCoins) mc.holder.remove(mc.fallback)
-        medallionLoaded = true
-        resolveMedallion?.(true)
-      },
-      () => {
-        // Keep fallback gold coin mesh on error
-        resolveMedallion?.(false)
+        const spin = reduced ? 0 : time*.17+i*.77+(spent?1:charge)*1.8
+        for(let k=0;k<3;k++) {
+          tmp.position.copy(n.center)
+          tmp.quaternion.copy(n.rotation)
+          tmp.rotateZ(spin+k*TAU/3)
+          tmp.translateX(size*(spent?-6:charge*7))
+          tmp.scale.setScalar(22*size)
+          put(jaws,tmp,spent?dim:clear)
+        }
+        if (!spent) {
+          tmp.position.copy(n.center)
+          tmp.quaternion.copy(n.rotation)
+          tmp.rotateY(reduced?0:Math.sin(time*.86+i)*.35)
+          tmp.scale.setScalar(21*size*(1-smooth((charge-.83)/.17)))
+          if(tmp.scale.x>.05) put(coins,tmp,clear)
+          flare(n.center,126*size,warm,.19+charge*.22)
+        } else flare(n.center,28*size,cool,.27)
       }
-    )
-  } else {
-    resolveMedallion?.(false)
-  }
-
-  let activeSector = 0
-  let spawnTimer = 0
-  let burstTimer = 0
-  let lastSiphoningId = null
-  let lastSourceX = 0
-  let lastSourceY = 0
-  let lastSourceZ = 0
-
-  function spawnMagneticCoin(sx, sy, sz, idxSeed) {
-    for (let i = 0; i < magneticCoins.length; i++) {
-      const mc = magneticCoins[i]
-      if (!mc.active) {
-        mc.active = true
-        mc.t = 0
-        mc.duration = 0.72 + ((i + idxSeed) % 4) * 0.14
-        mc.startX = sx + (((i * 7) % 11) - 5) * 2.6
-        mc.startY = sy + (((i * 5) % 9) - 4) * 2.4
-        mc.startZ = sz + (((i * 3) % 11) - 5) * 2.6
-        mc.holder.position.set(mc.startX, mc.startY, mc.startZ)
-        mc.holder.scale.setScalar(0.1)
-        mc.holder.visible = true
-        return
-      }
-    }
-  }
-
-  function setSector(sector) {
-    activeSector = sector
-    for (let i = 0; i < nodes.length; i++) {
-      nodes[i].holder.visible = nodes[i].def.sector === sector
-    }
-    for (let i = 0; i < magneticCoins.length; i++) {
-      magneticCoins[i].active = false
-      magneticCoins[i].holder.visible = false
-    }
-    beam.visible = false
-    burstTimer = 0
-    lastSiphoningId = null
-    spawnTimer = 0
-  }
-
-  function update(time, dt, pose, gcoin, mount, pod, camera) {
-    // Align both beams and the last metre of collection with the banked, animated hull.
-
-    const cooldowns = gcoin?.cooldowns
-    const activeId = gcoin?.siphoning ? gcoin.activeBeaconId : null
-    let beamDrawn = false
-    let activeNode = null
-
-    for (let i = 0; i < nodes.length; i++) {
-      const node = nodes[i]
-      if (node.def.sector !== activeSector) continue
-
-      const cd = cooldowns ? cooldowns[i] : 0
-      const onCooldown = cd > 0
-      const cameraDistance = node.holder.position.distanceTo(camera.position)
-      const coinScale = .36 * Math.max(0, Math.min(1, (3200 - cameraDistance) / 1250))
-      const isSiphoning = activeId === node.def.id
-      const spinRate = isSiphoning ? 1.95 : onCooldown ? 0.14 : 0.44
-
-      node.spinGroup.rotation.y += dt * spinRate
-      node.outerHalo.rotation.z -= dt * (isSiphoning ? 2.5 : 0.55)
-      node.holder.position.y = node.def.y + Math.sin(time * 0.9 + i * 1.7) * 5.5
-
-      // Orbiting 3D physical G Coin medallions hovering visibly around every ready Spire
-      node.orbitGroup.visible = !onCooldown && coinScale > 0
-      if (node.orbitGroup.visible) {
-        const orbitSpd = isSiphoning ? 2.8 : 0.85
-        node.phase += dt * orbitSpd
-        for (let c = 0; c < node.orbitCoins.length; c++) {
-          const ang = node.phase + c * ((Math.PI * 2) / AMBIENT_COIN_COUNT)
-          const r = isSiphoning ? 2.45 : 2.95
-          const oc = node.orbitCoins[c].holder
-          oc.scale.setScalar(coinScale)
-          oc.position.set(Math.cos(ang) * r, Math.sin(time * 1.8 + c * 2.1) * 0.55, Math.sin(ang) * r)
-          oc.rotation.y = time * 2.4 + c
-          oc.rotation.x = Math.sin(time * 1.3 + c) * 0.25
+      if (!active || pose.jump) continue
+      for (let side=-1;side<=1;side+=2) {
+        const count = reduced ? 8 : 42
+        for(let k=0;k<count;k++) {
+          const t=k/count
+          const pos = sample(t,side,n.center,mount,pod)
+          const diameter = Math.min(10,pos.distanceTo(camera.position)*.026)
+          flare(pos,diameter,warm,.46+charge*.53)
+        }
+        if (reduced) continue
+        // Exactly four paired arrivals. No particles or awards when a
+        // contact breaks, even if a partial lock is retained by the sim.
+        for(let k=0;k<4;k++) {
+          const u=(charge-.16*k)/.52
+          if (u<=0 || u>=1) continue
+          tmp.position.copy(sample(u,side,n.center,mount,pod))
+          tmp.quaternion.copy(camera.quaternion)
+          tmp.rotateY(Math.sin(u*TAU+k)*.52)
+          const scale = Math.min(6,tmp.position.distanceTo(camera.position)*.038) *
+            smooth(u*8)*smooth((1-u)*9)
+          if (scale<.015 || tmp.position.distanceToSquared(camera.position)<16) continue
+          tmp.scale.setScalar(scale)
+          put(coins,tmp,clear)
+          flare(tmp.position,scale*5,white,.52)
         }
       }
-
-      const pulse = 0.5 + 0.5 * Math.sin(time * (isSiphoning ? 7.5 : 2.2) + i)
-      node.haloOpacity = onCooldown ? 0.05 : (isSiphoning ? 0.42 + pulse * 0.20 : 0.18 + pulse * 0.14)
-      node.goldOpacity = onCooldown ? 0.04 : (isSiphoning ? 0.34 + pulse * 0.18 : 0.14 + pulse * 0.10)
-      const haloScale = isSiphoning ? 1.18 + pulse * 0.22 : 1.0 + pulse * 0.06
-      node.halo.scale.setScalar(haloScale)
-
-      if (isSiphoning && pose?.pos) {
-        activeNode = node
-        lastSourceX = node.holder.position.x
-        lastSourceY = node.holder.position.y
-        lastSourceZ = node.holder.position.z
-
-        // Connect glowing siphon beam to BOTH under-wing brushed-gold G-Coin Siphon Pods!
-        _podOffset.set(pod[0], pod[1], pod[2])
-        _podOffset.applyQuaternion(mount.quaternion)
-        beamPos[0] = mount.position.x + _podOffset.x
-        beamPos[1] = mount.position.y + _podOffset.y
-        beamPos[2] = mount.position.z + _podOffset.z
-        beamPos[3] = lastSourceX
-        beamPos[4] = lastSourceY
-        beamPos[5] = lastSourceZ
-        beamPos[6] = lastSourceX
-        beamPos[7] = lastSourceY
-        beamPos[8] = lastSourceZ
-        _podOffset.set(-pod[0], pod[1], pod[2])
-        _podOffset.applyQuaternion(mount.quaternion)
-        beamPos[9] = mount.position.x + _podOffset.x
-        beamPos[10] = mount.position.y + _podOffset.y
-        beamPos[11] = mount.position.z + _podOffset.z
-        beamGeo.attributes.position.needsUpdate = true
-        beam.visible = true
-        beamDrawn = true
+    }
+    if ((last>=0 || flash>0) && mount.visible && !pose.jump) {
+      for(let side=-1;side<=1;side+=2) {
+        target.set(side*pod[0],pod[1]+.38,pod[2]).applyQuaternion(mount.quaternion).add(mount.position)
+        flare(target,3.6+flash*9,warm,.66+flash)
+        flare(target,1.2+flash*5,white,1.65)
       }
     }
-
-    if (!beamDrawn) beam.visible = false
-
-    // Trigger celebratory magnetic coin burst if a beacon just finished siphoning
-    if (lastSiphoningId && !activeId && nodes.some(node => node.def.id === lastSiphoningId && cooldowns?.[node.index] > 0)) {
-      burstTimer = 0.85
-    }
-    lastSiphoningId = activeId
-
-    if (activeNode) {
-      spawnTimer += dt
-      if (spawnTimer >= 0.095) {
-        spawnTimer = 0
-        spawnMagneticCoin(lastSourceX, lastSourceY, lastSourceZ, Math.floor(time * 10))
-      }
-    } else if (burstTimer > 0) {
-      burstTimer = Math.max(0, burstTimer - dt)
-      spawnTimer += dt
-      if (spawnTimer >= 0.06) {
-        spawnTimer = 0
-        spawnMagneticCoin(lastSourceX, lastSourceY, lastSourceZ, Math.floor(time * 13))
+    for (let i=0;i<layers.length;i++) {
+      const mesh=layers[i]
+      mesh.visible=mesh.count>0
+      if(mesh.visible) {
+        mesh.instanceMatrix.needsUpdate=true
+        mesh.instanceColor.needsUpdate=true
       }
     }
-
-    // Animate all active magnetic flying 3D G Coins along curved Bézier trajectories into Arclight's siphon pods
-    if (pose?.pos) {
-      for (let i = 0; i < magneticCoins.length; i++) {
-        const mc = magneticCoins[i]
-        if (!mc.active) continue
-        mc.t += dt / mc.duration
-        if (mc.t >= 1) {
-          mc.active = false
-          mc.holder.visible = false
-          continue
-        }
-        const u = mc.t
-        const inv = 1 - u
-        // Compute world target right inside Arclight 07's port or starboard under-wing gold siphon pod
-        _podOffset.set(pod[0] * mc.podSide, pod[1], pod[2])
-        _podOffset.applyQuaternion(mount.quaternion)
-        _podWorld.copy(mount.position).add(_podOffset)
-
-        // Elevated curved midpoint so coins visibly arc through space around the ship!
-        _ctrlPt.set(
-          (mc.startX + _podWorld.x) * 0.5 + mc.arcSide * mc.podSide,
-          (mc.startY + _podWorld.y) * 0.5 + mc.arcLift,
-          (mc.startZ + _podWorld.z) * 0.5
-        )
-
-        // Quadratic Bézier evaluation (zero heap allocations)
-        const b0 = inv * inv
-        const b1 = 2 * inv * u
-        const b2 = u * u
-        _arcPos.set(
-          b0 * mc.startX + b1 * _ctrlPt.x + b2 * _podWorld.x,
-          b0 * mc.startY + b1 * _ctrlPt.y + b2 * _podWorld.y,
-          b0 * mc.startZ + b1 * _ctrlPt.z + b2 * _podWorld.z
-        )
-        mc.holder.position.copy(_arcPos)
-        mc.holder.rotation.y += dt * 9.5
-        mc.holder.rotation.x += dt * 4.2
-        // Scale pops big mid-flight so the embossed 3D gold "G" is unmistakably visible, then zips into pod
-        const sc = u < 0.2 ? (u / 0.2) * 3.4 : u > 0.82 ? ((1 - u) / 0.18) * 3.4 : 3.4
-        mc.holder.scale.setScalar(Math.max(0.1, sc))
-      }
-    }
-
-    projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
-    frustum.setFromProjectionMatrix(projection)
-    spires?.begin()
-    medallions?.begin()
-    let haloCount = 0
-    for (let i = 0; i < nodes.length; i++) {
-      const n = nodes[i]
-      if (!n.holder.visible) continue
-      bounds.center.copy(n.holder.position)
-      bounds.radius = BEACON_SCALE * 4
-      if (!frustum.intersectsSphere(bounds)) continue
-      n.holder.updateMatrixWorld(true)
-      spires?.add(n.spinGroup)
-      // Batch inner cyan + outer gold additive halos into 1 draw call
-      haloPool.setMatrixAt(haloCount, n.halo.matrixWorld)
-      haloPool.setColorAt(haloCount, _haloColorTmp.copy(_cyanHaloColor).multiplyScalar(n.haloOpacity))
-      haloCount++
-      haloPool.setMatrixAt(haloCount, n.outerHalo.matrixWorld)
-      haloPool.setColorAt(haloCount, _haloColorTmp.copy(_goldHaloColor).multiplyScalar(n.goldOpacity))
-      haloCount++
-      if (n.orbitGroup.visible) {
-        for (let j = 0; j < n.orbitCoins.length; j++) medallions?.add(n.orbitCoins[j].holder)
-      }
-    }
-    for (let i = 0; i < magneticCoins.length; i++) {
-      const mc = magneticCoins[i]
-      if (!mc.active) continue
-      mc.holder.updateMatrixWorld(true)
-      medallions?.add(mc.holder)
-    }
-    haloPool.count = haloCount
-    haloPool.visible = haloCount > 0
-    if (haloPool.visible) {
-      haloPool.instanceMatrix.needsUpdate = true
-      if (haloPool.instanceColor) haloPool.instanceColor.needsUpdate = true
-    }
-    spires?.finish()
-    medallions?.finish()
   }
-
-  return {
-    group,
-    setSector,
-    update,
-    isLoaded: () => loaded,
-    isMedallionLoaded: () => medallionLoaded,
-    ready
-  }
+  return { group,setSector,update,ready:Promise.resolve(true) }
 }

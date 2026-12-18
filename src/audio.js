@@ -37,6 +37,8 @@ export const CUE_CAPTIONS = Object.freeze({
   touchdown: Object.freeze({ text: 'Landing gear contact — surface stable', bus: 'foley', priority: 'high' }),
   'echo-scan': Object.freeze({ text: 'Echo receiver scanning carrier', bus: 'echo', priority: 'normal' }),
   'echo-lock': Object.freeze({ text: 'Echo bearing acquired', bus: 'echo', priority: 'high' }),
+  'gcoin': Object.freeze({ text: 'G Coin received aboard', bus: 'ui', priority: 'normal' }),
+  'deposit': Object.freeze({ text: 'G Coin secured in vault', bus: 'ui', priority: 'normal' }),
   'echo-fix': Object.freeze({ text: 'Echo triangulation fix resolved', bus: 'echo', priority: 'high' }),
   rcs: Object.freeze({ text: 'RCS attitude thrusters', bus: 'foley', priority: 'low' })
 })
@@ -1302,7 +1304,12 @@ export class FlightAudio {
     const t = this.ctx.currentTime + 0.005
     const x = this.effectivePan(opts.pan ?? 0)
 
-    if (name === 'click') {
+    if (name === 'gcoin' || name === 'deposit') {
+      const hz = name === 'deposit' ? 440 : 659.25
+      this.tone(t, hz, hz, .048, .004, .23, -.17, this.buses.ui, true)
+      this.tone(t+.064,hz*1.5,hz*1.5,.039,.003,.36,.17,this.buses.ui,true)
+      this.tone(t+.135,hz*2,hz*2,.026,.008,.48,0,this.buses.ui,true)
+    } else if (name === 'click') {
       // Tactile ceramic-glass avionics haptic micro-click
       this.tone(t, 1480, 740, 0.032, 0.0015, 0.045, 0, this.buses.ui, false, 'triangle')
       this.tone(t + 0.003, 520, 290, 0.016, 0.002, 0.055, 0, this.buses.ui, false, 'sine')

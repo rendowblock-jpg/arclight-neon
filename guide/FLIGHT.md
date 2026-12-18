@@ -32,11 +32,23 @@ For a first look, press **J**. The tour visits all three sectors and restores yo
 
 ![Left stick steering while the right stick increases throttle](thumbs.webp)
 
-Turn the phone sideways. Drag the cyan stick to turn and pitch. Slide the amber stick up or down to adjust throttle. Lift your thumb to hold that setting. Move it sideways to roll. Keep steering with your left hand while moving your right thumb to **Boost** or **Brake**. Brake cuts the throttle. Touch either stick to take over from autopilot.
+Turn the phone sideways. Drag the cyan stick to turn and pitch. Slide the amber stick up or down to adjust throttle. Lift your thumb to hold that setting. Move it sideways to roll. Keep steering with your left hand while moving your right thumb to **Boost** or **Brake**. Brake cuts the throttle. Rest a thumb on the center puck without interrupting autopilot. Move the stick past its neutral zone to take over. Release the cyan stick just before the target reaches the crosshair. Your turn slows quickly while forward flight continues.
+
+### Collect G Coin
+
+Follow a filled gold diamond on radar. The closest at launch is Kepler Spire Alpha. Look for the suspended gold G inside three rotating locks. Fly alongside and brake. The base collector needs 2.2 seconds within 460 m. If **Brake to collect** appears, your current velocity would carry you out of range too early.
+
+![Twin streams feeding the wing pods](gcoin-transfer.webp)
+
+A full transfer puts cargo **aboard**. The seal empties for 90 seconds. A second pickup before banking gets a bonus. Read the next multiplier inside the vault. With reduced motion enabled, look for the progress bar and confirmation instead of the flying medals.
+
+![The reward appears on the ship before moving to the top-left balance](gcoin-aboard.webp)
+
+Tap the gold G in the top left to see your vault and your cargo. Choose **Fly to Meridian** in Kepler Reach or the local station in another sector. Within 1.2 km, choose **Bank**. Docking banks automatically. Hard impacts can damage cargo, and unbanked coins do not survive reloading. Bank before leaving. Spend secured G on thrusters, collector range or hold protection.
 
 ## 2 · Cross a gate
 
-Tap **Star map** or press **M**, pick **Umbra Gate** in the quick routes, then **Engage Autopilot**. The selected target and action buttons are directly below the chart. **Set Target** sets the course without starting the flight. Steering lets you take over. In the chart, a cross-sector jump gets you to the selected sector. Pick your local destination again after transit.
+Tap **Star map** or press **M**, pick **Umbra Gate** in the quick routes, then **Engage Autopilot**. In 3D, drag with one finger to orbit. In Flat mode, drag to pan. In both modes, spread two fingers to zoom in, pinch to zoom out or slide both fingers together to pan. Lift both before tapping a destination. The selected target and action buttons are directly below the chart. **Set Target** sets the course without starting the flight. Steering lets you take over. In the chart, a cross-sector jump gets you to the selected sector. Pick your local destination again after transit.
 
 ![Star chart at phone width with controls visible](chart-touch.png)
 
@@ -47,6 +59,16 @@ For the ringed planet in the following flight, choose **Vesper Gate** instead. F
 During the 2.65 second crossing the instruments clear. Follow the bright rim into the dark center. The destination appears through a widening amber opening. Watch for the destination name, then steer again when the controls return. From Vesper choose **Umbra Gate** for the next step.
 
 ![Chase camera inside the passage](transit.webp)
+
+### Try a low pass
+
+![Vesper at 1.65 km with an upper deck of clouds above the lower jets](vesper-low.webp)
+
+After crossing into Vesper Drift, turn toward the ringed planet. Reduce throttle before reaching low orbit. Keep the bright curve of the planet diagonally across the windshield and fly along it. Watch the high cloud cover pass over the darker bands underneath. Vesper has a 1,400 m flight floor. You can skim the clouds here.
+
+For a smaller, tighter curve, fly past Tide in Kepler Reach or Rime in Vesper Drift. Look along the sunlit edge to see the raised crater rims. In Umbra Expanse, look for dust drifting over the red gullies.
+
+![Low pass above the edge of Tide in Kepler Reach](tide-low.webp)
 
 ## 3 · Land and record
 

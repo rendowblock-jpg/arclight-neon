@@ -1,6 +1,8 @@
 # ARCLIGHT · Orbital Flight & Echo Expedition
 
-[Cloudflare release · solar exchanges, companion worlds and rebuilt gate transit](worklog/2026-12-17-solar.md)
+[Current flight build · G Coin, close orbits and touch navigation](worklog/2026-12-18-flight-depth.md) · [Play guide](guide/FLIGHT.md)
+
+[Previous Cloudflare release · solar exchanges, companion worlds and rebuilt gate transit](worklog/2026-12-17-solar.md)
 
 **[Two-thumb flight and gate transit · implementation and checks](worklog/2026-12-17-transit.md)** · [Startup and verification](START-HERE.md) · [Measured baseline](worklog/2026-12-17-flight-review.md)
 

@@ -360,9 +360,13 @@ export class Flight {
         this.rcs.pitch = this.rcs.yaw = this.rcs.roll = this.rcs.strafeX = this.rcs.strafeY = this.rcs.brake = 0
       }
     } else {
-      this.rate.x = damp(this.rate.x, pitch * 1.05 * craft.turn, 7 * craft.turn, dt)
-      this.rate.y = damp(this.rate.y, -yaw * 1.18 * craft.turn, 7 * craft.turn, dt)
-      this.rate.z = damp(this.rate.z, roll * 1.55 * craft.turn, 8 * craft.turn, dt)
+      // Counter-thrust on thumb release shortens coast past a small target.
+      // Integrate at the fixed physics rate, independent of display refresh.
+      const response = keys.touchFlight ? 11 : 7
+      const arrest = keys.touchFlight ? 18 : 7
+      this.rate.x = damp(this.rate.x, pitch * 1.05 * craft.turn, (pitch ? response : arrest) * craft.turn, dt)
+      this.rate.y = damp(this.rate.y, -yaw * 1.18 * craft.turn, (yaw ? response : arrest) * craft.turn, dt)
+      this.rate.z = damp(this.rate.z, roll * 1.55 * craft.turn, (roll ? response+1 : arrest+1) * craft.turn, dt)
       this.q
         .multiply(rot.setFromAxisAngle(X, this.rate.x * dt))
         .multiply(rot.setFromAxisAngle(Y, this.rate.y * dt))

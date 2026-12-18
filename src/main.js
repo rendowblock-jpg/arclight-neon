@@ -72,25 +72,45 @@ let showTelemetry = false
 let missionSnapshot = null
 const gcoin = createGCoinSystem(loadGCoinFromStorage())
 let gcoinSnapshot = gcoin.snapshot
-function pulseGCoinHud() {
+function pulseGCoinHud(amount=0) {
   const el = $('#gcoinHud')
-  if (!el) return
-  el.classList.remove('pulse')
-  void el.offsetWidth
-  el.classList.add('pulse')
-  setTimeout(() => el.classList.remove('pulse'), 320)
+  const receipt = $('#gcReceipt')
+  if (!el || !receipt) return
+  const motion = !settings.state.reducedMotion && typeof el.animate === 'function'
+  if (amount) receipt.textContent = '+'+amount.toLocaleString('en-US')+' G  ·  ABOARD'
+  if (!motion) return
+  // One projection and layout read per actual award. The physical coin
+  // stream terminates at the wing pods before the HUD acknowledges it.
+  requestAnimationFrame(() => {
+    const rect = el.getBoundingClientRect()
+    if (!rect.width || section || tour) return
+    if (amount) {
+      const p = flight.pos.clone().project(scene.camera)
+      const x = scene.view===2 ? innerWidth*.5 : Math.max(68,Math.min(innerWidth-68,(1+p.x)*innerWidth*.5))
+      const y = scene.view===2 ? innerHeight*.55 : Math.max(66,Math.min(innerHeight-48,(1-p.y)*innerHeight*.5-38))
+      const at = (x,y,s) => 'translate('+x+'px,'+y+'px) translate(-50%,-50%) scale('+s+')'
+      receipt.animate([
+        {transform:at(x,y+9,.75),opacity:0},
+        {transform:at(x,y,1),opacity:1,offset:.16},
+        {transform:at(x,y-8,1),opacity:1,offset:.52},
+        {transform:at(rect.left+rect.width*.5,rect.top+rect.height*.5,.35),opacity:0}
+      ],{duration:940,easing:'ease-in-out'})
+    }
+    el.animate([{filter:'brightness(1)'},{filter:'brightness(1.75)'},{filter:'brightness(1)'}],
+      {duration:380,delay:amount?670:0})
+  })
 }
 function onGCoinEvent(ev) {
   if (!ev) return
   if (ev.type === 'beacon-siphoned') {
-    pulseGCoinHud()
-    hud?.notice(`+${ev.rewardG} G SIPHONED · ${ev.multiplier.toFixed(ev.multiplier % 1 === 0 ? 1 : 2)}× STREAK · DOCK TO BANK`, 3800)
-    audio.cue('echo-fix')
+    pulseGCoinHud(ev.rewardG)
+    if (settings.state.reducedMotion) hud?.notice('+'+ev.rewardG+' G aboard')
+    audio.cue('gcoin')
     saveGCoinToStorage(gcoin.serialize())
   } else if (ev.type === 'vault-banked') {
     pulseGCoinHud()
     hud?.notice(`VAULT BANKED +${ev.amountG} G · TOTAL ${ev.bankedG.toLocaleString('en-US')} G`, 4200)
-    audio.cue('dock')
+    audio.cue('deposit')
     saveGCoinToStorage(gcoin.serialize())
     if (section === 'vault') showVault()
   } else if (ev.type === 'hold-damaged') {
@@ -397,13 +417,14 @@ function showMap() {
     '</div>' +
     menuButton('tour', 'Launch cinematic orbital tour', 'J') +
     (touch.matches
-      ? '<p class="help">Tap a destination to set a target or engage autopilot. Drag to orbit and tap + or − to zoom.</p>'
+      ? '<p class="help">Tap a destination to set a target or engage autopilot. Drag to orbit. Pinch to zoom or slide two fingers to pan.</p>'
       : '<p class="help">Select a destination, then set your target or engage autopilot. Drag to orbit and scroll to zoom.</p>')
 
   const stage = $('#holoStage')
   if (stage) {
     activeHolomap = createHolomap(stage, {
       graph: WORLD_GRAPH,
+      touch: touch.matches,
       initialTab: flight.sectorInfo.id,
       initialSector: flight.sector,
       reducedMotion: settings.state.reducedMotion,
@@ -465,7 +486,7 @@ function showControls() {
   disposeHolomap()
   if (touch.matches) {
     sheet.innerHTML = `<div class="touch-guide">
-      <h2>Left thumb · Steer</h2><p>Move the left stick to pitch and turn. Small movements give finer control. You can also drag in open space.</p>
+      <h2>Left thumb · Steer</h2><p>Rest on the center puck, then slide to pitch and turn. Lift to steady your aim. Small movements give finer control. You can also drag in open space.</p>
       <h2>Right thumb · Power and roll</h2><p>Push up to increase throttle or down to reduce it and reverse. Release to keep the setting. Slide sideways to roll. Hold Boost for a burst or Brake to stop.</p>
       <h2>Navigate</h2><p>Tap a gate to engage autopilot. Choose a station in the journal and tap Fly to Dock. Follow the highlighted action when you arrive.</p>
       <h2>Explore</h2><p>Tap Camera to change views. Use Echo to find signals. Open the hangar to change ships.</p>
@@ -519,17 +540,24 @@ function showVault() {
     const btnLabel = cost === null ? 'MAXED' : `${cost} G · LV ${lv + 1}`
     return `<div class="gc-upg"><div><h3>${u.name} <small style="color:#73e7ff;font-family:Mono">LV ${lv}/${u.maxLevel}</small></h3><p>${u.desc}</p></div><button data-action="buy-upg:${u.id}" ${disabled ? 'disabled' : ''}>${btnLabel}</button></div>`
   }).join('')
-  const latest = st.receipts.slice(-3).reverse().map(r => `<div>• ${r.nonce} · +${r.bankedG} G (${r.checkpoints.length} beacons · ${r.elapsedSec}s)</div>`).join('') || '<div>No banked sorties yet — fly near a golden Orbital Vault Beacon to siphon G Coin, then dock at Meridian, Spindle, or Cairn to bank.</div>'
+  const station = getStationForSector(flight.sector)
+  const latest = st.receipts.slice(-3).reverse().map(r =>
+    `<div><b>+${Number(r.bankedG).toLocaleString('en-US')} G</b> · ${r.checkpoints?.length || 0} beacons · ${Number(r.elapsedSec)} s</div>`
+  ).join('')
+  const action = canBank ? primary('bank-gcoin',`Secure ${st.unbankedG.toLocaleString('en-US')} G`)
+    : st.unbankedG && station ? primary('fly:'+station.id,'Fly to '+station.name) : ''
   sheet.innerHTML =
-    (canBank ? primary('bank-gcoin', `Bank +${st.unbankedG.toLocaleString('en-US')} G at Station`) : primary('return', 'Resume flight')) +
     `<div class="gc-vault-stats">
-      <div class="gc-stat"><small>BANKED VAULT</small><strong>${st.bankedG.toLocaleString('en-US')} G</strong></div>
-      <div class="gc-stat"><small>UNBANKED HOLD</small><strong style="color:#7de8ff">+${st.unbankedG.toLocaleString('en-US')} G</strong></div>
-      <div class="gc-stat"><small>RISK MULTIPLIER</small><strong style="color:#ffd56b">${st.multiplier.toFixed(st.multiplier % 1 === 0 ? 1 : 2)}×</strong></div>
+      <div class="gc-stat"><small>VAULT</small><strong>${st.bankedG.toLocaleString('en-US')} G</strong></div>
+      <div class="gc-stat"><small>ABOARD</small><strong>${st.unbankedG.toLocaleString('en-US')} G</strong></div>
+      <div class="gc-stat"><small>NEXT PICKUP</small><strong>${Number(st.multiplier.toFixed(2))}×</strong></div>
     </div>
-    <div class="pause-sec">Ship Upgrades (G Coin Sinks)</div>
+    <p class="gc-guide">${st.unbankedG ? 'Secure your cargo within 1.2 km of a station. Hard impacts can cost you coins.' : 'Follow the gold diamonds on radar. Stay near a seal until the transfer completes. Dock to bank your haul.'}</p>` +
+    action +
+    `<div class="pause-sec">Ship upgrades</div>
     <div class="gc-upg-list">${upgHtml}</div>
-    <div class="gc-receipts"><strong style="color:#d6e9fb">Verifiable Sortie Ledger (D1 Ready)</strong>${latest}</div>`
+    <div class="gc-receipts">Recent deposits${latest || '<div>No deposits yet</div>'}</div>` +
+    (action ? '' : primary('return','Resume flight'))
 }
 function showPause() {
   disposeHolomap()
@@ -1241,6 +1269,7 @@ async function launch() {
   setTimeout(() => loading.remove(), 550)
   if (typeof location !== 'undefined' && location.search.includes('qa=1')) {
     window.__ARCLIGHT_QA__ = {
+      get mapCamera() { return activeHolomap?.cameraState() },
       gcoin,
       flight,
       mission,

@@ -1,7 +1,7 @@
 import { Vector3, Quaternion } from 'three'
 import { WORLD_GRAPH, DURATION, distanceText } from './flight.js'
 import { getStationForSector, resolveEntityWorldPos } from './world/expedition.js'
-import { GCOIN_BEACONS } from './sim/gcoin.js'
+import { GCOIN_BEACONS, getEffectiveSiphonRadius, getEffectiveSiphonDuration } from './sim/gcoin.js'
 
 export const $ = s => document.querySelector(s)
 const dom = Object.fromEntries([...document.querySelectorAll('[id]')].map(el => [el.id, el]))
@@ -270,6 +270,7 @@ function drawTracker(pose, camera, pending, compact, local) {
 export function createHUD(flight, scene, graph = WORLD_GRAPH) {
   const touch = window.matchMedia('(pointer: coarse)')
   let lastHint = '', lastTouch = false
+  let lastBank = -1, lastCargo = -1, lastMultiplier = -1
   let tape, radar, until = 0, last = 0, lastApproachHtml = ''
   const resize = () => {
     tape = prepare(dom.tape)
@@ -564,8 +565,12 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
     text(labels.pilot.lastElementChild, auto ? 'Disengage' : 'Autopilot')
     const gc = mission?.gcoin
     if (gc) {
-      text(dom.gcBanked, gc.bankedG.toLocaleString('en-US') + ' G')
-      if (dom.gcHoldWrap) {
+      if (lastBank !== gc.bankedG || lastCargo !== gc.unbankedG || lastMultiplier !== gc.multiplier) {
+        lastBank=gc.bankedG
+        lastCargo=gc.unbankedG
+        lastMultiplier=gc.multiplier
+        text(dom.gcBanked, gc.bankedG.toLocaleString('en-US') + ' G')
+        dom.gcoinHud?.setAttribute('aria-label', 'Vault '+lastBank+' G, aboard '+lastCargo+' G. Open vault and upgrades')
         dom.gcHoldWrap.hidden = gc.unbankedG <= 0
         if (gc.unbankedG > 0) {
           text(dom.gcUnbanked, '+' + gc.unbankedG.toLocaleString('en-US') + ' G')
@@ -575,7 +580,13 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
       if (dom.gcoinSiphon) {
         dom.gcoinSiphon.hidden = !gc.siphoning
         if (gc.siphoning) {
-          text(dom.gcSiphName, gc.activeBeaconName || 'Vault Beacon')
+          // Predict a missed pickup using the current velocity. Let the
+          // pilot choose whether to brake without interfering with steering.
+          const seconds = (1-gc.siphonProgress)*getEffectiveSiphonDuration(gc.upgrades)
+          const radius = getEffectiveSiphonRadius(gc.upgrades)+(flight.craft?.reach || 0)
+          const miss = v.set(gc.nearestBeaconX,gc.nearestBeaconY,gc.nearestBeaconZ)
+            .sub(pose.pos).addScaledVector(pose.vel,-seconds).lengthSq()>radius*radius
+          text(dom.gcSiphName, miss ? 'Brake to collect' : gc.activeBeaconName || 'Vault Beacon')
           text(dom.gcSiphReward, '+' + (gc.activeBeaconReward || 0) + ' G · ' + Math.round(gc.siphonProgress * 100) + '%')
           if (dom.gcSiphBar) dom.gcSiphBar.style.transform = 'scaleX(' + Math.max(0.02, Math.min(1, gc.siphonProgress)) + ')'
         }

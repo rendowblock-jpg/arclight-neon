@@ -61,6 +61,7 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
   await loadPBRTextures(renderer, PBR_URLS)
   const sky = await createSky(scene)
   const planets = createPlanets(scene, sky.textures)
+  sky.setLattice(planets.lattice)
   const field = createField(scene)
   const rig = createCameraRig(camera)
   const postfx = createPostPipeline(renderer, scene, camera, { tier: options.tier || 'compat', gpuClass })
@@ -172,6 +173,7 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     state.resize()
   }
 
+  let lastWidth, lastHeight, lastRatio
   state.resize = () => {
     const w = innerWidth, h = innerHeight
     camera.aspect = w / h
@@ -179,10 +181,16 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     const maxPixels = state.tier === 'ultra' ? 4200000 : state.tier === 'balanced' ? 2400000 : 2100000
     const maxDpr = isSoftwareGl ? 1.0 : (state.tier === 'compat' ? 1.25 : gpuClass === 'integrated' ? 1.35 : 1.65)
     state.ratio = pixelBudget(w,h,devicePixelRatio,maxDpr,maxPixels,state.quality,
-      touchDisplay.matches && !isSoftwareGl && state.tier === 'compat')
+      touchDisplay.matches && !isSoftwareGl)
     _rigEnv.handheld = touchDisplay.matches
-    renderer.setPixelRatio(state.ratio)
-    renderer.setSize(w, h, false)
+    // The two resize events from browser chrome often report the same
+    // dimensions. Resize the backing buffer exactly once per new size.
+    if (w !== lastWidth || h !== lastHeight || state.ratio !== lastRatio) {
+      renderer.setDrawingBufferSize(w,h,state.ratio)
+      lastWidth = w
+      lastHeight = h
+      lastRatio = state.ratio
+    }
     postfx.resize(w, h, state.ratio)
     planets.setDetail(state.tier !== 'compat')
   }
@@ -304,7 +312,7 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     ship.group.translateZ(motion * brakeLoad * 0.32)
     ship.group.rotateZ(bank + motion * (Math.sin(time * 0.54) * 0.012 + Math.cos(time * 41) * 0.006 * brakeLoad))
     ship.group.rotateX(motion * (Math.sin(time * 0.75) * 0.008 - brakeLoad * 0.048))
-    gcoinBeacons.update(time, dt, pose, mission?.gcoin, ship.group, ship.craft.pod, camera)
+    gcoinBeacons.update(time, dt, pose, mission?.gcoin, ship.group, ship.craft.pod, camera, rig.reducedMotion)
     ship.update(time, dt, clamp(Math.max(pose.throttle || 0, pose.assist ? speed/680 : 0)), Math.max(boost, warp), {
       planet: PLANET_BODIES[sector][0],
       lightState,

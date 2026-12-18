@@ -154,6 +154,23 @@ try {
   await page.setViewportSize({ width: 760, height: 277 })
   for (const selector of ['#actions [data-action="map"]','nav [data-action="journal"]','nav [data-action="pause"]']) {
     await page.locator(selector).tap()
+    if (selector.includes('map')) {
+      const read = () => page.evaluate(() => window.__ARCLIGHT_QA__.mapCamera)
+      const box = await page.locator('.al-holo-canvas').boundingBox()
+      const pair = span => [-1,1].map((s,i)=>({ id:i+1, x:box.x+box.width*(.5+s*span), y:box.y+box.height*.54 }))
+      const initial = await read()
+      await touch('touchStart', ...pair(.07))
+      await touch('touchMove', ...pair(.18))
+      const zoom = await read()
+      assert.equal(zoom.contacts,2)
+      assert.ok(zoom.distance < initial.distance)
+      assert.equal(zoom.yaw,initial.yaw)
+      await touch('touchCancel')
+      const after = await read()
+      assert.equal(after.contacts,0)
+      assert.equal(after.selectedTargetId,initial.selectedTargetId)
+      console.log('Map pinch and cancellation passed')
+    }
     await page.locator('dialog[open] [aria-label="Close"]').tap()
     await startPair()
     await touch('touchEnd')

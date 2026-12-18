@@ -1,5 +1,5 @@
-ARCLIGHT / 17 DECEMBER 2026 / LOCAL FLIGHT CHECKPOINT
+ARCLIGHT / 18 DECEMBER 2026 / NEON
 
-Read worklog/2026-12-17-transit.md, START-HERE.md and AGENTS.md. Verify which revision and pack you have. The playable builds include the two independent thumb controls and the real-time gate crossing. Do not apply the old patches under handoff/drafts.
+Start from origin/main. Read START-HERE.md, AGENTS.md, worklog/2026-12-18-flight-depth.md and guide/FLIGHT.md. Compare the installed pack with arclight-neon-bbfb9a06b6da. Both release bundles are tracked. Verify them before rebuilding. The old draft patches and clips are historical.
 
-Use guide/FLIGHT.md for the actual trip. Compare the current experience against the original handoff/media clips and the targets in handoff/NEON-FLIGHT-2026-12-17.md. Next, verify sustained play, touch response and the audio mix on physical Android and iOS devices. Keep production unchanged unless separately authorized.
+Test both thumbs during collection and a gate approach, verify the map after pinch and cancel, bank a pickup and restart offline. Confirm thermal performance on physical phones. Measure before tuning and preserve the deterministic 120 Hz simulation. Avoid replaying the old handoff. The previous production fallback is arclight-neon-f4ba101a52f8.

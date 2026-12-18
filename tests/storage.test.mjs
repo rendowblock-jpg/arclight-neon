@@ -770,13 +770,37 @@ test('Holomap: createHolomap mounts strictly inside containerEl, supports 3D/Fla
   const pt = holo.projectPoint(relay.pos)
   assert.equal(pt.visible, true)
   const canvas = container.children[1].children[1].children[0]
-  canvas.dispatch('pointerdown', { pointerId: 1, clientX: pt.x, clientY: pt.y, button: 0 })
-  canvas.dispatch('pointerup', { pointerId: 1, clientX: pt.x, clientY: pt.y, button: 0 })
+  const aim = { pointerId: 1, clientX: pt.x, clientY: pt.y, button: 0 }
+  const before = holo.getSelectedTarget().id
+  for (const type of ['pointercancel','lostpointercapture']) {
+    canvas.dispatch('pointerdown', { ...aim, type:'pointerdown' })
+    canvas.dispatch(type, { ...aim, type })
+    assert.equal(holo.getSelectedTarget().id,before)
+  }
+  canvas.dispatch('pointerdown', { ...aim, type:'pointerdown' })
+  canvas.dispatch('pointerup', { ...aim, type:'pointerup' })
   assert.equal(holo.getSelectedTarget().id, 'kepler.silent-relay')
   assert.equal(selected[selected.length - 1], 'kepler.silent-relay')
 
   canvas.dispatch('dblclick', { clientX: pt.x, clientY: pt.y })
   assert.deepEqual(autopiloted, ['kepler.silent-relay'])
+
+  // A rightward pan at a nonzero camera yaw must track the finger.
+  holo.resetCamera()
+  const focus = [0,0,-4500]
+  const anchor = holo.projectPoint(focus)
+  const finger = (type,pointerId,dx) => canvas.dispatch(type, {
+    type,pointerId,pointerType:'touch',button:0,clientX:anchor.x+dx,clientY:anchor.y
+  })
+  finger('pointerdown',2,-40)
+  finger('pointerdown',3,40)
+  finger('pointermove',2,-20)
+  finger('pointermove',3,60)
+  const moved = holo.projectPoint(focus)
+  assert.ok(Math.abs(moved.x-anchor.x-20)<.01 && Math.abs(moved.y-anchor.y)<.01)
+  finger('pointerup',3,60)
+  finger('pointerup',2,-20)
+  assert.equal(holo.getSelectedTarget().id,'kepler.silent-relay')
 
   holo.dispose()
   assert.equal(container.children.length, 0)

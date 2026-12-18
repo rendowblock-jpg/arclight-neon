@@ -1,6 +1,6 @@
 # Arclight · Start from main
 
-**17 December 2026 · [Current checkpoint](worklog/2026-12-17-transit.md) · [Full flight brief](handoff/NEON-FLIGHT-2026-12-17.md)**
+**18 December 2026 · [Current checkpoint](worklog/2026-12-18-flight-depth.md) · [Full flight brief](handoff/NEON-FLIGHT-2026-12-17.md)**
 
 Everything for this handoff travels with the checkout. A fresh cloud workspace can clone [the repository](https://github.com/rendowblock-jpg/arclight-neon) on `main`. For an existing checkout, inspect changes before synchronizing.
 

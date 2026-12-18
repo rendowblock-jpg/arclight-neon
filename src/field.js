@@ -835,17 +835,21 @@ function makeStreaks(scene) {
       varying float vLum;
       varying float vTail;
       void main() {
-        vec3 p = fract(position - cameraPosition / 750.0 + 0.5) - 0.5;
-        vec3 mv = mat3(viewMatrix) * (p * 750.0 + velocity * tail.y * (0.011 + 0.017 * boost));
+        // Three depth ranges in one batch. Fade to zero before each
+        // world cell wraps and leave a clear bubble around the camera.
+        float span = tail.x < .28 ? 8500.0 : (tail.x < .61 ? 2380.0 : 750.0);
+        vec3 p = fract(position - cameraPosition / span + 0.5) - 0.5;
+        float exposure = .009 + .017 * boost + span * .0000025;
+        vec3 mv = mat3(viewMatrix) * (p * span + velocity * tail.y * exposure);
         vec3 tube = vec3(position.xy * 510.0, -mod(500.0 * position.z - time * (475.0 + tail.x * 220.0), 560.0) - 22.0 + tail.y * (65.0 + tail.x * 106.0));
         if (jump > 0.01) {
           mv = tube;
           mv.z = min(-8., mv.z);
         }
         float speed = clamp(length(velocity) / 118.0, 0.0, 1.0);
-        float radialFade = 1.0 - smoothstep(185.0, 368.0, length(p) * 750.0);
+        float radialFade = (1.0 - smoothstep(.29,.49,length(p))) * smoothstep(.045,.14,length(p));
         vTail = tail.y;
-        vLum = (0.12 + tail.x * 0.52) * (0.14 + 0.86 * tail.y) *
+        vLum = (jump > .01 ? .12 + tail.x * .52 : .40 + tail.x * .31) * (0.14 + 0.86 * tail.y) *
           (jump > 0.01 ? jump * 1.55 * smoothstep(42.,91.,length(tube.xy)) : radialFade * speed);
         gl_Position = projectionMatrix * vec4(mv, 1.0);
       }

@@ -173,7 +173,12 @@ function weatherHull(material, heatUniform, craft = getCraft(), reflection=refle
       float glint = (rim*(.009+.088*chip)+.11*scuff)*(.58+.42*enamel)+screw*.015;
       vec3 halo = mix(planetLight,vec3(.94,.98,1.),.38);
       outgoingLight += (planetLight*sky*.47+halo*strip)*(.044+.225*fresnel)*(1.-.48*enamel);
-      outgoingLight += vec3(.84,.93,1.)*glint*(.9+.44*sky);
+      // Bare bevels catch a narrow moving line of sky even when the
+      // surrounding ceramic is in shade. Reuse the existing panel mask.
+      float bevel = rim*(1.-seam*.63)*(.42+.58*chip);
+      outgoingLight += vec3(.84,.93,1.)*glint*(1.04+.56*sky);
+      outgoingLight += halo*(.19*bevel+.066*fresnel*(.34+enamel));
+      outgoingLight += planetLight*strip*fresnel*.13;
       // Spill onto the nozzle liner, falling off in metres from each outlet.
       vec2 nozzleLocal = vec2(collarX,height/driveMount.w);
       float exhaust = smoothstep(4.22,5.66,aft) * (1.-smoothstep(.83,1.73,length(nozzleLocal)));
@@ -205,7 +210,7 @@ function glazeCanopy(material, reflection=reflectionUniforms()) {
       float fresnel = 1.-clamp(dot(v,normal),0.,1.);
       fresnel *= fresnel;
       outgoingLight = outgoingLight*.57+(.31+fresnel)*(.38*sea*planetLight+mix(planetLight,vec3(1.),.45)*air);
-      outgoingLight += vec3(.43,.66,.86)*fresnel*.28;
+      outgoingLight += vec3(.43,.66,.86)*fresnel*.38 + vec3(.36,.58,.76)*air*.18;
       #include <opaque_fragment>
     `)
   }

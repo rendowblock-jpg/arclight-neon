@@ -311,40 +311,35 @@ a{color:#c9def4}
 /* === Cycle 1: G Coin Vault HUD, Choreographed Siphon Motion & Phone-First Ergonomics === */
 #gcoinHud{
   position:absolute;left:var(--edge);top:78px;z-index:12;
-  display:flex;align-items:center;gap:9px;
-  padding:6px 11px 6px 8px;min-height:40px;
-  background:rgba(6,16,30,.84);
-  border:1px solid rgba(255,198,74,.42);border-radius:8px;
-  color:#f4f8ff;cursor:pointer;
-  transition:transform .24s cubic-bezier(.22,1.28,.36,1),border-color .22s ease,box-shadow .25s ease
+  display:flex;align-items:center;gap:9px;min-height:44px;
+  padding:6px 13px 6px 7px;border-radius:22px 7px 7px 22px;
+  background:linear-gradient(105deg,#322313ed,#101726ec 60%,#0b1420e8);
+  border:1px solid #ffcf794d;box-shadow:inset 0 1px #fff1,0 3px 10px #0004;
+  color:#f4f8ff;cursor:pointer
 }
-#gcoinHud:hover{border-color:rgba(255,204,88,.85);box-shadow:0 0 18px rgba(255,184,56,.2)}
-#gcoinHud.pulse{transform:scale(1.07);border-color:#ffd05c;box-shadow:0 0 24px rgba(255,196,64,.42)}
-.gc-mark{
-  width:24px;height:24px;border-radius:50%;
-  display:grid;place-items:center;
-  font:700 13px Orbitron,Sans;color:#120d02;
-  background:linear-gradient(135deg,#ffe28a,#f5a623);
-  box-shadow:0 0 10px rgba(255,194,64,.45)
-}
+#gcoinHud:hover{border-color:#ffcf79}
+.gc-mark{width:30px;height:30px;flex:none}
 .gc-col{display:flex;flex-direction:column;align-items:flex-start;line-height:1.05}
-.gc-col b{font:700 14px Mono;color:#ffe6a3}
-.gc-col small{font:600 8px Mono;letter-spacing:.14em;color:#99b7d4}
-.gc-hold{
-  display:flex;align-items:center;gap:5px;
-  padding:3px 7px;border-radius:5px;
-  background:rgba(89,220,255,.14);border:1px solid rgba(89,220,255,.45);
-  font:700 12px Mono;color:#7de8ff
+.gc-col b{font:700 14px Mono;color:#ffe1a1;white-space:nowrap}
+.gc-col small{font:600 8px Mono;letter-spacing:.12em;color:#cbc6b9}
+.gc-hold{display:flex;align-items:center;gap:8px;padding-left:11px;border-left:1px solid #ffffff36}
+.gc-hold b,.gc-hold small{color:#92ebff}
+.gc-hold i{font:600 11px Mono;color:#ffd56b}
+#gcReceipt{
+  position:absolute;top:0;left:0;z-index:18;opacity:0;pointer-events:none;
+  font:700 12px Mono;letter-spacing:.055em;white-space:nowrap;color:#ffdd94;
+  background:#100e0cef;border:1px solid #f7c97c8c;border-radius:16px;padding:5px 10px
 }
-.gc-hold i{
-  font-style:normal;font-size:10px;padding:1px 5px;border-radius:4px;
-  background:rgba(255,194,64,.24);color:#ffd56b
-}
+.gc-guide + .primary{margin-bottom:12px}
+.gc-guide{font:500 13px/1.42 Sans;color:#bdd4e6;margin:0 0 12px}
+.gc-stat:nth-child(2) strong{color:#88e8ff}
+.gc-receipts div{margin:6px 0;color:#bfd6e4}
+.gc-receipts b{color:#ffce78}
 #gcoinSiphon{
   position:absolute;left:50%;bottom:74px;transform:translateX(-50%);z-index:13;
   width:min(388px,calc(100vw - 24px));padding:9px 14px;
   background:rgba(5,16,30,.9);
-  border:1px solid rgba(89,220,255,.55);border-radius:8px;
+  border:1px solid #fabb555e;border-radius:8px;
   box-shadow:0 8px 26px rgba(0,0,0,.45),0 0 18px rgba(89,220,255,.18)
 }
 .gc-siph-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;font:600 11px Mono;color:#dff3ff;white-space:nowrap}
@@ -368,7 +363,7 @@ a{color:#c9def4}
 .gc-upg{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:7px;background:rgba(9,20,36,.8);border:1px solid rgba(120,185,235,.22)}
 .gc-upg h3{margin:0 0 3px;font:600 13px Sans;color:#eef6ff}
 .gc-upg p{margin:0;font:400 11px Sans;color:#9bb6cf;line-height:1.35}
-.gc-upg button{min-height:38px;min-width:112px;flex-shrink:0;white-space:nowrap;padding:7px 12px;border-radius:6px;font:700 11px Mono;border:1px solid rgba(255,198,74,.55);background:rgba(255,188,52,.14);color:#ffd978;cursor:pointer}
+.gc-upg button{min-height:44px;min-width:112px;flex-shrink:0;white-space:nowrap;padding:7px 12px;border-radius:6px;font:700 11px Mono;border:1px solid rgba(255,198,74,.55);background:rgba(255,188,52,.14);color:#ffd978;cursor:pointer}
 .gc-upg button:disabled{opacity:.42;cursor:not-allowed;border-color:rgba(150,180,210,.25);color:#8aa4be;background:transparent}
 .gc-receipts{font:500 10px Mono;color:#89abc9;border-top:1px solid rgba(120,180,235,.18);padding-top:10px;margin-top:8px}
 
@@ -482,7 +477,7 @@ a{color:#c9def4}
   #tape{height:28px}
   #degrees{font-size:12px}
   #hud #gcoinHud,#hud #gcoinBankBtn{left:var(--port);right:auto;top:calc(var(--roof) + 50px);bottom:auto;transform:none;max-width:45vw}
-  #hud #gcoinHud:has(.gc-hold:not([hidden])) .gc-mark{display:none}
+  #hud .gc-mark{width:26px;height:26px}
   #hud .gc-hold{padding:3px}
   #hud :is(#approachHud,#echoBar,#gcoinSiphon,#notice,#captions){
     position:static;transform:none;flex:none;width:100%;max-width:430px
@@ -524,9 +519,16 @@ a{color:#c9def4}
     transform:none;border:none;background:none;box-shadow:none
   }
   #hud #gcoinBankBtn{color:#ffca7b;max-width:96px;border:1px solid #ffca7b55;background:#211909e6}
-  #hud #gcoinHud:has(.gc-hold:not([hidden])) .gc-mark{display:none}
+  #hud .gc-mark{width:26px;height:26px}
+  #hud #gcoinHud{background:#070f1cce;border:1px solid #f4be6b4d;border-radius:21px 6px 6px 21px;gap:4px;max-width:98px;min-width:81px}
+  #hud #gcoinHud:has(.gc-hold:not([hidden])){display:grid;grid-template-columns:25px auto;grid-template-rows:16px 16px;column-gap:5px}
+  #hud #gcoinHud .gc-mark{grid-row:1/3}
+  #hud #gcoinHud .gc-hold{border:none;padding:0}
+  #hud #gcoinHud b{font-size:11px}
+  #hud #gcoinHud .gc-col{align-items:flex-end;width:100%}
   #hud .gc-hold{padding:2px}
-  #hud #gcoinHud:has(.gc-hold:not([hidden])){flex-direction:column;gap:2px}
+  #hud:has(#gcoinBankBtn:not([hidden])) #gcoinHud{display:none}
+  #hud #gcoinSiphon .meter i{background:#ffcd69}
   #hud #echoBar,#hud #approachHud{top:calc(var(--roof) + 50px);width:var(--panel);transform:none}
   #hud #echoBar{left:var(--port)}
   #hud #approachHud{right:var(--starboard)}
@@ -557,7 +559,11 @@ a{color:#c9def4}
 }
 @media (pointer:coarse) and (orientation:landscape) and (max-width:680px){
   #hud{--message-width:calc(var(--span) - 332px)}
-  #hud nav [data-action=audio],#hud #gcoinHud,#hud .mode svg{display:none}
+  #hud nav [data-action=audio],#hud .mode svg{display:none}
+  #hud:has(#gcoinHud) .id{display:none}
+  #hud:has(#gcoinHud) nav{margin-left:auto}
+  #hud #gcoinHud{left:var(--port)}
+  #hud:has(#gcoinBankBtn:not([hidden])) #gcoinHud{display:none}
   #hud #notice,#hud #gcoinSiphon,#hud #captions{left:calc(var(--port) + 124px);right:calc(var(--starboard) + 184px)}
   #hud:has(#gcoinBankBtn:not([hidden])) .id{display:none}
   #hud:has(#gcoinBankBtn:not([hidden])) nav{margin-left:auto}
