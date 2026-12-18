@@ -7,81 +7,43 @@ export const MAX_STEPS_PER_FRAME = 12
 
 const lerp = (a, b, t) => a + (b - a) * t
 
-export function capturePose(flight) {
+function createPose() {
   return {
-    tick: flight.tickIndex,
-    sector: flight.sector,
-    targetIndex: flight.targetIndex,
-    pos: flight.pos.clone(),
-    vel: flight.vel.clone(),
-    q: flight.q.clone(),
-    rate: flight.rate.clone(),
-    throttle: flight.throttle,
-    speed: flight.speed,
-    boost: flight.boost,
-    charge: flight.charge,
-    bank: flight.bank,
-    shake: flight.shake,
-    jump: flight.jump,
-    warp: flight.warp,
-    airbrake: flight.airbrake,
-    auto: flight.auto,
-    assist: flight.assist,
-    jumps: flight.jumps,
-    nearestRockDist: flight.nearestRockDist,
-    rcs: { ...flight.rcs },
-    nav: flight.nav
+    pos: new Vector3(),
+    vel: new Vector3(),
+    q: new Quaternion(),
+    rate: new Vector3(),
+    rcs: { pitch: 0, yaw: 0, roll: 0, strafeX: 0, strafeY: 0, brake: 0 }
   }
 }
 
-export function interpolatePose(prev, curr, alpha, out) {
-  const sameSector = prev && prev.sector === curr.sector && prev.jumps === curr.jumps
-  const t = sameSector && Boolean(prev.jump) === Boolean(curr.jump) ? Math.max(0, Math.min(1, alpha)) : 1
-  if (!out) {
-    out = {
-      pos: new Vector3(),
-      vel: new Vector3(),
-      q: new Quaternion(),
-      rate: new Vector3(),
-      rcs: { pitch: 0, yaw: 0, roll: 0, strafeX: 0, strafeY: 0, brake: 0 }
-    }
-  }
-  out.tick = curr.tick
-  out.sector = curr.sector
-  out.targetIndex = curr.targetIndex
-  if (sameSector) {
-    out.pos.lerpVectors(prev.pos, curr.pos, t)
-    out.vel.lerpVectors(prev.vel, curr.vel, t)
-    out.q.slerpQuaternions(prev.q, curr.q, t)
-    out.rate.lerpVectors(prev.rate, curr.rate, t)
-    out.throttle = lerp(prev.throttle, curr.throttle, t)
-    out.speed = lerp(prev.speed, curr.speed, t)
-    out.boost = lerp(prev.boost, curr.boost, t)
-    out.charge = lerp(prev.charge, curr.charge, t)
-    out.bank = lerp(prev.bank, curr.bank, t)
-    out.shake = lerp(prev.shake, curr.shake, t)
-    out.jump = lerp(prev.jump, curr.jump, t)
-    out.warp = lerp(prev.warp, curr.warp, t)
-    out.airbrake = lerp(prev.airbrake, curr.airbrake, t)
-    out.nearestRockDist = lerp(prev.nearestRockDist, curr.nearestRockDist, t)
-  } else {
-    out.pos.copy(curr.pos)
-    out.vel.copy(curr.vel)
-    out.q.copy(curr.q)
-    out.rate.copy(curr.rate)
-    out.throttle = curr.throttle
-    out.speed = curr.speed
-    out.boost = curr.boost
-    out.charge = curr.charge
-    out.bank = curr.bank
-    out.shake = curr.shake
-    out.jump = curr.jump
-    out.warp = curr.warp
-    out.airbrake = curr.airbrake
-    out.nearestRockDist = curr.nearestRockDist
-  }
+// One-off captures own their vectors. The 120 Hz clock supplies a reusable
+// destination so a long frame never queues a burst of clones for collection.
+export function capturePose(flight, out = createPose()) {
+  out.tick = flight.tickIndex ?? flight.tick
+  out.sector = flight.sector
+  out.targetIndex = flight.targetIndex
+  out.pos.copy(flight.pos)
+  out.vel.copy(flight.vel)
+  out.q.copy(flight.q)
+  out.rate.copy(flight.rate)
+  out.throttle = flight.throttle
+  out.speed = flight.speed
+  out.boost = flight.boost
+  out.charge = flight.charge
+  out.bank = flight.bank
+  out.shake = flight.shake
+  out.jump = flight.jump
+  out.warp = flight.warp
+  out.airbrake = flight.airbrake
+  out.nearestRockDist = flight.nearestRockDist
+  return copyIndicators(flight, out)
+}
+
+function copyIndicators(curr, out) {
   out.auto = curr.auto
   out.assist = curr.assist
+  out.depleted = curr.depleted
   out.jumps = curr.jumps
   out.rcs.pitch = curr.rcs.pitch
   out.rcs.yaw = curr.rcs.yaw
@@ -91,6 +53,30 @@ export function interpolatePose(prev, curr, alpha, out) {
   out.rcs.brake = curr.rcs.brake
   out.nav = curr.nav
   return out
+}
+
+export function interpolatePose(prev, curr, alpha, out = createPose()) {
+  const sameSector = prev && prev.sector === curr.sector && prev.jumps === curr.jumps
+  const t = sameSector && Boolean(prev.jump) === Boolean(curr.jump) ? Math.max(0, Math.min(1, alpha)) : 1
+  if (t === 1) return capturePose(curr, out)
+  out.tick = curr.tick
+  out.sector = curr.sector
+  out.targetIndex = curr.targetIndex
+  out.pos.lerpVectors(prev.pos, curr.pos, t)
+  out.vel.lerpVectors(prev.vel, curr.vel, t)
+  out.q.slerpQuaternions(prev.q, curr.q, t)
+  out.rate.lerpVectors(prev.rate, curr.rate, t)
+  out.throttle = lerp(prev.throttle, curr.throttle, t)
+  out.speed = lerp(prev.speed, curr.speed, t)
+  out.boost = lerp(prev.boost, curr.boost, t)
+  out.charge = lerp(prev.charge, curr.charge, t)
+  out.bank = lerp(prev.bank, curr.bank, t)
+  out.shake = lerp(prev.shake, curr.shake, t)
+  out.jump = lerp(prev.jump, curr.jump, t)
+  out.warp = lerp(prev.warp, curr.warp, t)
+  out.airbrake = lerp(prev.airbrake, curr.airbrake, t)
+  out.nearestRockDist = lerp(prev.nearestRockDist, curr.nearestRockDist, t)
+  return copyIndicators(curr, out)
 }
 
 /**
@@ -110,15 +96,17 @@ export class SimulationClock {
     this.prev = capturePose(flight)
     this.curr = capturePose(flight)
     this.renderPose = interpolatePose(this.prev, this.curr, 1)
+    this.frame = { steps: 0, alpha: 0, simTime: 0, pose: this.renderPose }
   }
 
   snap() {
     this.accumulator = 0
-    this.prev = capturePose(this.flight)
-    this.curr = capturePose(this.flight)
+    capturePose(this.flight, this.prev)
+    capturePose(this.flight, this.curr)
     interpolatePose(this.prev, this.curr, 1, this.renderPose)
   }
 
+  // Frame and pose are borrowed until the next advance/snap.
   advance(rawFrameDt, inputProvider, onPostTick = null) {
     const safeRaw = Number.isFinite(rawFrameDt) && rawFrameDt > 0 ? rawFrameDt : 0
     if (safeRaw > this.maxFrameDt) {
@@ -129,30 +117,31 @@ export class SimulationClock {
 
     let steps = 0
     while (this.accumulator + 1e-9 >= this.dt && steps < this.maxSteps) {
-      this.prev = this.curr
       const input = typeof inputProvider === 'function' ? inputProvider(this.totalTicks) : inputProvider
       this.flight.tick(this.dt, input)
       this.simTime += this.dt
       if (onPostTick) onPostTick(this.dt, this.simTime, input, this.totalTicks)
-      this.curr = capturePose(this.flight)
+      const next = this.prev
+      this.prev = this.curr
+      this.curr = capturePose(this.flight, next)
       this.accumulator = Math.max(0, this.accumulator - this.dt)
       this.totalTicks++
       steps++
     }
 
-    if (steps === this.maxSteps && this.accumulator > this.dt) {
-      this.droppedSeconds += this.accumulator - this.dt
-      this.accumulator = 0
+    if (steps === this.maxSteps && this.accumulator + 1e-9 >= this.dt) {
+      // Drop whole ticks under a catch-up cap, preserving sub-tick phase.
+      const dropped = Math.floor((this.accumulator + 1e-9) / this.dt) * this.dt
+      this.droppedSeconds += dropped
+      this.accumulator = Math.max(0, this.accumulator - dropped)
       this.cappedFrames++
     }
 
     const alpha = this.accumulator / this.dt
     interpolatePose(this.prev, this.curr, alpha, this.renderPose)
-    return {
-      steps,
-      alpha,
-      simTime: this.simTime + this.accumulator,
-      pose: this.renderPose
-    }
+    this.frame.steps = steps
+    this.frame.alpha = alpha
+    this.frame.simTime = this.simTime + this.accumulator
+    return this.frame
   }
 }

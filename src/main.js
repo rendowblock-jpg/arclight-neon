@@ -4,7 +4,7 @@ import { SimulationClock } from './sim/clock.js'
 import { MissionBridge } from './sim/mission-bridge.js'
 import { DEFAULT_ROCK_CATALOG } from './world/rocks.js'
 import { createScene } from './scene.js'
-import { computeAdaptiveLateThresholdMs } from './view/mesh-batch.js'
+import { createFrameBudget } from './view/frame-budget.js'
 import { FlightAudio } from './audio.js'
 import { VOICE_PACK_URLS } from './audio/voice-assets.js'
 import { createHUD, $ } from './hud.js'
@@ -252,70 +252,39 @@ function checkpointSave(reason = 'manual') {
   })
 }
 
-// Adaptive quality responds to sustained frame misses and recovers gradually.
+let arrivalSaveTimer = 0
+function scheduleArrivalCheckpoint() {
+  clearTimeout(arrivalSaveTimer)
+  arrivalSaveTimer = setTimeout(() => {
+    arrivalSaveTimer = 0
+    if (!tour) checkpointSave('arrival').catch(() => {})
+  }, 180)
+}
+
+const frameBudget = createFrameBudget()
 const intervalRing = []
-let lastScaleAdjust = 0
-let highLoadStart = 0
-let lowLoadStart = 0
-let adaptiveHoldUntil = 0
+let telemetryDue = 0
 
 function holdAdaptiveScale(ms = 1200) {
-  adaptiveHoldUntil = Math.max(adaptiveHoldUntil, performance.now() + ms)
+  frameBudget.hold(performance.now(), ms)
   intervalRing.length = 0
-  highLoadStart = 0
-  lowLoadStart = 0
 }
 
 function updateDynamicResolution(frameMs, now) {
-  if (now < adaptiveHoldUntil) return
-  intervalRing.push(frameMs)
-  if (intervalRing.length > 90) intervalRing.shift()
-  const isTouch = Boolean(touch?.matches)
-  const cooldownMs = isTouch ? 2500 : 1500
-  if (!settings.state.autoScale || flight.jump > 0 || intervalRing.length < 60) return
-  if (now - lastScaleAdjust < cooldownMs) return
-
-  // Count missed refreshes directly. Ignore isolated shader compiles and
-  // avoid cloning and sorting 90 entries on every flight frame.
-  let late = 0
-  const lateThresholdMs = computeAdaptiveLateThresholdMs(scene.tier, scene.gpuClass)
-  for (let i = 0; i < intervalRing.length; i++) if (intervalRing[i] > lateThresholdMs) late++
-  const load = late / intervalRing.length
-  const minQuality = isTouch
-    ? (scene.tier === 'compat' ? 0.84 : 0.78)
-    : (scene.tier === 'compat' ? 0.72 : 0.66)
-  const downHoldMs = isTouch
-    ? 1650
-    : (scene.tier === 'compat' ? 1050 : (scene.gpuClass === 'integrated' ? 750 : 850))
-  const loadLimit = isTouch ? 0.16 : 0.105
-  if (load > loadLimit) {
-    lowLoadStart = 0
-    if (!highLoadStart) highLoadStart = now
-    if (now - highLoadStart >= downHoldMs && scene.quality > minQuality) {
-      scene.quality = Math.max(minQuality, +(scene.quality - 0.08).toFixed(2))
-      scene.resize()
-      lastScaleAdjust = now
-      highLoadStart = 0
-      intervalRing.length = 0
-    }
-  } else if (load < 0.025) {
-    highLoadStart = 0
-    if (!lowLoadStart) lowLoadStart = now
-    if (now - lowLoadStart >= 7500 && scene.quality < 1) {
-      scene.quality = Math.min(1, +(scene.quality + 0.06).toFixed(2))
-      scene.resize()
-      lastScaleAdjust = now
-      lowLoadStart = 0
-      intervalRing.length = 0
-    }
-  } else {
-    highLoadStart = 0
-    lowLoadStart = 0
+  if (showTelemetry) {
+    intervalRing.push(frameMs)
+    if (intervalRing.length > 90) intervalRing.shift()
   }
+  if (!settings.state.autoScale || flight.jump > 0) return
+  const next = frameBudget.sample(frameMs, now, scene, touch.matches)
+  if (next === scene.quality) return
+  scene.quality = next
+  scene.resize()
 }
 
-function updateTelemetryOverlay() {
-  if (!showTelemetry || !telemetryEl || !scene) return
+function updateTelemetryOverlay(now) {
+  if (!showTelemetry || !telemetryEl || !scene || now < telemetryDue) return
+  telemetryDue = now + 250
   const stats = scene.stats()
   const sorted = [...intervalRing].sort((a, b) => a - b)
   const p50 = sorted.length ? sorted[Math.floor(sorted.length * 0.5)] : 16.7
@@ -339,11 +308,13 @@ function stopTour(restoreVoyage = true) {
   scene.orbitY = 0
   if (restoreVoyage && saved.voyage) {
     flight.restoreState(saved.voyage)
+    scene.rig?.reset?.()
     clock.snap()
   } else if (flight.auto) {
     flight.autopilot(false)
     flight.throttle = 0
   }
+  holdAdaptiveScale(1200)
 }
 
 function startTour() {
@@ -388,7 +359,8 @@ function directTour(dt, arrived) {
   const direction = [0.64, 0.83, -0.78][flight.sector] ?? 0.64
   scene.orbitX = damp(scene.orbitX, direction * arc, 3, dt)
   scene.orbitY = damp(scene.orbitY, ([-0.11, 0.18, 0.14][flight.sector] ?? 0) * arc, 3, dt)
-  $('#tour strong').textContent = worlds[flight.sector].name
+  const title = $('#tour strong')
+  if (title.textContent !== worlds[flight.sector].name) title.textContent = worlds[flight.sector].name
   $('#tour>div').style.opacity = t < 4.1 && !flight.jump ? 1 : 0
 }
 
@@ -502,8 +474,8 @@ function showControls() {
   disposeHolomap()
   if (touch.matches) {
     sheet.innerHTML = `<div class="touch-guide">
-      <h2>Left thumb · Steer</h2><p>Rest on the center puck, then slide to pitch and turn. Lift to steady your aim. Small movements give finer control. You can also drag in open space.</p>
-      <h2>Right thumb · Power and roll</h2><p>Push up to increase throttle or down to reduce it and reverse. Release to keep the setting. Slide sideways to roll. Hold Boost for a burst or Brake to stop.</p>
+      <h2>Left thumb · Steer</h2><p>Touch anywhere on the left pad to set your center. Slide to pitch and turn. Small movements give finer control. Lift to steady your aim.</p>
+      <h2>Right thumb · Power and roll</h2><p>Hold + to accelerate or − to slow down and reverse. Slide the grip for finer adjustments. Release to keep your speed setting. Use the separate roll bar to bank. Hold Boost for a burst or Brake to stop.</p>
       <h2>Navigate</h2><p>Tap a gate to engage autopilot. Choose a station in the journal and tap Fly to Dock. Follow the highlighted action when you arrive.</p>
       <h2>Explore</h2><p>Tap Camera to change views. Use Echo to find signals. Open the hangar to change ships.</p>
       </div>` + primary('return', 'Resume flight')
@@ -635,7 +607,8 @@ function menu(name) {
   if (!name) {
     if (dialog.open) dialog.close()
     document.activeElement?.blur()
-    lastNow = performance.now()
+    lastNow = 0
+    holdAdaptiveScale()
     return
   }
   chosen = flight.targetIndex
@@ -911,8 +884,7 @@ function action(name) {
   }
   if (name === 'autoScale') {
     settings.set('autoScale', !settings.state.autoScale)
-    intervalRing.length = 0
-    lowLoadStart = highLoadStart = 0
+    holdAdaptiveScale()
     scene.quality = 1
     scene.resize()
     return showPause()
@@ -973,6 +945,7 @@ function action(name) {
     const nextTier = tiers[idx]
     settings.set('graphicsTier', nextTier)
     scene.quality = 1
+    holdAdaptiveScale()
     scene.setTier(nextTier)
     showPause()
     audio.cue('click')
@@ -1061,7 +1034,7 @@ function scheduleNextFrame() {
 }
 
 function frame(now) {
-  const frameMs = lastNow ? now - lastNow : 0
+  const frameMs = lastNow ? Math.max(0, now - lastNow) : 0
   const elapsed = lastNow ? Math.min(0.1, frameMs * 0.001) : 0
   lastNow = now
   captions.tick()
@@ -1111,7 +1084,7 @@ function frame(now) {
   if (wasWarp && !flight.jump) {
     holdAdaptiveScale(1200)
     if (!flight.autoGoal) hud.notice('Arrival  ·  ' + worlds[flight.sector].name)
-    if (!tour) checkpointSave('arrival').catch(() => {})
+    if (!tour) scheduleArrivalCheckpoint()
   }
 
   if (tour) {
@@ -1161,7 +1134,7 @@ function frame(now) {
       console.error("Audio update error:", err)
     }
   }
-  updateTelemetryOverlay()
+  updateTelemetryOverlay(now)
   scheduleNextFrame()
 }
 
@@ -1256,6 +1229,7 @@ async function launch() {
     onResize: (() => {
       let resizeRaf = 0
       return () => {
+        holdAdaptiveScale(1200)
         if (resizeRaf) return
         resizeRaf = requestAnimationFrame(() => {
           resizeRaf = 0
@@ -1284,9 +1258,9 @@ async function launch() {
   scene.draw(clock.simTime, 0, clock.renderPose, initMission)
   hud.draw(0, clock.renderPose, initMission)
   if (touch.matches) {
-    canvas.setAttribute('aria-label', 'Left stick to steer. Right stick up for throttle, sideways to roll. Open Pause for flight controls.')
+    canvas.setAttribute('aria-label', 'Steer on the left pad. Hold plus for throttle. Bank with the roll bar. Open Pause for flight controls.')
     $('#gcoinBankBtn').lastChild.textContent = ''
-    hud.notice('Left stick steers  ·  Right up to fly', 3800)
+    hud.notice('Left steers  ·  Hold + to fly', 3800)
   }
 
   const loading = $('#loading')

@@ -9,6 +9,19 @@ import { getPBRTexturesSync } from './pbr-textures.js'
  * 2. GPU-animated Vesper Drift crystalline ice shards + dynamic camera-wrapped 3D ring-plane crystal field.
  * 3. Closed perspective transit tunnel active only during gate transit.
  */
+export function computeReachableAtmoHaze(planetProx) {
+  if (!planetProx) return 0
+  const baseAtmo = planetProx.atmoIntensity || 0
+  if (!planetProx.hasAtmosphere && baseAtmo <= 0) return 0
+  const floorM = planetProx.orbitalFloorM || 0
+  if (floorM <= 0 || !Number.isFinite(planetProx.altitudeM)) return baseAtmo
+  const ceilingM = Math.max(floorM * 3.8, floorM + 2400)
+  if (planetProx.altitudeM >= ceilingM) return baseAtmo
+  const t = Math.max(0, Math.min(1, 1 - (planetProx.altitudeM - floorM) / Math.max(1, ceilingM - floorM)))
+  const reachSkim = t * t * (3 - 2 * t)
+  return Math.max(baseAtmo, reachSkim * 0.82)
+}
+
 export function createAtmosphereFX(scene) {
   // 1. Multi-shell 3D volumetric space dust, foreground parallax stars & velocity micro-streaks (1 draw call)
   const dustRand = randStream(8821)
@@ -331,14 +344,21 @@ export function createAtmosphereFX(scene) {
   let ringBlend = 0
   let iceDensitySmooth = 0.28
 
+  const _customAtmoCol = new T.Color()
+
   function update(time, pose, camera, reducedMotion = false, planetProx = null, pixelHeight = 0) {
-    const atmo = planetProx?.atmoIntensity || 0
+    const atmo = computeReachableAtmoHaze(planetProx)
     const ringDens = planetProx?.ringDensity || 0
 
-    // Space dust + 3-shell 3D parallax star-dust intensifies smoothly with flight speed and low-orbit skimming.
+    // Space dust + 3-shell 3D parallax star-dust intensifies smoothly with flight speed and reachable low-orbit skimming.
     dustUniforms.uTime.value = time
     _dustCol.copy(sectorDustColors[pose.sector] || sectorDustColors[0])
-    if (atmo > 0.01) _dustCol.lerp(atmoDustColors[pose.sector] || atmoDustColors[0], atmo)
+    if (atmo > 0.01) {
+      const targetAtmoCol = planetProx?.atmosphereColor
+        ? _customAtmoCol.setHex(planetProx.atmosphereColor).lerp(atmoDustColors[pose.sector] || atmoDustColors[0], 0.35)
+        : (atmoDustColors[pose.sector] || atmoDustColors[0])
+      _dustCol.lerp(targetAtmoCol, atmo)
+    }
     dustUniforms.uColor.value.copy(_dustCol)
 
     const dtDust = Number.isFinite(lastDustTime) ? (time - lastDustTime) : 0
@@ -361,7 +381,7 @@ export function createAtmosphereFX(scene) {
     dustUniforms.uSpeed.value = reducedMotion ? 0 : Math.min(1, speedNorm * 0.85 + (pose.boost || 0) * 0.55)
     dustUniforms.uAlpha.value = Math.min(0.96, baseAlpha + atmo * 0.24 + ringDens * 0.20 + (pose.boost || 0) * 0.14)
     const refH = pixelHeight > 64 ? pixelHeight : (globalThis.innerHeight || 768) * Math.min(2, globalThis.devicePixelRatio || 1)
-    dustUniforms.uScale.value = Math.min(1.85, Math.max(0.92, refH / 768)) * (1 + atmo * 0.32)
+    dustUniforms.uScale.value = Math.min(1.85, Math.max(0.92, refH / 768)) * (1 + atmo * (reducedMotion ? 0.14 : 0.30))
 
     // Vesper Drift crystalline ice shards swell organically into Vesper's 3D physical rings
     // with constant wrap box (zero teleport) and smooth per-instance activation fade.

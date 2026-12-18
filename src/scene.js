@@ -2,7 +2,7 @@ import * as T from 'three'
 import { createSky } from './sky.js'
 import { loadPBRTextures } from './view/pbr-textures.js'
 import { PBR_URLS } from './view/pbr-assets.js'
-import { createPlanets, PLANET_BODIES } from './view/planets.js'
+import { createPlanets, PLANET_BODIES, computeShipBodyReflection } from './view/planets.js'
 import { createOrbitalPair, pixelBudget } from './view/orbit.js'
 import { createGate } from './gate.js'
 import { createField } from './field.js'
@@ -18,7 +18,7 @@ import { createEchoLayer } from './view/echo-fx.js'
 import { createNacreWorld } from './view/nacre-mesh.js'
 import { createAtmosphereFX } from './view/atmosphere-fx.js'
 import { getStationForSector, getSiteById, resolveEntityWorldPos, resolveStationFrame } from './world/expedition.js'
-import { NACRE_SECTOR_INDEX } from './world/nacre-terrain.js'
+import { NACRE_SECTOR_INDEX, NACRE_CENTER, NACRE_RADIUS } from './world/nacre-terrain.js'
 import { WORLD_GRAPH, DURATION, clamp } from './flight.js'
 
 const _tmpPos = new T.Vector3()
@@ -26,8 +26,21 @@ const _shipFwd = new T.Vector3()
 const _nacreDrawState = { aglM: 9999, dustIntensity: 0, headlight: 0, surfaceGuide: false, basinReturn: false, slopePreview: false }
 const _planetProxScratch = {
   bodyId: null, name: null, altitudeM: 999999, surfaceRadiusM: 0, orbitalFloorM: 0,
+  hasAtmosphere: false, atmosphereColor: 0,
   inAtmosphere: false, atmoIntensity: 0, inRingPlane: false, ringDensity: 0, normalOut: new T.Vector3()
 }
+const _shipReflectionScratch = {
+  direction: new T.Vector3(0, -1, 0),
+  angularSine: 0,
+  angularCosine: 1,
+  bounceColor: new T.Color(0x6ea8e0),
+  dominantId: ''
+}
+const NACRE_REFLECTION_BODY = Object.freeze({
+  id: 'nacre',
+  center: NACRE_CENTER,
+  surfaceRadiusM: NACRE_RADIUS
+})
 const _fieldExtras = { lightState: null, headlight: 0, shipPos: null, shipQuat: null, engineGlow: 0 }
 const _rigEnv = { atmoIntensity: 0, dustIntensity: 0, gearCompression: 0 }
 const _stationFrameScratch = {
@@ -52,6 +65,7 @@ function detectGpuClass(gl) {
 }
 
 export async function createScene(canvas, flight, graph = WORLD_GRAPH, options = {}) {
+  const touchDisplay = window.matchMedia('(pointer: coarse)')
   const renderer = new T.WebGLRenderer({ canvas, alpha: false, antialias: true, powerPreference: 'high-performance' })
   const gpuClass = detectGpuClass(renderer.getContext())
   const isSoftwareGl = gpuClass === 'software'
@@ -60,7 +74,7 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
 
   const lighting = createLightingRig(scene, renderer)
   await loadPBRTextures(renderer, PBR_URLS)
-  const sky = await createSky(scene, renderer)
+  const sky = await createSky(scene, renderer, touchDisplay.matches)
   const planets = createPlanets(scene, sky.textures)
   sky.setLattice(planets.lattice)
   const field = createField(scene)
@@ -92,7 +106,6 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
   scene.add(exchange.group)
   const trafficPool = createTrafficPool(4)
   const orbitalPair = createOrbitalPair()
-  const touchDisplay = window.matchMedia('(pointer: coarse)')
   scene.add(trafficPool.group)
 
   // Depth-tested Echo cyberspace layer & continuous Nacre spherical terrain world
@@ -287,7 +300,6 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     _rigEnv.dustIntensity = mission?.nacre?.dustIntensity || 0
     _rigEnv.gearCompression = mission?.nacre?.gearCompression || 0
     const { fp, bob } = rig.update(pose, time, dt, innerWidth, innerHeight, _rigEnv)
-    camera.updateMatrixWorld()
 
     // Update living scheduled orbital traffic aligned to current camera
     if (mission?.traffic) {
@@ -314,8 +326,16 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     ship.group.rotateZ(bank + motion * (Math.sin(time * 0.54) * 0.012 + Math.cos(time * 41) * 0.006 * brakeLoad))
     ship.group.rotateX(motion * (Math.sin(time * 0.75) * 0.008 - brakeLoad * 0.048))
     gcoinBeacons.update(time, dt, pose, mission?.gcoin, ship.group, ship.craft.pod, camera, rig.reducedMotion)
+    const bodyReflection = computeShipBodyReflection(
+      sector,
+      pos,
+      lightState?.planetBounceColor,
+      _shipReflectionScratch,
+      sector === NACRE_SECTOR_INDEX ? NACRE_REFLECTION_BODY : null
+    )
     ship.update(time, dt, clamp(Math.max(pose.throttle || 0, pose.assist ? speed/680 : 0)), Math.max(boost, warp), {
       planet: PLANET_BODIES[sector][0],
+      bodyReflection,
       lightState,
       siphoning: mission?.gcoin?.siphoning,
       airbrake: brakeOpenNow,

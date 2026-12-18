@@ -256,7 +256,30 @@ void main() {
 }
 `
 
-export async function createSky(scene, renderer = null) {
+// Both shaders consume only the red channel. Decode the 8K city mask
+// directly at phone scale when possible, avoiding a full-size DOM image.
+// Keep the bitmap alive for WebGL context restoration until disposal.
+async function loadWorldMap(loader, spec, handheld) {
+  if (spec.key === 'lights' && handheld && typeof createImageBitmap === 'function') {
+    try {
+      const res = await fetch(spec.src)
+      if (!res.ok) throw new Error('City mask unavailable')
+      const bitmap = await createImageBitmap(await res.blob(), {
+        resizeWidth: 4096, resizeHeight: 2048, resizeQuality: 'high',
+        imageOrientation: 'flipY', colorSpaceConversion: 'none'
+      })
+      const tex = new T.Texture(bitmap)
+      tex.flipY = false
+      tex.needsUpdate = true
+      return tex
+    } catch {
+      // Older WebKit and restrictive file viewers still have the image loader.
+    }
+  }
+  return loader.loadAsync(spec.src)
+}
+
+export async function createSky(scene, renderer = null, handheld = false) {
   const loader = new T.TextureLoader()
   const loaded = {}
   const maxAniso = renderer?.capabilities?.getMaxAnisotropy
@@ -279,7 +302,8 @@ export async function createSky(scene, renderer = null) {
   }
 
   await Promise.all(textureSpecs.map(async spec => {
-    const tex = await loader.loadAsync(spec.src)
+    const tex = await loadWorldMap(loader, spec, handheld)
+    if (spec.key === 'weather' || spec.key === 'lights') tex.format = T.RedFormat
     tex.wrapS = T.RepeatWrapping
     tex.wrapT = spec.wrapT
     tex.colorSpace = spec.colorSpace
@@ -390,7 +414,8 @@ export async function createSky(scene, renderer = null) {
     starGeo.dispose()
     starMat.dispose()
     for (const key in loaded) {
-      if (loaded[key]) loaded[key].dispose()
+      loaded[key].dispose()
+      loaded[key].image?.close?.()
     }
   }
 

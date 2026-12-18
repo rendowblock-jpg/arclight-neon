@@ -26,7 +26,9 @@ const shot = name => page.screenshot({ path: dir + '/' + name + '.png' })
 const throttle = () => page.evaluate(() => window.__ARCLIGHT_QA__.flight.throttle)
 const left = '#steerPad'
 const right = '#drivePad'
-const echo = '#actions [data-action="echo"]'
+const roll = '#rollPad'
+const actions = ['map', 'pilot', 'view', 'echo'].map(key => '#actions [data-action="' + key + '"]')
+const echo = actions[3]
 
 // Verify the simulation's actual commands, independently of the pad artwork.
 async function expectAxes(yaw, pitch, roll) {
@@ -38,7 +40,7 @@ async function expectAxes(yaw, pitch, roll) {
 
 async function expectReleased() {
   await expectAxes(0, 0, 0)
-  assert.equal(await page.locator('#steerPad.engaged,#drivePad.engaged').count(), 0)
+  assert.equal(await page.locator('#touch .engaged').count(), 0)
   // Throttle is a persistent setting. Only its rate of change should reset.
   const held = await throttle()
   const tick = await page.evaluate(() => window.__ARCLIGHT_QA__.clock.totalTicks)
@@ -46,20 +48,21 @@ async function expectReleased() {
   assert.equal(await throttle(), held, 'thrust command latched after release')
 }
 
-async function startPair() {
-  const pair = await page.evaluate(([l, r]) => [l, r].map((sel, i) => {
+async function startPair(channel = right) {
+  const pair = await page.evaluate(pads => pads.map((sel, i) => {
     const pad = document.querySelector(sel)
     const b = pad.getBoundingClientRect()
     const x = b.x + b.width / 2, y = b.y + b.height / 2
     if (!pad.contains(document.elementFromPoint(x, y))) throw Error(sel + ' center obstructed')
-    return { id: i + 1, x, y, size: b.width }
-  }), [left, right])
-  const move = d => pair.map(({ id, x, y, size }) => ({ id, x: x + size * d, y: y - size * d }))
+    return { id: i + 1, x, y }
+  }), [left, channel])
+  const move = d => pair.map(({ id, x, y }) => ({ id, x: x + d, y: y - d }))
   await touch('touchStart', ...move(0))
-  await page.waitForFunction(() => document.querySelectorAll('#steerPad.engaged,#drivePad.engaged').length === 2)
-  const points = move(.18)
+  await page.waitForFunction(() => document.querySelectorAll('#touch .thumb.engaged').length === 2)
+  // Deliberate diagonal input must only engage the selected rocker axis.
+  const points = move(18)
   await touch('touchMove', ...points)
-  await expectAxes(1, 1, -1)
+  await expectAxes(1, 1, channel === roll ? -1 : 0)
   return points
 }
 
@@ -75,9 +78,13 @@ async function inspectLanding(width, height) {
       const b = el.getBoundingClientRect()
       if (b.width < 1 || b.height < 1 || b.left < -1 || b.top < -1 ||
           b.right > innerWidth + 1 || b.bottom > innerHeight + 1) failures.push(sel + ' missing or clipped')
-      if (el.matches('button,#steerPad,#drivePad') &&
-          !el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))) {
-        failures.push(sel + ' obstructed')
+      if (el.matches('button,.thumb')) {
+        if (b.width < 44 || b.height < 44) failures.push(sel + ' smaller than a 44px target')
+        for (const [u,v] of [[.5,.5],[.1,.5],[.9,.5],[.5,.1],[.5,.9]]) {
+          if (!el.contains(document.elementFromPoint(b.x + b.width * u, b.y + b.height * v))) {
+            failures.push(sel + ' obstructed at ' + u + ',' + v)
+          }
+        }
       }
       return b
     })
@@ -92,7 +99,8 @@ async function inspectLanding(width, height) {
     }
     const canvas = document.querySelector('#space')
     return { buffer: [canvas.width, canvas.height], failures }
-  }, [left, right, echo, '#contextAction', '#echoBar', '#approachHud', '[data-hold="ShiftLeft"]', '[data-hold="Space"]'])
+  }, [left, right, roll, ...actions, '#contextAction', '#echoBar', '#approachHud', '#instruments', '#scanner',
+    '[data-hold="ShiftLeft"]', '[data-hold="Space"]'])
   console.log(width + 'x' + height + ' DPR 2', result)
   return result.failures.map(message => width + 'x' + height + ' ' + message)
 }
@@ -106,19 +114,25 @@ try {
   const [steer, drive] = await startPair()
   await page.waitForFunction(() => window.__ARCLIGHT_QA__.flight.throttle > .01)
   const commands = await page.evaluate(() => window.__ARCLIGHT_QA__.flight.rcs)
-  for (const k of ['pitch', 'yaw', 'roll']) assert.ok(Math.abs(commands[k]) < .95, k + ' should be analog')
+  for (const k of ['pitch', 'yaw']) assert.ok(Math.abs(commands[k]) < .95, k + ' should be analog')
+  assert.equal(Math.abs(commands.roll), 0, 'throttle stroke leaked into roll')
   await shot('two-hands')
 
   // End one ID at a time. Sending an empty end list lifts every finger.
   await touch('touchEnd', steer)
-  await expectAxes(0, 0, -1)
+  await expectAxes(0, 0, 0)
   const setting = await throttle()
   await page.waitForFunction(t => window.__ARCLIGHT_QA__.flight.throttle > t, setting)
   await touch('touchEnd', drive)
   await expectReleased()
 
-  const [, secondDrive] = await startPair()
-  await touch('touchEnd', secondDrive)
+  const cruise = await throttle()
+  const [, rolling] = await startPair(roll)
+  const bank = await page.evaluate(() => window.__ARCLIGHT_QA__.flight.rcs.roll)
+  assert.ok(bank < 0 && bank > -.95, 'roll should be analog')
+  await shot('roll')
+  assert.equal(await throttle(), cruise, 'roll stroke changed cruise setting')
+  await touch('touchEnd', rolling)
   await expectAxes(1, 1, 0)
   await touch('touchCancel')
   await expectReleased()
@@ -139,9 +153,11 @@ try {
   for (const key of ['ShiftLeft', 'Space']) {
     const points = await page.evaluate(k => ['#steerPad', '[data-hold="' + k + '"]'].map((selector,i) => {
       const b = document.querySelector(selector).getBoundingClientRect()
-      return { id:i+1, x:b.x+b.width*(i ? .5 : .7), y:b.y+b.height*.5 }
+      return { id:i+1, x:b.x+b.width*.5, y:b.y+b.height*.5 }
     }), key)
     await touch('touchStart', ...points)
+    points[0].x += 18
+    await touch('touchMove', ...points)
     await page.waitForFunction(k => {
       const f = window.__ARCLIGHT_QA__.flight
       return f.rcs.yaw>0 && (k==='Space' ? f.rcs.brake===1 && f.throttle===0 : f.boost>.1)
@@ -191,6 +207,57 @@ try {
     await expectReleased()
   }
   console.log('Touch map, journal, pause, hangar and steering in 03, 12 and 07 passed')
+
+  // Sweep the camera across Meridian Station on narrow landscape viewports so
+  // #stationMarker sweeps past #scanner and touch controls with zero overlap.
+  for (const [w, h] of [[760, 277], [844, 390]]) {
+    await page.setViewportSize({ width: w, height: h })
+    await page.waitForFunction(([W, H]) => innerWidth === W && innerHeight === H, [w, h])
+    const arcIssues = await page.evaluate(async () => {
+      const q = window.__ARCLIGHT_QA__
+      const waitDraws = count => new Promise(res => {
+        let seen = 0
+        const orig = q.scene.draw
+        q.scene.draw = function(...a) {
+          const r = orig.apply(this, a)
+          if (++seen >= count) { q.scene.draw = orig; res() }
+          return r
+        }
+      })
+      const st = q.flight.pos.clone().set(-3360, 1460, -7940)
+      const baseDir = st.clone().normalize()
+      const right = baseDir.clone().cross({ x: 0, y: 1, z: 0 }).normalize()
+      const up = right.clone().cross(baseDir).normalize()
+      const safeSelectors = ['#scanner', '#instruments', '#steerPad', '#drivePad', '#rollPad', '#actions', 'nav', '[data-hold="ShiftLeft"]', '[data-hold="Space"]']
+      const issues = []
+      let sawRight = 0, sawLeft = 0, sawHidden = 0
+      for (const yaw of [-1.05, -0.82, 0, 0.65, 0.78, 1.05]) {
+        const look = baseDir.clone().addScaledVector(right, yaw).addScaledVector(up, 0.24).normalize().multiplyScalar(5000)
+        q.teleport(0, [0, 0, 0], look.toArray())
+        await waitDraws(2)
+        const m = document.querySelector('#stationMarker')
+        if (!m || m.hidden) { sawHidden++; continue }
+        if (m.classList.contains('side-left')) sawLeft++
+        else if (!m.classList.contains('compact')) sawRight++
+        const mb = m.getBoundingClientRect()
+        if (mb.width < 1 || mb.height < 1) continue
+        for (const sel of safeSelectors) {
+          const el = document.querySelector(sel)
+          if (!el || el.hidden) continue
+          const ob = el.getBoundingClientRect()
+          if (ob.width < 1 || ob.height < 1) continue
+          if (Math.min(mb.right, ob.right) - Math.max(mb.left, ob.left) > 1 &&
+              Math.min(mb.bottom, ob.bottom) - Math.max(mb.top, ob.top) > 1) {
+            issues.push(`yaw ${yaw} #stationMarker overlaps ${sel}`)
+          }
+        }
+      }
+      return { sawRight, sawLeft, sawHidden, issues }
+    })
+    assert.ok(arcIssues.sawRight + arcIssues.sawLeft > 0, w + 'x' + h + ' station marker sweep saw no visible station')
+    assert.deepEqual(arcIssues.issues, [], w + 'x' + h + ' station marker overlapped HUD controls')
+  }
+  console.log('Station marker arc clearance passed at 760x277 and 844x390')
 
   // Start close to Rim so the real touch actions can engage landing assist and Echo.
   await page.setViewportSize({ width: 760, height: 277 })

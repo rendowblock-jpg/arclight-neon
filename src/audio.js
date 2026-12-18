@@ -481,18 +481,24 @@ export class FlightAudio {
           const resumePromise = typeof bootCtx.resume === 'function'
             ? bootCtx.resume().catch(() => {})
             : Promise.resolve()
-          resumePromise
-            .then(() => this.voice.preloadClip('online'))
-            .then(() => {
+          resumePromise.then(() => {
+            if (!this.enabled || !this.voiceEnabled || this.ctx !== bootCtx || !this._graphReady) return
+            clearTimeout(this._bootTimer)
+            this._bootTimer = setTimeout(() => {
+              this._bootTimer = null
               if (!this.enabled || !this.voiceEnabled || this.ctx !== bootCtx || !this._graphReady) return
-              clearTimeout(this._bootTimer)
-              this._bootTimer = setTimeout(() => {
-                this._bootTimer = null
-                if (this.enabled && this.voiceEnabled && this.ctx === bootCtx && this._graphReady) {
-                  this.announce('online')
-                }
-              }, 240)
-            })
+              this.voice.preloadClip('online').then(() => {
+                if (!this.enabled || !this.voiceEnabled || this.ctx !== bootCtx || !this._graphReady) return
+                clearTimeout(this._bootTimer)
+                this._bootTimer = setTimeout(() => {
+                  this._bootTimer = null
+                  if (this.enabled && this.voiceEnabled && this.ctx === bootCtx && this._graphReady) {
+                    this.announce('online')
+                  }
+                }, 180)
+              })
+            }, 60)
+          })
         }
       }
     }
@@ -612,11 +618,17 @@ export class FlightAudio {
       [this.buses.ui, 'ui']
     ])
 
-    // Shared stereo white-noise buffer for engine airflow, proximity whoosh, reverser roar, atmo & RCS.
-    this.noise = c.createBuffer(2, Math.max(1, Math.floor(c.sampleRate * 4)), c.sampleRate)
+    // Shared 2 s looped stereo white-noise buffer via xorshift32 (< 1 ms on mobile first-touch wake).
+    this.noise = c.createBuffer(2, Math.max(1, Math.floor(c.sampleRate * 2)), c.sampleRate)
+    let seed = 0x6d2b79f5
     for (let i = 0; i < 2; i++) {
       const data = this.noise.getChannelData(i)
-      for (let j = 0; j < data.length; j++) data[j] = Math.random() * 2 - 1
+      for (let j = 0; j < data.length; j++) {
+        seed ^= seed << 13
+        seed ^= seed >>> 17
+        seed ^= seed << 5
+        data[j] = ((seed >>> 0) * 4.656612873077393e-10) * 2 - 1
+      }
     }
 
     // Attach Electro-Wave Synth-Wave score engine & ARIA-07 voice DSP engine

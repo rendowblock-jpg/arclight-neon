@@ -2,6 +2,7 @@ import { Vector3, Quaternion } from 'three'
 import { WORLD_GRAPH, DURATION, distanceText } from './flight.js'
 import { getStationForSector, resolveEntityWorldPos } from './world/expedition.js'
 import { GCOIN_BEACONS, getEffectiveSiphonRadius, getEffectiveSiphonDuration } from './sim/gcoin.js'
+import { placeStationMarker } from './view/hud-layout.js'
 
 export const $ = s => document.querySelector(s)
 const dom = Object.fromEntries([...document.querySelectorAll('[id]')].map(el => [el.id, el]))
@@ -272,9 +273,56 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
   let lastHint = '', lastTouch = false
   let lastBank = -1, lastCargo = -1, lastMultiplier = -1
   let tape, radar, until = 0, last = 0, lastApproachHtml = ''
+  const safeRectEls = [
+    '#scanner', '#instruments', '#steerPad', '#drivePad', '#rollPad',
+    '[data-hold="ShiftLeft"]', '[data-hold="Space"]',
+    '#actions', 'nav', '#bearing',
+    '#gcoinHud', '#gcoinBankBtn', '#gcoinSiphon',
+    '#contextAction', '#echoBar', '#approachHud'
+  ].map(sel => document.querySelector(sel)).filter(Boolean)
+  let cachedSafeRects = []
+  let safeDirty = true
+  let lastSafeMask = -1
+  let stationSide = 'right'
+  let measuredStationName = ''
+  let stationMetricDirty = true
+  let stationMetric = { fullWidth: 148, fullHeight: 38, compactWidth: 30, compactHeight: 30, pinOffset: 15 }
+
+  function computeSafeMask(W, H) {
+    return (
+      ((W & 0x3fff) << 15) ^ (H & 0x7fff) ^
+      (touch.matches ? 1 : 0) ^
+      (dom.echoBar?.hidden ? 0 : 2) ^
+      (dom.approachHud?.hidden ? 0 : 4) ^
+      (dom.contextAction?.hidden ? 0 : 8) ^
+      (dom.gcoinSiphon?.hidden ? 0 : 16) ^
+      (dom.gcoinBankBtn?.hidden ? 0 : 32) ^
+      (dom.gcoinHud?.hidden ? 0 : 64) ^
+      (dom.gcHoldWrap?.hidden ? 0 : 128)
+    )
+  }
+
+  function refreshSafeRects(W, H) {
+    const mask = computeSafeMask(W, H)
+    if (!safeDirty && mask === lastSafeMask) return
+    safeDirty = false
+    lastSafeMask = mask
+    const next = []
+    for (let i = 0; i < safeRectEls.length; i++) {
+      const el = safeRectEls[i]
+      if (el.hidden) continue
+      const b = el.getBoundingClientRect()
+      if (b.width < 2 || b.height < 2) continue
+      next.push({ left: b.left, top: b.top, right: b.right, bottom: b.bottom })
+    }
+    cachedSafeRects = next
+  }
+
   const resize = () => {
     tape = prepare(dom.tape)
     radar = prepare(dom.radar)
+    safeDirty = true
+    stationMetricDirty = true
   }
   resize()
 
@@ -446,11 +494,63 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
           stScr = projectToScreen(_stationScrPos, scene.camera, W, H)
         }
       }
-      dom.stationMarker.hidden = !stScr
       if (stScr && sectorStation) {
-        dom.stationMarker.style.transform = `translate3d(${Math.round(Math.min(W - 116,stScr.x + 12))}px,${Math.round(stScr.y)}px,0)`
+        const rangeStr = distanceText(stDist)
         text(dom.stName, sectorStation.name)
-        text(dom.stRange, distanceText(stDist))
+        text(dom.stRange, rangeStr)
+        refreshSafeRects(W, H)
+        if (stationMetricDirty || measuredStationName !== sectorStation.name) {
+          const wasHidden = dom.stationMarker.hidden
+          const wasCompact = dom.stationMarker.classList.contains('compact')
+          dom.stationMarker.hidden = false
+          dom.stationMarker.classList.remove('compact')
+          const fw = dom.stationMarker.offsetWidth
+          const fh = dom.stationMarker.offsetHeight
+          const compactSz = touch.matches ? 44 : 30
+          if (fw > 20 && fh > 16) {
+            stationMetric = {
+              fullWidth: fw,
+              fullHeight: fh,
+              compactWidth: compactSz,
+              compactHeight: compactSz,
+              pinOffset: 15
+            }
+            measuredStationName = sectorStation.name
+            stationMetricDirty = false
+          }
+          if (wasCompact) dom.stationMarker.classList.add('compact')
+          if (wasHidden) dom.stationMarker.hidden = true
+        }
+        const placed = placeStationMarker({
+          anchorX: stScr.x,
+          anchorY: stScr.y,
+          viewportWidth: W,
+          viewportHeight: H,
+          fullWidth: stationMetric.fullWidth,
+          fullHeight: stationMetric.fullHeight,
+          compactWidth: stationMetric.compactWidth,
+          compactHeight: stationMetric.compactHeight,
+          pinOffset: stationMetric.pinOffset,
+          safeRects: cachedSafeRects,
+          prevSide: stationSide,
+          hysteresisPx: 14,
+          margin: 6,
+          pad: 4
+        })
+        stationSide = placed.side
+        dom.stationMarker.hidden = !placed.visible
+        if (placed.visible) {
+          const isCompact = placed.mode === 'compact'
+          dom.stationMarker.classList.toggle('compact', isCompact)
+          dom.stationMarker.classList.toggle('side-left', !isCompact && placed.side === 'left')
+          const aria = `${sectorStation.name}, ${rangeStr}. Track station`
+          if (dom.stationMarker.getAttribute('aria-label') !== aria) {
+            dom.stationMarker.setAttribute('aria-label', aria)
+          }
+          dom.stationMarker.style.transform = `translate3d(${Math.round(placed.x)}px,${Math.round(placed.y)}px,0)`
+        }
+      } else {
+        dom.stationMarker.hidden = true
       }
     }
 
