@@ -30,9 +30,11 @@ For a first look, press **J**. The tour visits all three sectors and restores yo
 
 ### Fly with both thumbs
 
-![Left stick steering while the right stick increases throttle](thumbs.webp)
+![Steering and using the independent roll control](thumbs.webp)
 
-Turn the phone sideways. Drag the cyan stick to turn and pitch. Slide the amber stick up or down to adjust throttle. Lift your thumb to hold that setting. Move it sideways to roll. Keep steering with your left hand while moving your right thumb to **Boost** or **Brake**. Brake cuts the throttle. Rest a thumb on the center puck without interrupting autopilot. Move the stick past its neutral zone to take over. Release the cyan stick just before the target reaches the crosshair. Your turn slows quickly while forward flight continues.
+Turn the phone sideways. Rest your left thumb anywhere on the cyan pad. That spot becomes your center. Slide a little to aim, farther to turn quickly. Lift to steady the ship. Touching the pad alone keeps autopilot engaged.
+
+Hold **+** to accelerate or **−** to slow down and reverse. Slide the throttle grip vertically for smaller changes. Release to keep the setting. Use the separate **Roll** bar to bank without changing throttle. Keep steering with your left thumb while you hold **Boost** or **Brake**. Brake cuts the throttle.
 
 ### Collect G Coin
 

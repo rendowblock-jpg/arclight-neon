@@ -1,6 +1,12 @@
-# Arclight · Start from main
+# Arclight · Low-orbit cloud handoff
 
-**18 December 2026 · [Current checkpoint](worklog/2026-12-18-flight-depth.md) · [Full flight brief](handoff/NEON-FLIGHT-2026-12-17.md)**
+**[Start with the unfinished candidate](handoff/NEON-LOW-ORBIT.md)** · [Checks and open issues](worklog/2026-12-18-low-orbit.md) · [Review frames](handoff/orbit/README.md)
+
+Use the branch containing code commit `17c0073`. The main-only instructions below describe the earlier workflow.
+
+## Previous main checkpoint
+
+**18 December 2026 · [Earlier checkpoint](worklog/2026-12-18-flight-depth.md) · [Full flight brief](handoff/NEON-FLIGHT-2026-12-17.md)**
 
 Everything for this handoff travels with the checkout. A fresh cloud workspace can clone [the repository](https://github.com/rendowblock-jpg/arclight-neon) on `main`. For an existing checkout, inspect changes before synchronizing.
 

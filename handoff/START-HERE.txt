@@ -1,5 +1,5 @@
-ARCLIGHT / 18 DECEMBER 2026 / NEON
+Neon, resume Arclight in rendowblock-jpg/arclight-neon from origin/codex/low-orbit-flight. Fetch that branch even if the workspace opens on main. Preserve local work and confirm 17c007372f4dcb86346f61e805df0b46ebb19ef3 is an ancestor. Read handoff/NEON-LOW-ORBIT.md, worklog/2026-12-18-low-orbit.md and handoff/orbit/README.md. The branch contains source, both builds, tests and captures. No zip needed.
 
-Start from origin/main. Read START-HERE.md, AGENTS.md, worklog/2026-12-18-flight-depth.md and guide/FLIGHT.md. Compare the installed pack with arclight-neon-bbfb9a06b6da. Both release bundles are tracked. Verify them before rebuilding. The old draft patches and clips are historical.
+Reproduce the station/radar overlap, stalls and remaining planet artifacts. Fix, inspect at speed with game audio, measure before and after, update both packages and docs and return a verified candidate with CI. Preserve the 120 Hz simulation. Distinguish cloud, emulated and physical hardware. Keep Cloudflare unchanged pending owner review.
 
-Test both thumbs during collection and a gate approach, verify the map after pinch and cancel, bank a pickup and restart offline. Confirm thermal performance on physical phones. Measure before tuning and preserve the deterministic 120 Hz simulation. Avoid replaying the old handoff. The previous production fallback is arclight-neon-f4ba101a52f8.
+https://github.com/rendowblock-jpg/arclight-neon/blob/codex/low-orbit-flight/handoff/NEON-LOW-ORBIT.md

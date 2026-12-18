@@ -1,0 +1,128 @@
+{
+  "file": "review/neon-3633554.html",
+  "sha256": "e387b9d4fa00481d7d0b8384f65b9af9bf1b94201991d203d388930494c36183",
+  "bytes": 15424194,
+  "channel": "chrome",
+  "version": "158.0.8127.108",
+  "headless": true,
+  "cpu": "Intel(R) Core(TM) i5-8350U CPU @ 1.70GHz",
+  "os": "win32 10.0.26300",
+  "viewport": [
+    844,
+    390
+  ],
+  "dpr": 3,
+  "phoneEmulation": true,
+  "graphics": {
+    "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 620 (0x00005917) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "maxTextureSize": 16384
+  },
+  "readyMs": 16832,
+  "route": "J one complete cinematic circuit",
+  "sectors": [
+    {
+      "name": "Vesper Drift",
+      "frame": 827
+    },
+    {
+      "name": "Umbra Expanse",
+      "frame": 1887
+    },
+    {
+      "name": "Kepler Reach",
+      "frame": 2753
+    }
+  ],
+  "intervals": 2783,
+  "elapsedMs": 50751,
+  "fps": 54.84,
+  "intervalsMs": {
+    "p50": 16.7,
+    "p95": 33.3,
+    "p99": 33.6,
+    "max": 149.8,
+    "over34": 12,
+    "over50": 4
+  },
+  "changes": [
+    [
+      0,
+      "1577x728"
+    ],
+    [
+      80,
+      "1451x670"
+    ],
+    [
+      542,
+      "1325x612"
+    ],
+    [
+      1543,
+      "1419x656"
+    ],
+    [
+      2449,
+      "1325x612"
+    ]
+  ],
+  "httpAttempts": 0,
+  "errors": [],
+  "warnings": [],
+  "metric": "requestAnimationFrame intervals, not GPU or presentation timestamps",
+  "tier": "compat",
+  "programs": [
+    [
+      0,
+      115
+    ]
+  ],
+  "maxCalls": 47,
+  "stalls": [
+    [
+      2,
+      149.8
+    ],
+    [
+      98,
+      66.6
+    ],
+    [
+      543,
+      66.6
+    ],
+    [
+      2757,
+      100
+    ]
+  ],
+  "transits": [
+    {
+      "start": 669,
+      "end": 827,
+      "arrivalMaxMs": 33.4,
+      "arrivalOver34": 0,
+      "frames": 158,
+      "p95Ms": 16.8,
+      "maxMs": 33.4
+    },
+    {
+      "start": 1734,
+      "end": 1887,
+      "arrivalMaxMs": 16.8,
+      "arrivalOver34": 0,
+      "frames": 153,
+      "p95Ms": 17,
+      "maxMs": 33.5
+    },
+    {
+      "start": 2596,
+      "end": 2753,
+      "arrivalMaxMs": 100,
+      "arrivalOver34": 2,
+      "frames": 157,
+      "p95Ms": 16.8,
+      "maxMs": 33.3
+    }
+  ]
+}
