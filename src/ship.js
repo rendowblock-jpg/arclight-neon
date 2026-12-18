@@ -1674,7 +1674,12 @@ export function createShip(craft = getCraft()) {
     uniforms.reverser.value = brakeLoad * Math.max(0, Math.min(1, (brakeOpen - 0.10) / 0.65))
 
     const effectivePower = throttle01 * (1 - 0.75 * uniforms.choke.value)
-    if (extras.planet && extras.lightState) {
+    if (extras.bodyReflection && extras.lightState) {
+      const br = extras.bodyReflection
+      reflection.bodyDisc.value.set(br.direction.x, br.direction.y, br.direction.z, br.angularCosine)
+      reflection.planetLight.value.copy(br.bounceColor)
+        .multiplyScalar((.55 + .95 * br.angularSine) * (1 - .76 * extras.lightState.eclipse))
+    } else if (extras.planet && extras.lightState) {
       const body=extras.planet
       bodyDirection.subVectors(body.center,group.position)
       const dist=Math.max(1,bodyDirection.length())

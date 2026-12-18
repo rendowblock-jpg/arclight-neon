@@ -14,7 +14,7 @@ export function createFrameBudget() {
 
   function sample(frameMs, now, scene, touch) {
     const scale = scene.quality
-    if (now < holdUntil || frameMs <= 0) return scale
+    if (!Number.isFinite(frameMs) || !Number.isFinite(now) || now < holdUntil || frameMs <= 0) return scale
     const compat = scene.tier === 'compat'
     count++
     elapsed += Math.min(80, frameMs)

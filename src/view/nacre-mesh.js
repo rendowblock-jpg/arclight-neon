@@ -2211,10 +2211,14 @@ export function createNacreWorld(scene) {
 
   const surfaceGeometry = faceMeshes.map(mesh => mesh.geometry)
   let orbital = false
+  let clutterVisible = false
   const { structMesh, glowMesh } = buildSurfaceLandmarks(contact, contactAxis)
+  structMesh.frustumCulled = true
+  glowMesh.frustumCulled = true
   bodyGroup.add(structMesh, glowMesh)
 
   const clutter = createNearSurfaceClutterPool()
+  clutter.mesh.visible = false
   bodyGroup.add(clutter.mesh)
 
   const dust = createDustPool()
@@ -2307,6 +2311,8 @@ export function createNacreWorld(scene) {
     glowMesh.material.uniforms.uTime.value = time
     glowMesh.material.uniforms.uSurfaceGuide.value = nacreState?.surfaceGuide ? 1 : 0
     glowMesh.material.uniforms.uBasinGuide.value = nacreState?.basinReturn ? 1 : 0
+    structMesh.visible = !orbital
+    glowMesh.visible = !orbital || Boolean(nacreState?.surfaceGuide || nacreState?.basinReturn || echoBlend > 0.05)
 
     if (pose && pose.pos && pose.q) {
       const hl = Number.isFinite(pose.headlight) ? pose.headlight : (nacreState?.headlight || 0)
@@ -2332,6 +2338,11 @@ export function createNacreWorld(scene) {
 
     if (pose && pose.pos) {
       const distFromCenter = pose.pos.distanceTo(NACRE_CENTER)
+      const nearClutter = distFromCenter < (clutterVisible ? NACRE_RADIUS + 1950 : NACRE_RADIUS + 1750)
+      if (nearClutter !== clutterVisible) {
+        clutterVisible = nearClutter
+        clutter.mesh.visible = clutterVisible
+      }
       if (distFromCenter < NACRE_RADIUS + 920) {
         sectorToNacreLocal(pose.pos, time, _vLocalShip)
         const rShip = _vLocalShip.length() || 1
@@ -2378,6 +2389,8 @@ export function createNacreWorld(scene) {
         clutter.updateClutter(_vSurfLocal, _vDir, 9999, time)
       }
     } else {
+      clutterVisible = false
+      clutter.mesh.visible = false
       clutter.updateClutter(_vSurfLocal, _vDir, 9999, time)
     }
 

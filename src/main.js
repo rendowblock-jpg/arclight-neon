@@ -252,6 +252,15 @@ function checkpointSave(reason = 'manual') {
   })
 }
 
+let arrivalSaveTimer = 0
+function scheduleArrivalCheckpoint() {
+  clearTimeout(arrivalSaveTimer)
+  arrivalSaveTimer = setTimeout(() => {
+    arrivalSaveTimer = 0
+    if (!tour) checkpointSave('arrival').catch(() => {})
+  }, 180)
+}
+
 const frameBudget = createFrameBudget()
 const intervalRing = []
 let telemetryDue = 0
@@ -299,11 +308,13 @@ function stopTour(restoreVoyage = true) {
   scene.orbitY = 0
   if (restoreVoyage && saved.voyage) {
     flight.restoreState(saved.voyage)
+    scene.rig?.reset?.()
     clock.snap()
   } else if (flight.auto) {
     flight.autopilot(false)
     flight.throttle = 0
   }
+  holdAdaptiveScale(1200)
 }
 
 function startTour() {
@@ -1073,7 +1084,7 @@ function frame(now) {
   if (wasWarp && !flight.jump) {
     holdAdaptiveScale(1200)
     if (!flight.autoGoal) hud.notice('Arrival  ·  ' + worlds[flight.sector].name)
-    if (!tour) checkpointSave('arrival').catch(() => {})
+    if (!tour) scheduleArrivalCheckpoint()
   }
 
   if (tour) {
@@ -1218,6 +1229,7 @@ async function launch() {
     onResize: (() => {
       let resizeRaf = 0
       return () => {
+        holdAdaptiveScale(1200)
         if (resizeRaf) return
         resizeRaf = requestAnimationFrame(() => {
           resizeRaf = 0

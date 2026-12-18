@@ -208,6 +208,57 @@ try {
   }
   console.log('Touch map, journal, pause, hangar and steering in 03, 12 and 07 passed')
 
+  // Sweep the camera across Meridian Station on narrow landscape viewports so
+  // #stationMarker sweeps past #scanner and touch controls with zero overlap.
+  for (const [w, h] of [[760, 277], [844, 390]]) {
+    await page.setViewportSize({ width: w, height: h })
+    await page.waitForFunction(([W, H]) => innerWidth === W && innerHeight === H, [w, h])
+    const arcIssues = await page.evaluate(async () => {
+      const q = window.__ARCLIGHT_QA__
+      const waitDraws = count => new Promise(res => {
+        let seen = 0
+        const orig = q.scene.draw
+        q.scene.draw = function(...a) {
+          const r = orig.apply(this, a)
+          if (++seen >= count) { q.scene.draw = orig; res() }
+          return r
+        }
+      })
+      const st = q.flight.pos.clone().set(-3360, 1460, -7940)
+      const baseDir = st.clone().normalize()
+      const right = baseDir.clone().cross({ x: 0, y: 1, z: 0 }).normalize()
+      const up = right.clone().cross(baseDir).normalize()
+      const safeSelectors = ['#scanner', '#instruments', '#steerPad', '#drivePad', '#rollPad', '#actions', 'nav', '[data-hold="ShiftLeft"]', '[data-hold="Space"]']
+      const issues = []
+      let sawRight = 0, sawLeft = 0, sawHidden = 0
+      for (const yaw of [-1.05, -0.82, 0, 0.65, 0.78, 1.05]) {
+        const look = baseDir.clone().addScaledVector(right, yaw).addScaledVector(up, 0.24).normalize().multiplyScalar(5000)
+        q.teleport(0, [0, 0, 0], look.toArray())
+        await waitDraws(2)
+        const m = document.querySelector('#stationMarker')
+        if (!m || m.hidden) { sawHidden++; continue }
+        if (m.classList.contains('side-left')) sawLeft++
+        else if (!m.classList.contains('compact')) sawRight++
+        const mb = m.getBoundingClientRect()
+        if (mb.width < 1 || mb.height < 1) continue
+        for (const sel of safeSelectors) {
+          const el = document.querySelector(sel)
+          if (!el || el.hidden) continue
+          const ob = el.getBoundingClientRect()
+          if (ob.width < 1 || ob.height < 1) continue
+          if (Math.min(mb.right, ob.right) - Math.max(mb.left, ob.left) > 1 &&
+              Math.min(mb.bottom, ob.bottom) - Math.max(mb.top, ob.top) > 1) {
+            issues.push(`yaw ${yaw} #stationMarker overlaps ${sel}`)
+          }
+        }
+      }
+      return { sawRight, sawLeft, sawHidden, issues }
+    })
+    assert.ok(arcIssues.sawRight + arcIssues.sawLeft > 0, w + 'x' + h + ' station marker sweep saw no visible station')
+    assert.deepEqual(arcIssues.issues, [], w + 'x' + h + ' station marker overlapped HUD controls')
+  }
+  console.log('Station marker arc clearance passed at 760x277 and 844x390')
+
   // Start close to Rim so the real touch actions can engage landing assist and Echo.
   await page.setViewportSize({ width: 760, height: 277 })
   await page.evaluate(({ sector, center }) => {

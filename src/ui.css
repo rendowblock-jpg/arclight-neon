@@ -220,7 +220,11 @@ p{color:var(--secondary);line-height:1.55}
 #assistBadge{margin-left:auto;font:600 9.5px Mono;letter-spacing:.1em;padding:2px 6px;border-radius:4px;border:1px solid #73e7ff44;color:#8ee8ff;background:#071b2b99}
 #assistBadge.drift{border-color:#ffb35788;color:var(--amber);background:#2b1a0799}
 .meter i.braking{background:#ff7c52}
-#stationMarker{position:fixed;left:0;top:0;display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:7px;background:rgba(5,13,24,.82);border:1px solid rgba(99,242,184,.48);box-shadow:0 3px 12px rgba(0,0,0,.48);color:#e9fff6;font:600 10.5px/1.15 Mono,'IBM Plex Mono',monospace;letter-spacing:.06em;pointer-events:auto;cursor:pointer;transform:translate(-50%,-50%);transition:border-color .16s,background .16s;z-index:11}
+#stationMarker{position:fixed;left:0;top:0;display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:7px;background:rgba(5,13,24,.82);border:1px solid rgba(99,242,184,.48);box-shadow:0 3px 12px rgba(0,0,0,.48);color:#e9fff6;font:600 10.5px/1.15 Mono,'IBM Plex Mono',monospace;letter-spacing:.06em;pointer-events:auto;cursor:pointer;transition:border-color .16s,background .16s;z-index:11}
+#stationMarker.side-left{flex-direction:row-reverse}
+#stationMarker.side-left .st-tag{align-items:flex-end;text-align:right}
+#stationMarker.compact{width:30px;height:30px;padding:0;justify-content:center;gap:0}
+#stationMarker.compact .st-tag{display:none}
 #stationMarker:hover{border-color:#58e09ecc;background:#072230bb}
 .st-sq{width:11px;height:11px;border:1.8px solid #58e09e;box-shadow:0 0 8px #58e09e55;flex-shrink:0}
 .st-tag{display:flex;flex-direction:column;align-items:flex-start;gap:1px;white-space:nowrap}
@@ -459,6 +463,7 @@ a{color:#c9def4}
   #hud #gcoinBankBtn{min-height:44px;gap:4px;font-size:10px;padding:5px;animation:none}
   #hud :is(#stationMarker,#tag,#beacon,#edge){min-height:44px;min-width:44px}
   #hud #stationMarker{z-index:1}
+  #hud #stationMarker.compact{width:44px;height:44px}
   #hud #approachHud,#hud #echoBar,#hud #captions,#hud #notice{z-index:3}
   #hud:has(#gcoinBankBtn:not([hidden])) #gcoinHud{display:none}
   #hud #captions .cap-line{line-height:1.25;font-size:12px;overflow-wrap:anywhere}
