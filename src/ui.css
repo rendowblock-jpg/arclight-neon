@@ -468,10 +468,9 @@ a{color:#c9def4}
    a permanent slot between the speed readout and radar above both thumb rows. */
 @media (pointer:coarse){
   #hud #instruments{text-shadow:0 1px 4px rgba(0,6,16,.96),0 0 10px rgba(0,6,16,.78)}
-  #hud #instruments .readout i{background:rgba(5,16,30,.72);box-shadow:0 0 8px rgba(105,222,255,.22)}
-  #hud .thumb{
-    border-color:color-mix(in srgb,var(--ink) 68%,transparent);
-    box-shadow:0 4px 16px rgba(0,0,0,.55),inset 0 1px 6px rgba(202,242,255,.28)
+  #hud #instruments .meter{
+    height:5px;background:#48607ec9;
+    mask-image:repeating-linear-gradient(to right,#000 0,#000 calc(10% - 1px),transparent calc(10% - 1px),transparent 10%)
   }
 }
 @media (pointer:coarse) and (orientation:portrait){
@@ -655,48 +654,73 @@ a{color:#c9def4}
 /* Flight deck. Touch positions use the same safe insets as the flight cards. */
 #actions svg{display:none}
 @media (pointer:coarse){
-  #hud{--dial:clamp(96px,min(14vw,36dvh),122px);--deck:var(--base)}
-  #hud #touch{display:block;position:absolute;inset:0;width:auto;max-width:none;pointer-events:none;margin:0;transform:none}
-  #hud .thumb{
-    --ink:#8eeaff;position:absolute;bottom:var(--deck);width:var(--dial);aspect-ratio:1;
-    border:1px solid color-mix(in srgb,var(--ink) 57%,transparent);border-radius:50%;
-    display:grid;place-items:center;color:var(--ink);pointer-events:auto;touch-action:none;
-    background:radial-gradient(circle,#061524b8 30%,#08182cb0 57%,#43668666 60%,#091522ca 62%);
-    box-shadow:0 3px 12px #0006,inset 0 1px 4px #caf2ff35;user-select:none
+  #hud{--dial:clamp(96px,min(14vw,36dvh),122px);--deck:var(--base);--actions:clamp(202px,30vw,268px)}
+  #hud #touch{
+    --lever:clamp(54px,7.6vw,64px);--key:clamp(46px,6.7vw,60px);--row:calc((var(--dial) - 6px) / 2);
+    --grip:max(var(--starboard),18px);--aux:calc(var(--grip) + var(--lever) + 6px);
+    display:block;position:absolute;inset:0;width:auto;max-width:none;pointer-events:none;margin:0;transform:none;
+    -webkit-touch-callout:none
   }
-  #hud #steerPad{left:var(--port)}
-  #hud #drivePad{right:var(--starboard);--ink:#ffc47a}
-  #hud .thumb:before{content:"";position:absolute;inset:3%;border:1px dashed currentColor;border-radius:50%;opacity:.35}
+  body.photo #hud #touch{display:none}
+  #hud .thumb{
+    --ink:#8eeaff;position:absolute;bottom:var(--deck);height:var(--dial);
+    border:1px solid #95dfff8a;border-radius:14px;
+    display:grid;place-items:center;color:var(--ink);pointer-events:auto;touch-action:none;
+    background:linear-gradient(#14283fde,#06121de0);
+    box-shadow:0 3px 12px #0007,inset 0 1px 4px #caf2ff35
+  }
+  #hud #steerPad{
+    left:var(--port);width:var(--dial);border-radius:50%;
+    background:radial-gradient(circle,#061524b8 30%,#08182cb0 57%,#43668666 60%,#091522ca 62%)
+  }
   #hud .thumb>*{pointer-events:none;position:absolute}
-  #hud .thumb>svg{width:100%;height:100%}
-  #hud .thumb span{font:600 17px Mono}
+  #hud #steerPad>svg{width:100%;height:100%}
+  #hud #drivePad{right:var(--grip);width:var(--lever);--ink:#ffc47a;border-color:#ffc47ab8}
+  #hud #drivePad:before{
+    content:"";position:absolute;inset:24% 7%;opacity:.44;
+    background:repeating-linear-gradient(currentColor 0 1px,transparent 1px 12%) left center/4px 100% no-repeat,
+               repeating-linear-gradient(currentColor 0 1px,transparent 1px 12%) right center/4px 100% no-repeat
+  }
+  #hud #rollPad{
+    right:var(--aux);width:calc(2 * var(--key) + 6px);
+    height:var(--row);bottom:calc(var(--deck) + var(--row) + 6px)
+  }
+  #hud #rollPad>svg{width:20px;height:20px;left:7%}
+  #hud #rollPad>svg+svg{left:auto;right:7%;transform:scaleX(-1)}
+  #hud .thumb span{font:600 21px/1 Mono}
   #hud .thumb [data-hold=KeyW]{top:5%}
   #hud .thumb [data-hold=KeyS]{bottom:5%}
-  #hud .thumb i{width:42%;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;
+  #hud .thumb i{width:32%;height:64%;border-radius:8px;display:grid;place-items:center;
+    font:600 10px/1 Mono;letter-spacing:.025em;
     background:linear-gradient(155deg,#40576b,#172639 55%,#0a1420);border:1px solid currentColor;
     box-shadow:0 3px 8px #000b,inset 0 2px 4px #ffffff35}
+  #hud #steerPad i{width:40%;height:40%;border-radius:50%}
+  #hud #drivePad i{width:68%;height:30%}
+  #hud .thumb.engaged{border-color:currentColor}
+  #hud #rollPad.engaged>svg,#hud #drivePad.engaged>span{opacity:.45}
   #hud .thumb.engaged i{box-shadow:0 0 14px currentColor,inset 0 1px 5px #fff7}
   #hud :is(#touch,#actions) svg{display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
   #hud .thumb i svg{width:52%;height:52%}
   #hud #touch button,#hud #actions button{display:flex;flex-direction:column;gap:2px;font:600 10px Sans;letter-spacing:.02em;
     border-radius:12px;background:linear-gradient(#14283fdb,#06121ddd);border-color:#b9e2ff55}
   #hud :is(#touch,#actions) button svg{width:18px;height:18px}
-  #hud #actions{left:50%;transform:translateX(-50%);bottom:var(--base);width:clamp(202px,30vw,268px);right:auto}
-  #hud #touch button{position:absolute;bottom:var(--deck);height:44px;width:clamp(46px,7vw,62px);
-    right:calc(var(--starboard) + var(--dial) + 10px);border-color:currentColor}
-  #hud #touch [data-hold=ShiftLeft]{bottom:calc(var(--deck) + 50px)}
+  #hud #actions{left:50%;transform:translateX(-50%);bottom:var(--base);width:var(--actions);right:auto}
+  #hud #touch button{position:absolute;bottom:var(--deck);height:var(--row);width:var(--key);
+    right:var(--aux);border-color:currentColor}
+  #hud #touch [data-hold=ShiftLeft]{right:calc(var(--aux) + var(--key) + 6px)}
   #hud #touch button.engaged{background:#ecfaff;color:#07223a;box-shadow:0 0 14px #8ae8ffaa}
 }
 @media (pointer:coarse) and (orientation:landscape){
   #hud #scanner{left:calc(var(--port) + var(--dial) + 32px);bottom:calc(var(--base) + 78px);width:clamp(51px,18dvh,72px)}
-  #hud #instruments{left:calc(var(--port) + var(--dial) + 10px);bottom:var(--base);width:min(140px,17vw)}
+  #hud #instruments{left:calc(var(--port) + var(--dial) + 10px);bottom:var(--base);
+    width:min(140px,17vw,calc((100vw - var(--actions)) / 2 - var(--port) - var(--dial) - 16px))}
   #hud #instruments .mode svg,#hud #assistBadge{display:none}
   #hud #contextAction{bottom:calc(var(--deck) + var(--dial) + 4px);width:min(240px,32vw);padding:3px}
   #hud #approachHud,#hud #echoBar{top:calc(var(--roof) + 46px)}
   #hud .readout{grid-template-columns:4.9em 1fr 2.7em}
 }
 @media (pointer:coarse) and (orientation:portrait){
-  #hud{--dial:clamp(88px,27vw,118px);--deck:calc(var(--base) + 54px)}
+  #hud{--dial:clamp(94px,27vw,118px);--deck:calc(var(--base) + 54px)}
   #hud #instruments,#hud #scanner{bottom:calc(var(--deck) + var(--dial) + 12px)}
   #hud #contextAction{bottom:calc(var(--deck) + var(--dial) + 18px)}
   #hud #actions{width:min(95vw,350px)}

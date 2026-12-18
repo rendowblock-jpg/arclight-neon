@@ -52,6 +52,7 @@ function detectGpuClass(gl) {
 }
 
 export async function createScene(canvas, flight, graph = WORLD_GRAPH, options = {}) {
+  const touchDisplay = window.matchMedia('(pointer: coarse)')
   const renderer = new T.WebGLRenderer({ canvas, alpha: false, antialias: true, powerPreference: 'high-performance' })
   const gpuClass = detectGpuClass(renderer.getContext())
   const isSoftwareGl = gpuClass === 'software'
@@ -60,7 +61,7 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
 
   const lighting = createLightingRig(scene, renderer)
   await loadPBRTextures(renderer, PBR_URLS)
-  const sky = await createSky(scene, renderer)
+  const sky = await createSky(scene, renderer, touchDisplay.matches)
   const planets = createPlanets(scene, sky.textures)
   sky.setLattice(planets.lattice)
   const field = createField(scene)
@@ -92,7 +93,6 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
   scene.add(exchange.group)
   const trafficPool = createTrafficPool(4)
   const orbitalPair = createOrbitalPair()
-  const touchDisplay = window.matchMedia('(pointer: coarse)')
   scene.add(trafficPool.group)
 
   // Depth-tested Echo cyberspace layer & continuous Nacre spherical terrain world
@@ -287,7 +287,6 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     _rigEnv.dustIntensity = mission?.nacre?.dustIntensity || 0
     _rigEnv.gearCompression = mission?.nacre?.gearCompression || 0
     const { fp, bob } = rig.update(pose, time, dt, innerWidth, innerHeight, _rigEnv)
-    camera.updateMatrixWorld()
 
     // Update living scheduled orbital traffic aligned to current camera
     if (mission?.traffic) {

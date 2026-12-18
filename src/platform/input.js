@@ -1,5 +1,5 @@
 import { clamp } from '../flight.js'
-import { bindTouchDeck } from './touch.js'
+import { bindTouchDeck, isPalm, steerTouch } from './touch.js'
 
 const ACTION_KEYS = {
   KeyF: 'pilot',
@@ -61,6 +61,7 @@ export function createInputController({
 }) {
   const keys = new Set()
   const pointer = { id: null, x: 0, y: 0, yaw: 0, pitch: 0, look: false }
+  const drag = { x: 0, y: 0 }
   const prevPadButtons = new Set()
   const stickKnob = stickEl?.querySelector('i')
   let deck, lastTouch = false
@@ -203,6 +204,8 @@ export function createInputController({
 
     window.addEventListener('keyup', ev => keys.delete(ev.code))
     window.addEventListener('blur', release)
+    window.addEventListener('pagehide', release)
+    window.screen?.orientation?.addEventListener('change', release)
     window.addEventListener('gamepaddisconnected', () => {
       prevPadButtons.clear()
       release()
@@ -212,7 +215,6 @@ export function createInputController({
       onVisibilityChange(document.hidden)
     })
     let deckWidth = innerWidth, portrait = innerHeight > innerWidth
-    let resizeFrame = 0
     const resized = () => {
       // A rotating screen invalidates both pad centers and canvas drag origins.
       if (Math.abs(innerWidth - deckWidth) > 12 || portrait !== (innerHeight > innerWidth)) {
@@ -221,10 +223,8 @@ export function createInputController({
         deckWidth = innerWidth
         portrait = innerHeight > innerWidth
       }
-      if (!resizeFrame) resizeFrame = requestAnimationFrame(() => {
-        resizeFrame = 0
-        onResize()
-      })
+      // main.js coalesces viewport and window changes in one animation frame.
+      onResize()
     }
     window.addEventListener('resize', resized)
     window.visualViewport?.addEventListener('resize', resized)
@@ -238,12 +238,12 @@ export function createInputController({
     }, { passive: false })
 
     canvas.addEventListener('pointerdown', ev => {
-      if (pointer.id !== null || isBlocked() || isJumping()) return
+      if (pointer.id !== null || isBlocked() || isJumping() || isPalm(ev)) return
+      if (ev.pointerType === 'touch' && deck?.steer.active) return
+      try { canvas.setPointerCapture(ev.pointerId) } catch { return }
       lastTouch = ev.pointerType === 'touch'
-      if (lastTouch && (deck?.steer.active || deck?.drive.active)) return
       onWake()
       onManualTakeover()
-      canvas.setPointerCapture(ev.pointerId)
       pointer.id = ev.pointerId
       pointer.x = ev.clientX
       pointer.y = ev.clientY
@@ -257,14 +257,21 @@ export function createInputController({
 
     canvas.addEventListener('pointermove', ev => {
       if (ev.pointerId !== pointer.id) return
+      if (isPalm(ev) || isBlocked() || isJumping()) return endDrag(ev)
       const x = ev.clientX - pointer.x
       const y = ev.clientY - pointer.y
       if (pointer.look) {
         onLookDelta(-x * 0.009, clamp(-y * 0.007, -1.04, 1.04))
       } else {
-        const mag = Math.max(66, Math.hypot(x, y))
-        pointer.yaw = x / mag
-        pointer.pitch = -y / mag
+        if (ev.pointerType === 'touch') {
+          steerTouch(drag, x, -y)
+          pointer.yaw = drag.x
+          pointer.pitch = drag.y
+        } else {
+          const mag = Math.max(66, Math.hypot(x, y))
+          pointer.yaw = x / mag
+          pointer.pitch = -y / mag
+        }
         if (stickKnob) {
           stickKnob.style.transform = `translate(${pointer.yaw * 64}px,${-pointer.pitch * 64}px)`
         }
@@ -285,9 +292,11 @@ export function createInputController({
     const touch = document.getElementById('touch')
     if (touch) deck = bindTouchDeck(touch, {
       blocked: () => isBlocked() || isJumping(),
+      onSteerStart: () => {
+        if (pointer.id !== null && !pointer.look) endDrag()
+      },
       takeover: () => {
         lastTouch = true
-        if (pointer.id !== null && !pointer.look) endDrag()
         onWake()
         onManualTakeover()
       },

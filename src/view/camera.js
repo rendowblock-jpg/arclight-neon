@@ -6,12 +6,25 @@ const _local = new T.Quaternion()
 const _orient = new T.Quaternion()
 const _euler = new T.Euler(0, 0, 0, 'YXZ')
 
+// Exact exponential follower for a target moving linearly between samples.
+// Using only the end sample overstates a turn or boost during a missed frame.
+function track(value, previous, target, rate, dt) {
+  const u = rate * dt
+  const gain = -Math.expm1(-u)
+  return value + (previous - value) * gain + (target - previous) * (1 - gain / u)
+}
+
 /**
  * Spring-damped dynamic chase & cockpit head-inertia camera controller.
  * At rest (speed === 0, rate === 0), offsets are exact zero so the canonical
  * opening sunrise composition matches guide/kepler.png pixel-for-pixel.
  */
 export function createCameraRig(camera) {
+  const frame = { far: false, fp: false, bob: 0, portrait: 0 }
+  const previous = { lagX: 0, lagY: 0, lagZ: 0, headX: 0, headY: 0, headZ: 0, yaw: 0, pitch: 0, fov: 0 }
+  let primed = false
+  let lastSector
+  let dynamicFov = 0
   const rig = {
     view: 0, // 0: Chase, 1: Wide, 2: Cockpit
     orbitX: 0,
@@ -33,12 +46,18 @@ export function createCameraRig(camera) {
     thumpY: 0
   }
 
-  rig.reset = () => {
-    rig.orbitX = rig.orbitY = 0
+  function clearMotion() {
     rig.lagX = rig.lagY = rig.lagZ = 0
     rig.headX = rig.headY = rig.headZ = 0
     rig.headYaw = rig.headPitch = 0
     rig.prevSpeed = rig.accelKick = rig.prevComp = rig.thumpY = 0
+    dynamicFov = 0
+  }
+
+  rig.reset = () => {
+    primed = false
+    rig.orbitX = rig.orbitY = 0
+    clearMotion()
     camera.fov = 52
   }
 
@@ -53,22 +72,21 @@ export function createCameraRig(camera) {
     const zoom = clamp(1.56 / camera.aspect, 1, 1.55) - portrait * 0.24
 
     const compNow = env?.gearCompression || 0
-    if (dt > 0) {
+    // Handovers replace the ship velocity at the centre of a gate. They
+    // must not read as a brake impulse. A resumed tab can also have dt=0.
+    if (!motion) clearMotion()
+    if (primed && motion && pose.sector === lastSector && dt > 0) {
       const accelRaw = clamp((speed - rig.prevSpeed) / (dt * 420), -1.4, 1.4)
-      rig.accelKick = damp(rig.accelKick, motion * accelRaw, 5.2, dt)
-      rig.prevSpeed = speed
+      rig.accelKick = damp(rig.accelKick, accelRaw, 5.2, dt)
       const compDelta = Math.max(0, compNow - rig.prevComp)
       if (compDelta > 0.015) {
-        rig.thumpY = clamp(rig.thumpY - motion * compDelta * 0.72, -0.65, 0)
+        rig.thumpY = clamp(rig.thumpY - compDelta * 0.72, -0.65, 0)
       }
       rig.thumpY = damp(rig.thumpY, 0, 7.5, dt)
-      rig.prevComp = compNow
-    } else {
-      rig.prevSpeed = speed
-      rig.accelKick = 0
-      rig.prevComp = compNow
-      rig.thumpY = 0
     }
+    rig.prevSpeed = speed
+    rig.prevComp = compNow
+    lastSector = pose.sector
 
     // Dynamic chase spring: ship shifts subtly into turns and compresses/pulls back on boost, accel kick & brake.
     const speedFactor = clamp(speed / 680)
@@ -87,19 +105,30 @@ export function createCameraRig(camera) {
     const targetHeadYaw = motion * clamp(rate.y * 0.04, -0.055, 0.055)
     const targetHeadPitch = motion * clamp(rate.x * 0.03 - brakeKinetic * 0.018, -0.045, 0.045)
 
-    if (dt > 0) {
-      rig.lagX = damp(rig.lagX, targetLagX, 4.6, dt)
-      rig.lagY = damp(rig.lagY, targetLagY, 4.6, dt)
-      rig.lagZ = damp(rig.lagZ, targetLagZ, 3.8, dt)
-      rig.headX = damp(rig.headX, targetHeadX, 6.5, dt)
-      rig.headY = damp(rig.headY, targetHeadY, 6.5, dt)
-      rig.headZ = damp(rig.headZ, targetHeadZ, 5.5, dt)
-      rig.headYaw = damp(rig.headYaw, targetHeadYaw, 5.5, dt)
-      rig.headPitch = damp(rig.headPitch, targetHeadPitch, 5.5, dt)
-    } else {
-      rig.lagX = rig.lagY = rig.lagZ = 0
-      rig.headX = rig.headY = rig.headZ = rig.headYaw = rig.headPitch = 0
+    const targetFov = motion * (boost * 9.5 + warp * (20 - 13 * portrait) - brakeKinetic * 3.8)
+    if (!primed) {
+      dynamicFov = targetFov
+      primed = true
+    } else if (motion && dt > 0) {
+      rig.lagX = track(rig.lagX, previous.lagX, targetLagX, 4.6, dt)
+      rig.lagY = track(rig.lagY, previous.lagY, targetLagY, 4.6, dt)
+      rig.lagZ = track(rig.lagZ, previous.lagZ, targetLagZ, 3.8, dt)
+      rig.headX = track(rig.headX, previous.headX, targetHeadX, 6.5, dt)
+      rig.headY = track(rig.headY, previous.headY, targetHeadY, 6.5, dt)
+      rig.headZ = track(rig.headZ, previous.headZ, targetHeadZ, 5.5, dt)
+      rig.headYaw = track(rig.headYaw, previous.yaw, targetHeadYaw, 5.5, dt)
+      rig.headPitch = track(rig.headPitch, previous.pitch, targetHeadPitch, 5.5, dt)
+      dynamicFov = track(dynamicFov, previous.fov, targetFov, 5, dt)
     }
+    previous.lagX = targetLagX
+    previous.lagY = targetLagY
+    previous.lagZ = targetLagZ
+    previous.headX = targetHeadX
+    previous.headY = targetHeadY
+    previous.headZ = targetHeadZ
+    previous.yaw = targetHeadYaw
+    previous.pitch = targetHeadPitch
+    previous.fov = targetFov
 
     _orient.copy(q).multiply(_local.setFromEuler(_euler.set(rig.orbitY, rig.orbitX, 0)))
 
@@ -140,11 +169,15 @@ export function createCameraRig(camera) {
       ))
     )
 
-    const fov = 52 + portrait * 38 + motion * (boost * 9.5 + warp * (20 - 13 * portrait) - brakeKinetic * 3.8)
-    camera.fov = dt ? damp(camera.fov, fov, 5, dt) : fov
+    // Reframe immediately on rotation. Only propulsion and warp change over time.
+    camera.fov = 52 + portrait * 38 + dynamicFov
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
-    return { far, fp, bob, portrait }
+    frame.far = far
+    frame.fp = fp
+    frame.bob = bob
+    frame.portrait = portrait
+    return frame
   }
 
   return rig

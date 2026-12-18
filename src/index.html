@@ -108,15 +108,23 @@
   </div>
   <div id="scanner"><canvas id="radar"></canvas><span id="scale">10 km</span></div>
   <div id="touch">
-    <div class="thumb" id="steerPad" role="group" aria-label="Steering stick. Drag to pitch and turn.">
-      <svg viewBox="0 0 100 100" aria-hidden="true"><path d="m44 16 6-5 6 5 M44 84l6 5 6-5 M16 44l-5 6 5 6 M84 44l5 6-5 6"/></svg>
+    <div class="thumb" id="steerPad" role="group" aria-label="Steering stick. Drag from anywhere on the dial to pitch and turn.">
+      <svg viewBox="0 0 100 100" aria-hidden="true">
+        <path d="m44 16 6-5 6 5 M44 84l6 5 6-5 M16 44l-5 6 5 6 M84 44l5 6-5 6"/>
+        <circle cx="50" cy="50" r="45" pathLength="100" stroke-dasharray="15 10" stroke-dashoffset="-5" opacity=".58"/>
+        <path d="m23 23 4 4m46 46 4 4m-54 0 4-4m46-46 4-4" opacity=".55"/>
+      </svg>
       <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 18l9-3 9 3Z"/></svg></i>
     </div>
-    <div class="thumb" id="drivePad" role="group" aria-label="Power stick. Drag vertically for throttle, sideways to roll.">
-      <svg viewBox="0 0 100 100" aria-hidden="true"><path d="M17 62q-4-12 0-24l-5 4m5-4 2 6 M83 38q4 12 0 24l5-4m-5 4-2-6"/></svg>
+    <div class="thumb" id="drivePad" role="group" aria-label="Throttle. Hold plus or minus, or slide vertically. Release to keep your setting.">
       <span data-hold="KeyW" aria-hidden="true">+</span>
       <span data-hold="KeyS" aria-hidden="true">−</span>
-      <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h14M5 13h14M7 17h10"/></svg></i>
+      <i aria-hidden="true">THR</i>
+    </div>
+    <div class="thumb" id="rollPad" role="group" aria-label="Roll. Hold either arrow or slide horizontally. Release to stop rolling.">
+      <svg viewBox="0 0 22 22" aria-hidden="true"><path d="M19 14A8 8 0 0 0 3 14l4-4m-4 4-2-5M6 18h10"/></svg>
+      <svg viewBox="0 0 22 22" aria-hidden="true"><path d="M19 14A8 8 0 0 0 3 14l4-4m-4 4-2-5M6 18h10"/></svg>
+      <i aria-hidden="true">ROLL</i>
     </div>
     <button data-hold="ShiftLeft"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 11 7-6 7 6M5 19l7-6 7 6"/></svg>Boost</button>
     <button data-hold="Space"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5q-6 7 0 14M20 5q6 7 0 14"/><circle cx="12" cy="12" r="7"/><path d="M9 12h6"/></svg>Brake</button>

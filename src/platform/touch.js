@@ -1,11 +1,31 @@
-// Fixed thumb decks. Keep each pointer's capture and channels independent from
-// keyboard state, the free-drag canvas and the other thumb. No DOM work per tick.
-function axis(distance, deadzone) {
-  const t = Math.min(1, (Math.abs(distance) - deadzone) / (1 - deadzone))
-  return t <= 0 ? 0 : Math.sign(distance) * t * (0.44 + 0.56 * t)
+// Use the same physical gesture in CSS pixels on the dial and in open space.
+// The origin stays at first contact until release, even near the dial rim.
+const TRAVEL = 34
+const DEAD_ZONE = .09
+
+export function steerTouch(out, dx, dy) {
+  const radius = Math.hypot(dx, dy) / TRAVEL
+  if (radius <= DEAD_ZONE) {
+    out.x = out.y = 0
+    return
+  }
+  // Suppress ~7 degrees of cross-axis thumb drift. Renormalize after the
+  // taper so diagonals and cardinals have the same total authority.
+  const x = Math.sign(dx) * Math.max(0, Math.abs(dx) - .12 * Math.abs(dy))
+  const y = Math.sign(dy) * Math.max(0, Math.abs(dy) - .12 * Math.abs(dx))
+  const t = Math.min(1, (radius - DEAD_ZONE) / (1 - DEAD_ZONE))
+  const gain = t ** 1.55 / Math.hypot(x, y)
+  out.x = x * gain
+  out.y = y * gain
 }
 
-export function bindTouchDeck(root, { blocked, takeover, brakeCue }) {
+// Reject broad palm contact when a device reports contact geometry. A stylus
+// or an ordinary secondary finger must still be able to own another channel.
+export function isPalm(event) {
+  return event.pointerType === 'touch' && event.width > 52 && event.height > 52
+}
+
+export function bindTouchDeck(root, { blocked, takeover, brakeCue, onSteerStart }) {
   const controls = []
 
   function own(el, move, reset) {
@@ -19,65 +39,92 @@ export function bindTouchDeck(root, { blocked, takeover, brakeCue }) {
       if (el.hasPointerCapture(id)) el.releasePointerCapture(id)
     }
     el.addEventListener('pointerdown', event => {
-      if (owner !== null || event.button !== 0 || blocked()) return
+      if (owner !== null || event.button !== 0 || blocked() || isPalm(event)) return
       event.preventDefault()
-      el.setPointerCapture(event.pointerId)
+      // A system gesture can retire the pointer before capture is granted.
+      try { el.setPointerCapture(event.pointerId) } catch { return }
       owner = event.pointerId
       el.classList.add('engaged')
       move(event, true)
     })
     el.addEventListener('pointermove', event => {
-      if (owner === event.pointerId) move(event, false)
+      if (owner !== event.pointerId) return
+      if (blocked() || isPalm(event)) end(event)
+      else move(event, false)
     })
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(type, end)
     el.addEventListener('contextmenu', event => event.preventDefault())
     controls.push(end)
   }
 
-  function stick(id, drive) {
+  const steer = { x: 0, y: 0, active: false }
+  const dial = root.querySelector('#steerPad')
+  const puck = dial.querySelector('i')
+  let cx, cy, reach, steering
+  own(dial, (event, start) => {
+    if (start) {
+      onSteerStart?.()
+      cx = event.clientX
+      cy = event.clientY
+      reach = dial.getBoundingClientRect().width * .30
+      steering = false
+      steer.active = true
+      return
+    }
+    steerTouch(steer, event.clientX - cx, cy - event.clientY)
+    if (!steering && (steer.x || steer.y)) {
+      steering = true
+      takeover()
+      if (!steer.active) return
+    }
+    puck.style.transform = `translate(${steer.x * reach}px,${-steer.y * reach}px)`
+  }, () => {
+    steer.x = steer.y = 0
+    steer.active = false
+    puck.style.transform = ''
+  })
+
+  // A rocker controls only one channel for its entire capture, even when
+  // the thumb slides over a neighbor. Releasing throttle zeros its rate.
+  const drive = { x: 0, y: 0, active: false }
+  let heldAxes = 0
+  function rocker(id, axis) {
     const el = root.querySelector(id)
     const knob = el.querySelector('i')
-    const state = { x: 0, y: 0, active: false }
-    let cx, cy, travel, captured
+    const vertical = axis === 'y'
+    let origin, travel, claimed
     own(el, (event, start) => {
+      const pos = vertical ? -event.clientY : event.clientX
       if (start) {
         const rect = el.getBoundingClientRect()
-        cx = rect.left + rect.width * 0.5
-        cy = rect.top + rect.height * 0.5
-        travel = Math.max(1, rect.width * 0.35)
-        // Resting a thumb anywhere on the puck must be neutral. Outer
-        // compass marks remain direct presses, including throttle +/-.
-        if (Math.hypot(event.clientX-cx, event.clientY-cy) < travel*.55) {
-          cx = event.clientX
-          cy = event.clientY
-        }
-        captured = false
-        state.active = true
+        const span = vertical ? rect.height : rect.width
+        const center = vertical ? -rect.top - span / 2 : rect.left + span / 2
+        // Resting on the grip is neutral. End marks allow a direct hold.
+        origin = Math.abs(pos - center) < span * .20 ? pos : center
+        travel = span * .32
+        claimed = false
+        heldAxes++
+        drive.active = true
       }
-      const dx = (event.clientX - cx) / travel
-      const dy = (cy - event.clientY) / travel
-      const factor = 1 / Math.max(1, Math.hypot(dx, dy))
-      // Keep a vertical power stroke straight even with sideways thumb
-      // drift. A diagonal stroke still gives both axes proportionally.
-      const x = dx * factor, y = dy * factor
-      state.x = axis(x, drive ? .16 + Math.abs(y)*.22 : .09)
-      state.y = axis(y, drive ? .12 + Math.abs(x)*.18 : .09)
-      if (!captured && (state.x || state.y)) {
-        captured = true
+      const delta = pos - origin
+      const t = Math.min(1, Math.max(0, (Math.abs(delta) - 3) / (travel - 3)))
+      const value = Math.sign(delta) * t * (.5 + .5 * t)
+      drive[axis] = value
+      if (value && !claimed) {
+        claimed = true
         takeover()
-        if (!state.active) return
+        if (!drive.active) return
       }
-      knob.style.transform = `translate(${dx * factor * travel}px,${-dy * factor * travel}px)`
+      knob.style.transform = vertical ? `translateY(${-value * travel}px)` : `translateX(${value * travel}px)`
     }, () => {
-      state.x = state.y = 0
-      state.active = false
+      drive[axis] = 0
+      drive.active = --heldAxes > 0
       knob.style.transform = ''
     })
-    return state
   }
+  rocker('#drivePad', 'y')
+  rocker('#rollPad', 'x')
 
-  const steer = stick('#steerPad', false)
-  const drive = stick('#drivePad', true)
   const holds = { boost: false, brake: false }
   function bindHold(key, name) {
     own(root.querySelector(`[data-hold="${key}"]`), (_, start) => {

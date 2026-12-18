@@ -1,3 +1,4 @@
+import { createFrameBudget } from '../src/view/frame-budget.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -55,7 +56,10 @@ test('Blender Solar Exchange Mk.II: valid GLB asset exists and createSolarExchan
 test('Phone smoothness: adaptive scaler uses higher touch clarity floor, grace window and rAF-coalesced resize', () => {
   const mainSrc = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8')
   assert.ok(mainSrc.includes('holdAdaptiveScale'), 'must hold adaptive downscale during resize/visibility/arrival')
-  assert.ok(mainSrc.includes('0.84'), 'touch compat clarity floor must stay >= 0.84')
+  const budget = createFrameBudget()
+  const phone = { tier:'compat', gpuClass:'integrated', quality:1 }
+  for (let i=1; i<=300; i++) phone.quality = budget.sample(34, 34*i, phone, true)
+  assert.equal(phone.quality, 0.84, 'preserve touch compat clarity floor')
   assert.ok(mainSrc.includes('resizeRaf'), 'resize handler must coalesce into single rAF')
 })
 
