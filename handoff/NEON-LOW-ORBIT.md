@@ -6,6 +6,8 @@ Take over the existing implementation on `codex/low-orbit-flight` in `rendowbloc
 
 The owner wants a convincing world at flight speed, a large clear view between the thumbs and repeatable precision on a landscape phone. The first ten seconds, a long bank by the atmospheric limb and the glide out of a jump matter more than an isolated hero frame. Finish those experiences before adding new content. Keep the offline game and browser build equivalent. Preserve saves, G Coin, all craft, mobile actions, assistance, audio, accessibility and the existing visual identity. No production change was made in this pass. Return a tested candidate for owner review before publishing.
 
+**Read [Creative direction and engineering judgment](ASTRA-CREATIVE-DIRECTION.md) alongside this brief.** It shows how to evaluate changes against real flight frames, isolate causes and choose between competing ideas. The creative sketches are optional. Keep the priorities below.
+
 ## Start safely
 
 In a clean cloud checkout use the following. For a dirty or divergent checkout preserve its work and create a separate worktree from the fetched branch. Never reset someone else's files. If the service has a fixed task branch, integrate the handoff branch there and check ancestry.
