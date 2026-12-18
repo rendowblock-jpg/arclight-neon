@@ -298,6 +298,17 @@ export function createLightingRig(scene, renderer) {
     }
   }
 
+  let warmedUp = false
+  function warmUp() {
+    if (warmedUp || !envBuilder) return
+    warmedUp = true
+    const currentId = activePreset.id
+    for (const id of SECTOR_ORDER) {
+      setSector(SECTOR_PRESETS[id])
+    }
+    setSector(SECTOR_PRESETS[currentId] || SECTOR_PRESETS.kepler)
+  }
+
   function dispose() {
     scene.remove(key, back, hemi)
     if (envBuilder) {
@@ -315,6 +326,7 @@ export function createLightingRig(scene, renderer) {
     hemi,
     setSector,
     setEclipse,
+    warmUp,
     getState,
     dispose
   }

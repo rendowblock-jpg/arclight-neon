@@ -29,11 +29,11 @@ const dim = 'rgba(191,218,240,.46)'
 const text = (el, str) => { if (el && el.textContent !== str) el.textContent = str }
 
 function prepare(canvas) {
-  const w = canvas.clientWidth, h = canvas.clientHeight, d = Math.max(1.5, devicePixelRatio)
-  canvas.width = w * d
-  canvas.height = h * d
+  const w = canvas.clientWidth, h = canvas.clientHeight, d = Math.min(3, Math.max(1.5, devicePixelRatio || 1))
+  canvas.width = Math.round(w * d)
+  canvas.height = Math.round(h * d)
   const ctx = canvas.getContext('2d')
-  ctx.scale(d, d)
+  ctx.setTransform(d, 0, 0, d, 0, 0)
   return { ctx, w, h }
 }
 

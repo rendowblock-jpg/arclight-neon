@@ -257,12 +257,23 @@ const intervalRing = []
 let lastScaleAdjust = 0
 let highLoadStart = 0
 let lowLoadStart = 0
+let adaptiveHoldUntil = 0
+
+function holdAdaptiveScale(ms = 1200) {
+  adaptiveHoldUntil = Math.max(adaptiveHoldUntil, performance.now() + ms)
+  intervalRing.length = 0
+  highLoadStart = 0
+  lowLoadStart = 0
+}
 
 function updateDynamicResolution(frameMs, now) {
+  if (now < adaptiveHoldUntil) return
   intervalRing.push(frameMs)
   if (intervalRing.length > 90) intervalRing.shift()
+  const isTouch = Boolean(touch?.matches)
+  const cooldownMs = isTouch ? 2500 : 1500
   if (!settings.state.autoScale || flight.jump > 0 || intervalRing.length < 60) return
-  if (now - lastScaleAdjust < 1500) return
+  if (now - lastScaleAdjust < cooldownMs) return
 
   // Count missed refreshes directly. Ignore isolated shader compiles and
   // avoid cloning and sorting 90 entries on every flight frame.
@@ -270,9 +281,14 @@ function updateDynamicResolution(frameMs, now) {
   const lateThresholdMs = computeAdaptiveLateThresholdMs(scene.tier, scene.gpuClass)
   for (let i = 0; i < intervalRing.length; i++) if (intervalRing[i] > lateThresholdMs) late++
   const load = late / intervalRing.length
-  const minQuality = scene.tier === 'compat' ? 0.72 : 0.66
-  const downHoldMs = scene.tier === 'compat' ? 1050 : (scene.gpuClass === 'integrated' ? 750 : 850)
-  if (load > 0.105) {
+  const minQuality = isTouch
+    ? (scene.tier === 'compat' ? 0.84 : 0.78)
+    : (scene.tier === 'compat' ? 0.72 : 0.66)
+  const downHoldMs = isTouch
+    ? 1650
+    : (scene.tier === 'compat' ? 1050 : (scene.gpuClass === 'integrated' ? 750 : 850))
+  const loadLimit = isTouch ? 0.16 : 0.105
+  if (load > loadLimit) {
     lowLoadStart = 0
     if (!highLoadStart) highLoadStart = now
     if (now - highLoadStart >= downHoldMs && scene.quality > minQuality) {
@@ -1093,6 +1109,7 @@ function frame(now) {
   }
   if (!wasWarp && flight.jump) inputCtrl.release()
   if (wasWarp && !flight.jump) {
+    holdAdaptiveScale(1200)
     if (!flight.autoGoal) hud.notice('Arrival  ·  ' + worlds[flight.sector].name)
     if (!tour) checkpointSave('arrival').catch(() => {})
   }
@@ -1236,13 +1253,22 @@ async function launch() {
       scene.orbitY = oy
     },
     onBrakeCue: () => audio.cue('brake'),
-    onResize: () => {
-      scene.resize()
-      hud.resize()
-    },
+    onResize: (() => {
+      let resizeRaf = 0
+      return () => {
+        if (resizeRaf) return
+        resizeRaf = requestAnimationFrame(() => {
+          resizeRaf = 0
+          holdAdaptiveScale(1200)
+          scene.resize()
+          hud.resize()
+        })
+      }
+    })(),
     onVisibilityChange: isHidden => {
       hidden = isHidden
       lastNow = 0
+      if (!isHidden) holdAdaptiveScale(1200)
     }
   })
 
