@@ -2,6 +2,7 @@ import * as T from 'three'
 import { worlds, distanceText } from './flight.js'
 import { getStationById, getStationForSector } from './world/expedition.js'
 import { getPBRTexturesSync } from './view/pbr-textures.js'
+import { getCraft, getCraftCockpit } from './world/fleet.js'
 
 // Construction coordinates are surveyed at a 1600 x 900 film gate. Every
 // vertex has its own eye distance, including the canopy arches and bezels.
@@ -214,7 +215,8 @@ function createCanopyGlass() {
       uCompact: { value: 0 },
       uSectorTint: { value: new T.Vector3(0.32, 0.68, 0.98) },
       uEclipse: { value: 0 },
-      uStateFx: { value: new T.Vector4(0, 0, 0, 0) }
+      uStateFx: { value: new T.Vector4(0, 0, 0, 0) },
+      uAirframeTint: { value: new T.Vector3(0.32, 0.68, 0.98) }
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -234,6 +236,7 @@ function createCanopyGlass() {
       uniform vec3 uSectorTint;
       uniform float uEclipse;
       uniform vec4 uStateFx;
+      uniform vec3 uAirframeTint;
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewPos;
@@ -289,7 +292,8 @@ function createCanopyGlass() {
         float sunGlint = pow(max(sunFwd, 1e-4), 2.6) * sunAtten;
 
         // 1. Delicate sector-tinted Fresnel glass curvature reflections hugging the outer ~12% arch.
-        vec3 glassTint = mix(uSectorTint, vec3(0.86, 0.95, 1.0), clamp(fresnel * 1.15 + sunGlint * 0.35, 0.0, 1.0));
+        vec3 blendedTint = mix(uSectorTint, uAirframeTint, 0.28);
+        vec3 glassTint = mix(blendedTint, vec3(0.86, 0.95, 1.0), clamp(fresnel * 1.15 + sunGlint * 0.35, 0.0, 1.0));
         float archDarken = clamp(1.0 - uEclipse * 0.58, 0.25, 1.0);
         float archSheen = (0.045 + 0.165 * fresnel + 0.085 * sunGlint) * max(sideRim, topRim * 0.68) * archDarken;
         // Subtle twin specular curvature highlight ribbon hugging the inner canopy arch gasket.
@@ -349,159 +353,352 @@ function createCanopyGlass() {
   return mesh
 }
 
-function buildPart(name,build,sectorTintUniform=null) {
+
+const _airframeTintTarget = new T.Vector3(0.32, 0.68, 0.98)
+export const COCKPIT_STYLES = Object.freeze(['valkyrie', 'spearhead', 'phantom', 'vanguard', 'reclaimer'])
+export function getCockpitProfile(craftOrId) {
+  return getCraftCockpit(craftOrId)
+}
+
+function buildPart(name, build, sectorTintUniform = null, palette = null) {
   const group = new T.Group()
   group.name = name
-  const buckets = [{p:[],c:[]},{p:[],c:[]}]
+  const buckets = [{ p: [], c: [] }, { p: [], c: [] }]
   const paint = new T.Color()
-  const polygon = (vertices,color,light=false) => {
+  const pal = {
+    black,
+    carbon: palette?.bodyHex ?? carbon,
+    trim: palette?.trimHex ?? trim,
+    alloy: palette?.metalHex ?? alloy,
+    accent: palette?.accentHex ?? amber,
+    strip: palette?.stripHex ?? 0x6097ae,
+    copper,
+    ice
+  }
+  const polygon = (vertices, color, light = false) => {
     const bucket = buckets[+light]
     paint.setHex(color)
-    for(let i=2; i<vertices.length; i++) {
-      for (const point of [vertices[0],vertices[i-1],vertices[i]]) {
+    for (let i = 2; i < vertices.length; i++) {
+      for (const point of [vertices[0], vertices[i - 1], vertices[i]]) {
         bucket.p.push(...point)
-        bucket.c.push(paint.r,paint.g,paint.b)
+        bucket.c.push(paint.r, paint.g, paint.b)
       }
     }
   }
-  const flat = (points,depth,color,light) => polygon(points.map(([x,y])=>project(x,y,depth)),color,light)
-  function edge(a,b,color) {
-    for(let i=0; i<a.length; i++) {
-      const j=(i+1)%a.length
-      polygon([a[i],a[j],b[j],b[i]],color)
+  const flat = (points, depth, color, light) => polygon(points.map(([x, y]) => project(x, y, depth)), color, light)
+  function edge(a, b, color) {
+    for (let i = 0; i < a.length; i++) {
+      const j = (i + 1) % a.length
+      polygon([a[i], a[j], b[j], b[i]], color)
     }
   }
-  function casing(points,depth,width,color,rim=trim) {
-    const cx=points.reduce((v,p)=>v+p[0],0)/points.length
-    const cy=points.reduce((v,p)=>v+p[1],0)/points.length
-    const back=points.map(([x,y])=>project(x,y,depth+.065))
-    const lip=points.map(([x,y])=>project(x+Math.sign(cx-x)*width,y+Math.sign(cy-y)*width,depth))
-    edge(back,lip,rim)
-    polygon(lip,color)
+  function casing(points, depth, width, color, rim = pal.trim) {
+    const cx = points.reduce((v, p) => v + p[0], 0) / points.length
+    const cy = points.reduce((v, p) => v + p[1], 0) / points.length
+    const back = points.map(([x, y]) => project(x, y, depth + 0.065))
+    const lip = points.map(([x, y]) => project(x + Math.sign(cx - x) * width, y + Math.sign(cy - y) * width, depth))
+    edge(back, lip, rim)
+    polygon(lip, color)
   }
-  function fastener(x,y,d,r=4) {
-    casing(rect(x-r,y-r,r*2,r*2,r*.6),d,.8,carbon,alloy)
-    flat(rect(x-r*.66,y-.7,r*1.32,1.4),d-.004,black)
+  function fastener(x, y, d, r = 4) {
+    casing(rect(x - r, y - r, r * 2, r * 2, r * 0.6), d, 0.8, pal.carbon, pal.alloy)
+    flat(rect(x - r * 0.66, y - 0.7, r * 1.32, 1.4), d - 0.004, pal.black)
   }
-  build({flat,polygon,casing,fastener})
-  buckets.forEach(({p,c},index)=>{
+  function sweepRail(spine, profile, finish, mirrorX = false) {
+    const mx = x => (mirrorX ? 1600 - x : x)
+    const rails = spine.map(([x, y, d], i) => {
+      const a = spine[Math.max(0, i - 1)], b = spine[Math.min(spine.length - 1, i + 1)]
+      const angle = Math.atan2(a[0] - b[0], b[1] - a[1])
+      return profile.map(([s, z]) => project(mx(x + Math.cos(angle) * s), y + Math.sin(angle) * s, d + z))
+    })
+    for (let i = 1; i < rails.length; i++) {
+      for (let j = 0; j < finish.length; j++) {
+        polygon([rails[i - 1][j], rails[i - 1][j + 1], rails[i][j + 1], rails[i][j]], finish[j])
+      }
+    }
+  }
+  build({ flat, polygon, casing, fastener, sweepRail, pal })
+  buckets.forEach(({ p, c }, index) => {
     if (!p.length) return
-    const geometry=new T.BufferGeometry()
-    geometry.setAttribute('position',new T.Float32BufferAttribute(p,3))
-    geometry.setAttribute('color',new T.Float32BufferAttribute(c,3))
-    const props={side:T.DoubleSide,vertexColors:true}
-    const material=index ? new T.MeshBasicMaterial(props) : new T.MeshStandardMaterial({
-      ...props,roughness:0.44,metalness:0.56,envMapIntensity:0.95,emissive:0x03060a
+    const geometry = new T.BufferGeometry()
+    geometry.setAttribute('position', new T.Float32BufferAttribute(p, 3))
+    geometry.setAttribute('color', new T.Float32BufferAttribute(c, 3))
+    const props = { side: T.DoubleSide, vertexColors: true }
+    const material = index ? new T.MeshBasicMaterial(props) : new T.MeshStandardMaterial({
+      ...props, roughness: 0.44, metalness: 0.56, envMapIntensity: 0.95, emissive: 0x03060a
     })
     if (!index) {
       geometry.computeVertexNormals()
-      enhanceCockpitMetal(material,sectorTintUniform)
+      enhanceCockpitMetal(material, sectorTintUniform)
     }
-    group.add(new T.Mesh(geometry,material))
+    group.add(new T.Mesh(geometry, material))
   })
   return group
 }
 
-function canopy({flat,polygon,casing,fastener}) {
-  // Padded coaming and a recessed shelf beneath the instrument clusters.
-  const sill=[[-80,526],[319,658],[560,664],[641,646],[960,646],[1040,664],
-    [1281,658],[1680,526]]
-  for(let i=1;i<sill.length;i++) {
-    const a=sill[i-1],b=sill[i]
-    flat([a,b,[b[0],1020],[a[0],1020]],2.73,black)
+function buildSillAndDeck({ flat, casing, pal }) {
+  const sill = [[-80, 526], [319, 658], [560, 664], [641, 646], [960, 646], [1040, 664], [1281, 658], [1680, 526]]
+  for (let i = 1; i < sill.length; i++) {
+    const a = sill[i - 1], b = sill[i]
+    flat([a, b, [b[0], 1020], [a[0], 1020]], 2.73, pal.black)
   }
-  casing([[291,697],[596,662],[657,639],[943,639],[1004,662],[1309,697],
-    [1366,951],[234,951]],2.42,7,carbon,trim)
-  casing([[348,747],[610,681],[990,681],[1252,747],[1290,942],[310,942]],2.31,8,black)
-  for(const right of [false,true]) {
-    const mx = x=>right ? 1600-x : x
-    const mirror = path=>path.map(([x,y])=>[mx(x),y])
-    const spine = [
-      [179,-91,1.39],[76,104,1.57],[38,263,1.71],[36,402,1.86],
-      [72,504,1.98],[143,586,2.12],[277,651,2.29],[371,687,2.38]
-    ]
-    const profile=[[-40,.08],[-35,.018],[-30,0],[-23,-.021],[-15,-.015],
-      [-11,-.033],[3,-.033],[9,-.012],[13,-.012],[17,.006],[18,.034],[25,.068]]
-    const finish=[black,trim,carbon,black,trim,carbon,trim,black,alloy,carbon,black]
-    const rails=spine.map(([x,y,d],i)=>{
-      const a=spine[Math.max(0,i-1)],b=spine[Math.min(spine.length-1,i+1)]
-      const angle=Math.atan2(a[0]-b[0],b[1]-a[1])
-      return profile.map(([s,z])=>project(mx(x+Math.cos(angle)*s),y+Math.sin(angle)*s,d+z))
-    })
-    for(let i=1;i<rails.length;i++) {
-      for(let j=0;j<finish.length;j++) {
-        polygon([rails[i-1][j],rails[i-1][j+1],rails[i][j+1],rails[i][j]],finish[j])
-      }
+  casing([[291, 697], [596, 662], [657, 639], [943, 639], [1004, 662], [1309, 697], [1366, 951], [234, 951]], 2.42, 7, pal.carbon, pal.trim)
+  casing([[348, 747], [610, 681], [990, 681], [1252, 747], [1290, 942], [310, 942]], 2.31, 8, pal.black)
+}
+
+function canopyValkyrie(api) {
+  const { flat, casing, fastener, sweepRail, pal } = api
+  buildSillAndDeck(api)
+  const spine = [
+    [179, -91, 1.39], [76, 104, 1.57], [38, 263, 1.71], [36, 402, 1.86],
+    [72, 504, 1.98], [143, 586, 2.12], [277, 651, 2.29], [371, 687, 2.38]
+  ]
+  const profile = [[-40, .08], [-35, .018], [-30, 0], [-23, -.021], [-15, -.015],
+    [-11, -.033], [3, -.033], [9, -.012], [13, -.012], [17, .006], [18, .034], [25, .068]]
+  const finish = [pal.black, pal.trim, pal.carbon, pal.black, pal.trim, pal.carbon, pal.trim, pal.black, pal.alloy, pal.carbon, pal.black]
+  for (const right of [false, true]) {
+    const mx = x => (right ? 1600 - x : x)
+    const mirror = path => path.map(([x, y]) => [mx(x), y])
+    sweepRail(spine, profile, finish, right)
+    casing(mirror([[43, 146], [102, 160], [93, 191], [33, 177]]), 1.462, 3, pal.trim, pal.alloy)
+    flat(mirror([[42, 153], [99, 166], [97, 174], [40, 161]]), 1.45, pal.black)
+    fastener(mx(56), 161, 1.437)
+    fastener(mx(86), 168, 1.437)
+    flat(mirror([[49, 277], [52, 277], [50, 384], [47, 384]]), 1.599, pal.strip, true)
+    casing(mirror([[12, 421], [57, 408], [76, 460], [31, 473]]), 1.71, 4, pal.carbon, pal.alloy)
+    for (let i = 0; i < 3; i++) {
+      const x = 23 + i * 4, y = 432 + i * 11
+      flat(mirror([[x, y], [x + 29, y - 9], [x + 30, y - 6], [x + 1, y + 3]]), 1.694, i === 0 ? pal.accent : pal.copper, i === 0)
     }
-    // Reinforcement collars, amber spring catches and inner light guides.
-    casing(mirror([[43,146],[102,160],[93,191],[33,177]]),1.462,3,trim,alloy)
-    flat(mirror([[42,153],[99,166],[97,174],[40,161]]),1.45,black)
-    fastener(mx(56),161,1.437)
-    fastener(mx(86),168,1.437)
-    flat(mirror([[49,277],[52,277],[50,384],[47,384]]),1.599,0x6097ae,true)
-    casing(mirror([[12,421],[57,408],[76,460],[31,473]]),1.71,4,carbon,alloy)
-    for(let i=0;i<3;i++) {
-      const x=23+i*4, y=432+i*11
-      flat(mirror([[x,y],[x+29,y-9],[x+30,y-6],[x+1,y+3]]),1.694,i===0?amber:copper,i===0)
-    }
-    casing(mirror([[-76,505],[61,531],[155,593],[365,668],[497,687],[445,704],[-76,706]]),2.003,7,carbon,trim)
-    casing(mirror([[-64,592],[103,613],[253,654],[375,687],[398,948],[-58,950]]),1.954,7,black,carbon)
-    casing(mirror([[87,551],[131,558],[197,603],[291,639],[268,661],[127,608]]),1.876,5,carbon,trim)
-    flat(mirror([[150,590],[208,618],[205,622],[147,594]]),1.853,copper)
-    fastener(mx(129),583,1.838,5)
-    fastener(mx(241),634,1.838,5)
-    for(let i=0;i<8;i++) {
-      const x=318+i*14,y=669+i*2.3
-      flat(mirror([[x,y],[x+8,y+1],[x+3,y+12],[x-5,y+11]]),1.96,black)
+    casing(mirror([[-76, 505], [61, 531], [155, 593], [365, 668], [497, 687], [445, 704], [-76, 706]]), 2.003, 7, pal.carbon, pal.trim)
+    casing(mirror([[-64, 592], [103, 613], [253, 654], [375, 687], [398, 948], [-58, 950]]), 1.954, 7, pal.black, pal.carbon)
+    casing(mirror([[87, 551], [131, 558], [197, 603], [291, 639], [268, 661], [127, 608]]), 1.876, 5, pal.carbon, pal.trim)
+    flat(mirror([[150, 590], [208, 618], [205, 622], [147, 594]]), 1.853, pal.copper)
+    fastener(mx(129), 583, 1.838, 5)
+    fastener(mx(241), 634, 1.838, 5)
+    for (let i = 0; i < 8; i++) {
+      const x = 318 + i * 14, y = 669 + i * 2.3
+      flat(mirror([[x, y], [x + 8, y + 1], [x + 3, y + 12], [x - 5, y + 11]]), 1.96, pal.black)
     }
   }
 }
 
-function centerPanel({flat,casing,fastener}) {
-  casing([[578,748],[630,683],[661,657],[939,657],[970,683],[1022,748],
-    [1022,820],[578,820]],2.16,6,carbon,alloy)
-  casing(rect(646,667,308,147,19),2.024,7,black,trim)
-  casing(rect(674,679,252,124,11),1.962,4,carbon,trim)
-  flat(rect(684,688,232,108,5),1.939,black)
-  for (const right of [false,true]) {
-    const mx=x=>right ? 1600-x : x
-    for(const y of [689,792]) fastener(mx(662),y,1.967)
-    for(let i=0;i<6;i++) {
-      const x=mx(660)-5, y=711+i*10
-      flat(rect(x,y,10,4),1.964,i===0?amber:i===5?ice:0x374e60,true)
-    }
-    for(let i=0;i<5;i++) {
-      const x=mx(616)-15,y=727+i*14
-      casing(rect(x,y,30,10,2),1.997,1.4,black,trim)
-      flat(rect(x+4,y+3,22,2),1.979,i%2?trim:carbon)
-    }
-    flat(rect(mx(721)-28,670,56,2),1.979,0x729ab0,true)
+function canopySpearhead(api) {
+  // 03 Spearhead: tight swept high-speed interceptor visor with raked crimson aero-struts
+  const { flat, casing, fastener, sweepRail, pal } = api
+  buildSillAndDeck(api)
+  // Swept low-drag upper visor brow (keeps center sightline wide open below y = 34)
+  casing([[195, -52], [1405, -52], [1355, 42], [1065, 18], [800, 12], [535, 18], [245, 42]], 1.41, 5, pal.carbon, pal.trim)
+  flat([[565, 14], [1035, 14], [1015, 19], [585, 19]], 1.396, pal.accent, true)
+  const spine = [
+    [248, -80, 1.37], [116, 78, 1.54], [60, 232, 1.69], [52, 398, 1.84],
+    [94, 514, 1.98], [184, 598, 2.12], [306, 658, 2.28], [385, 688, 2.38]
+  ]
+  const profile = [[-36, .07], [-30, .016], [-24, -.01], [-16, -.028], [-6, -.034],
+    [4, -.026], [11, -.006], [16, .016], [22, .058]]
+  const finish = [pal.black, pal.trim, pal.carbon, pal.alloy, pal.carbon, pal.trim, pal.alloy, pal.black]
+  for (const right of [false, true]) {
+    const mx = x => (right ? 1600 - x : x)
+    const mirror = path => path.map(([x, y]) => [mx(x), y])
+    sweepRail(spine, profile, finish, right)
+    // Raked upper aero-brace & twin crimson flight-vector optical ribs
+    casing(mirror([[118, 52], [268, -22], [292, 18], [144, 92]]), 1.44, 3, pal.carbon, pal.alloy)
+    flat(mirror([[148, 58], [264, 4], [268, 9], [152, 64]]), 1.425, pal.accent, true)
+    flat(mirror([[76, 212], [80, 212], [72, 372], [68, 372]]), 1.59, pal.accent, true)
+    // Fighter telemetry side cheek & angular thrust shroud
+    casing(mirror([[26, 405], [78, 396], [102, 468], [46, 480]]), 1.71, 4, pal.carbon, pal.alloy)
+    flat(mirror([[44, 422], [80, 415], [82, 421], [46, 428]]), 1.69, pal.accent, true)
+    flat(mirror([[50, 442], [86, 435], [88, 440], [52, 447]]), 1.69, pal.ice, true)
+    casing(mirror([[-70, 514], [92, 540], [202, 608], [378, 672], [492, 688], [442, 706], [-70, 708]]), 1.99, 7, pal.carbon, pal.trim)
+    casing(mirror([[-58, 598], [122, 620], [272, 660], [380, 690], [398, 948], [-58, 950]]), 1.95, 7, pal.black, pal.carbon)
+    flat(mirror([[158, 592], [248, 628], [244, 633], [154, 597]]), 1.855, pal.accent, true)
+    fastener(mx(142), 584, 1.84, 4)
+    fastener(mx(264), 638, 1.84, 4)
   }
 }
 
-function flanks({flat,casing,fastener}) {
-  for(const right of [false,true]) {
-    const mx=x=>right ? 1600-x : x
-    const mirror=points=>points.map(([x,y])=>[mx(x),y])
-    casing(mirror([[350,728],[382,699],[550,699],[601,737],[601,840],[571,877],
-      [373,877],[350,854]]),1.896,7,carbon,trim)
-    casing(mirror(rect(376,715,205,121,10)),1.852,5,black,alloy)
-    casing(mirror(rect(382,721,193,109,6)),1.818,3,carbon,black)
-    for(const x of [369,587]) {
-      for(const y of [746,820]) fastener(mx(x),y,1.788)
-    }
-    for(let i=0;i<6;i++) {
-      const x=mx(400+i*31)
-      casing(rect(x-12,844,24,19,3),1.774,2,trim,carbon)
-      flat(rect(x-7,850,14,3),1.769,i===0||i===3?amber:i===5?ice:0x7393a3,true)
-    }
-    for(let i=0;i<3;i++) flat(rect(mx(405+i*22)-8,707,16,3),1.842,i===0?amber:trim,i===0)
+function canopyPhantom(api) {
+  // 04 Phantom: angular faceted stealth-recon canopy with split V-chevron bow & dark RAM plates
+  const { flat, casing, fastener, sweepRail, pal } = api
+  buildSillAndDeck(api)
+  // Faceted stealth split V-chevron overhead sensor brow
+  casing([[530, -48], [1070, -48], [975, 28], [800, 56], [625, 28]], 1.40, 5, pal.carbon, pal.trim)
+  casing([[662, -26], [938, -26], [892, 18], [800, 38], [708, 18]], 1.385, 3, pal.black, pal.alloy)
+  flat([[718, 22], [800, 44], [882, 22], [876, 17], [800, 38], [724, 17]], 1.376, pal.accent, true)
+  const spine = [
+    [226, -86, 1.38], [78, 138, 1.56], [42, 388, 1.82], [134, 566, 2.08], [344, 678, 2.34]
+  ]
+  const profile = [[-42, .075], [-33, .012], [-22, -.026], [-8, -.036], [6, -.028], [15, -.005], [24, .055]]
+  const finish = [pal.black, pal.trim, pal.carbon, pal.alloy, pal.carbon, pal.black]
+  for (const right of [false, true]) {
+    const mx = x => (right ? 1600 - x : x)
+    const mirror = path => path.map(([x, y]) => [mx(x), y])
+    sweepRail(spine, profile, finish, right)
+    // Sharp stealth diamond optical-recon side housing & cyan fiber-optic edge strip
+    casing(mirror([[48, 168], [110, 146], [100, 224], [38, 246]]), 1.52, 3, pal.carbon, pal.alloy)
+    flat(mirror([[58, 184], [96, 170], [94, 176], [56, 190]]), 1.505, pal.accent, true)
+    flat(mirror([[54, 258], [58, 258], [46, 378], [42, 378]]), 1.66, pal.strip, true)
+    // Faceted stealth knee cowling
+    casing(mirror([[-72, 496], [84, 534], [192, 608], [372, 672], [496, 687], [442, 704], [-72, 706]]), 1.99, 6, pal.carbon, pal.trim)
+    casing(mirror([[-60, 594], [116, 616], [262, 656], [375, 688], [398, 948], [-60, 950]]), 1.95, 6, pal.black, pal.carbon)
+    flat(mirror([[118, 566], [218, 616], [214, 621], [114, 571]]), 1.855, pal.accent, true)
+    fastener(mx(94), 160, 1.495, 3.5)
+    fastener(mx(226), 626, 1.84, 4)
   }
 }
 
-// One shared emissive atlas. Run the avionics at a lower cadence than flight
-// physics so the instruments don't require a texture upload on every frame.
-function instruments(center,sides) {
+function canopyVanguard(api) {
+  // 09 Vanguard: heavy armored industrial harvester roll-cage with overhead crossbar & lower claw gantries
+  const { flat, casing, fastener, sweepRail, pal } = api
+  buildSillAndDeck(api)
+  // Heavy bolted overhead industrial roll-cage header + amber hazard beacons
+  casing([[140, -56], [1460, -56], [1410, 44], [1220, 32], [380, 32], [190, 44]], 1.42, 6, pal.carbon, pal.alloy)
+  casing([[410, -24], [1190, -24], [1175, 22], [425, 22]], 1.40, 4, pal.black, pal.trim)
+  for (let i = 0; i < 6; i++) {
+    const lx = 468 + i * 32
+    flat([[lx, 8], [lx + 18, 8], [lx + 12, 18], [lx - 6, 18]], 1.388, pal.accent, true)
+    const rx = 1132 - i * 32
+    flat([[rx - 18, 8], [rx, 8], [rx + 6, 18], [rx - 12, 18]], 1.388, pal.accent, true)
+  }
+  const spine = [
+    [206, -90, 1.39], [112, 108, 1.55], [70, 312, 1.74], [84, 502, 1.94],
+    [202, 624, 2.16], [374, 688, 2.38]
+  ]
+  const profile = [[-52, .088], [-44, .024], [-34, -.016], [-18, -.038], [0, -.042],
+    [14, -.026], [22, .004], [29, .042], [36, .082]]
+  const finish = [pal.black, pal.alloy, pal.carbon, pal.trim, pal.alloy, pal.carbon, pal.trim, pal.black]
+  for (const right of [false, true]) {
+    const mx = x => (right ? 1600 - x : x)
+    const mirror = path => path.map(([x, y]) => [mx(x), y])
+    sweepRail(spine, profile, finish, right)
+    // Heavy upper roll-cage corner gusset brace
+    casing(mirror([[148, 28], [326, 26], [286, 58], [116, 114]]), 1.45, 4, pal.carbon, pal.alloy)
+    fastener(mx(182), 52, 1.432, 5)
+    fastener(mx(264), 40, 1.432, 5)
+    // Armored vertical pillar clamp housing & twin industrial amber work-bars
+    casing(mirror([[34, 232], [114, 224], [110, 324], [30, 332]]), 1.63, 4, pal.trim, pal.alloy)
+    flat(mirror([[46, 248], [98, 243], [97, 253], [45, 258]]), 1.612, pal.accent, true)
+    flat(mirror([[44, 298], [96, 293], [95, 303], [43, 308]]), 1.612, pal.accent, true)
+    fastener(mx(54), 276, 1.61, 4.5)
+    fastener(mx(88), 272, 1.61, 4.5)
+    // Forward claw-gantry heavy armored lower corner bumper (gives industrial harvester presence)
+    casing(mirror([[-80, 488], [134, 524], [244, 608], [386, 672], [498, 687], [446, 706], [-80, 708]]), 1.98, 8, pal.carbon, pal.alloy)
+    casing(mirror([[-66, 586], [132, 608], [278, 654], [382, 688], [398, 948], [-62, 950]]), 1.94, 8, pal.black, pal.carbon)
+    casing(mirror([[76, 528], [156, 542], [236, 604], [198, 636], [62, 578]]), 1.84, 5, pal.trim, pal.alloy)
+    flat(mirror([[98, 548], [176, 580], [172, 590], [94, 558]]), 1.825, pal.accent, true)
+    fastener(mx(102), 578, 1.82, 5.5)
+    fastener(mx(216), 626, 1.82, 5.5)
+  }
+}
+
+function canopyReclaimer(api) {
+  // 12 Reclaimer: asymmetric offset expedition & salvage flight deck (wide port view, structural starboard stanchion)
+  const { flat, casing, fastener, sweepRail, pal } = api
+  buildSillAndDeck(api)
+  // Offset overhead expedition utility bar (shifted starboard to match offset flight deck)
+  casing([[540, -52], [1490, -52], [1445, 42], [1235, 36], [620, 26]], 1.41, 5, pal.carbon, pal.trim)
+  for (let i = 0; i < 4; i++) {
+    const x = 1045 + i * 44
+    flat([[x, 12], [x + 28, 12], [x + 28, 20], [x, 20]], 1.394, i === 0 ? pal.accent : pal.strip, true)
+  }
+  // Port side (left): wide open panoramic salvage bay rail
+  const portSpine = [
+    [136, -90, 1.38], [46, 118, 1.56], [24, 342, 1.78], [64, 526, 2.00], [188, 622, 2.20], [344, 682, 2.38]
+  ]
+  const slimProf = [[-32, .07], [-24, .01], [-14, -.024], [0, -.030], [10, -.010], [18, .048]]
+  const slimFin = [pal.black, pal.trim, pal.carbon, pal.alloy, pal.black]
+  sweepRail(portSpine, slimProf, slimFin, false)
+  flat([[34, 240], [38, 240], [36, 376], [32, 376]], 1.62, pal.strip, true)
+  casing([[-76, 512], [74, 536], [198, 610], [368, 672], [492, 688], [442, 704], [-76, 706]], 1.99, 7, pal.carbon, pal.trim)
+  casing([[-64, 594], [104, 616], [254, 656], [375, 688], [398, 948], [-58, 950]], 1.95, 7, pal.black, pal.carbon)
+
+  // Starboard side (right): prominent off-center salvage-bay deck divider pillar + outer frame
+  const stbdInnerSpine = [
+    [1296, -88, 1.44], [1346, 146, 1.62], [1372, 396, 1.82], [1320, 610, 2.08], [1232, 684, 2.34]
+  ]
+  const heavyProf = [[-22, .06], [-16, .01], [-8, -.026], [8, -.026], [16, .01], [22, .06]]
+  sweepRail(stbdInnerSpine, heavyProf, slimFin, false)
+  const stbdOuterSpine = [
+    [1492, -90, 1.38], [1562, 146, 1.56], [1574, 396, 1.78], [1518, 560, 2.02], [1340, 674, 2.34]
+  ]
+  sweepRail(stbdOuterSpine, slimProf, slimFin, false)
+  // Horizontal expedition cross-ties linking starboard deck pillar to outer bulkhead
+  casing([[1342, 168], [1560, 162], [1558, 198], [1346, 204]], 1.59, 3, pal.trim, pal.alloy)
+  flat([[1364, 178], [1534, 173], [1534, 181], [1364, 186]], 1.576, pal.accent, true)
+  casing([[1362, 412], [1566, 404], [1558, 444], [1356, 452]], 1.81, 3, pal.carbon, pal.alloy)
+  flat([[1382, 424], [1536, 418], [1535, 426], [1381, 432]], 1.796, pal.strip, true)
+  fastener(1352, 186, 1.57, 4.5)
+  fastener(1368, 432, 1.79, 4.5)
+  casing([[1676, 502], [1484, 536], [1362, 610], [1218, 672], [1104, 688], [1156, 706], [1676, 708]], 1.99, 7, pal.carbon, pal.trim)
+  casing([[1664, 594], [1486, 616], [1338, 656], [1222, 688], [1202, 948], [1658, 950]], 1.95, 7, pal.black, pal.carbon)
+  fastener(1418, 588, 1.84, 5)
+  fastener(1312, 636, 1.84, 5)
+}
+
+const CANOPY_BUILDERS = {
+  valkyrie: canopyValkyrie,
+  spearhead: canopySpearhead,
+  phantom: canopyPhantom,
+  vanguard: canopyVanguard,
+  reclaimer: canopyReclaimer
+}
+
+function centerPanel({ flat, casing, fastener, pal }) {
+  casing([[578, 748], [630, 683], [661, 657], [939, 657], [970, 683], [1022, 748],
+    [1022, 820], [578, 820]], 2.16, 6, pal.carbon, pal.alloy)
+  casing(rect(646, 667, 308, 147, 19), 2.024, 7, pal.black, pal.trim)
+  casing(rect(674, 679, 252, 124, 11), 1.962, 4, pal.carbon, pal.trim)
+  flat(rect(684, 688, 232, 108, 5), 1.939, pal.black)
+  for (const right of [false, true]) {
+    const mx = x => (right ? 1600 - x : x)
+    for (const y of [689, 792]) fastener(mx(662), y, 1.967)
+    for (let i = 0; i < 6; i++) {
+      const x = mx(660) - 5, y = 711 + i * 10
+      flat(rect(x, y, 10, 4), 1.964, i === 0 ? pal.accent : i === 5 ? pal.strip : 0x374e60, true)
+    }
+    for (let i = 0; i < 5; i++) {
+      const x = mx(616) - 15, y = 727 + i * 14
+      casing(rect(x, y, 30, 10, 2), 1.997, 1.4, pal.black, pal.trim)
+      flat(rect(x + 4, y + 3, 22, 2), 1.979, i % 2 ? pal.trim : pal.carbon)
+    }
+    flat(rect(mx(721) - 28, 670, 56, 2), 1.979, pal.accent, true)
+  }
+}
+
+function flanks({ flat, casing, fastener, pal }) {
+  for (const right of [false, true]) {
+    const mx = x => (right ? 1600 - x : x)
+    const mirror = points => points.map(([x, y]) => [mx(x), y])
+    casing(mirror([[350, 728], [382, 699], [550, 699], [601, 737], [601, 840], [571, 877],
+      [373, 877], [350, 854]]), 1.896, 7, pal.carbon, pal.trim)
+    casing(mirror(rect(376, 715, 205, 121, 10)), 1.852, 5, pal.black, pal.alloy)
+    casing(mirror(rect(382, 721, 193, 109, 6)), 1.818, 3, pal.carbon, pal.black)
+    for (const x of [369, 587]) {
+      for (const y of [746, 820]) fastener(mx(x), y, 1.788)
+    }
+    for (let i = 0; i < 6; i++) {
+      const x = mx(400 + i * 31)
+      casing(rect(x - 12, 844, 24, 19, 3), 1.774, 2, pal.trim, pal.carbon)
+      flat(rect(x - 7, 850, 14, 3), 1.769, i === 0 || i === 3 ? pal.accent : i === 5 ? pal.strip : 0x7393a3, true)
+    }
+    for (let i = 0; i < 3; i++) flat(rect(mx(405 + i * 22) - 8, 707, 16, 3), 1.842, i === 0 ? pal.accent : pal.trim, i === 0)
+  }
+}
+
+function addDisplays(parent, displays, material) {
+  const xyz = [], uv = []
+  for (const [i, x, y, w, h, d] of displays) {
+    for (const [u, v] of [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]]) {
+      xyz.push(...project(x + u * w, y + v * h, d - 0.056 * v))
+      uv.push((i + 0.005 + 0.99 * u) / 3, 1 - v)
+    }
+  }
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.Float32BufferAttribute(xyz, 3))
+  geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+  parent.add(new T.Mesh(geo, material))
+}
+function createInstrumentAtlas() {
   const canvas=document.createElement('canvas')
   canvas.width=1152
   canvas.height=192
@@ -511,22 +708,9 @@ function instruments(center,sides) {
   map.generateMipmaps=false
   map.minFilter=T.LinearFilter
   const material=new T.MeshBasicMaterial({map,side:T.DoubleSide,toneMapped:false})
-  function display(parent,displays) {
-    const xyz=[],uv=[]
-    for(const [i,x,y,w,h,d] of displays) {
-      for(const [u,v] of [[0,0],[0,1],[1,1],[0,0],[1,1],[1,0]]) {
-        xyz.push(...project(x+u*w,y+v*h,d-.056*v))
-        uv.push((i+.005+.99*u)/3,1-v)
-      }
-    }
-    const geo=new T.BufferGeometry()
-    geo.setAttribute('position',new T.Float32BufferAttribute(xyz,3))
-    geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
-    parent.add(new T.Mesh(geo,material))
-  }
-  display(center,[[1,690,692,220,99,1.932]])
-  display(sides,[[0,389,728,179,94,1.808],[2,1032,728,179,94,1.808]])
-  const blue='#77eaff',gold='#ffb353',cold='#ddefff',faint='#49768d'
+  let activeProfile = getCraftCockpit('07')
+  let blue='#77eaff',gold='#ffb353'
+  const cold='#ddefff',faint='#49768d'
   const emerald='#58e09e',red='#ff6d57',orange='#ff7c52',dimSeg='#1b3949',dimAmber='#3d2814'
   const line=(x,y,u,v,color,width=2)=>{
     ctx.strokeStyle=color
@@ -557,7 +741,9 @@ function instruments(center,sides) {
   const euler=new T.Euler(0,0,0,'YXZ'),direction=new T.Vector3(),inverse=new T.Quaternion()
   const rad=180/Math.PI
   let previous=-1
-  return (time,pose,mission=null)=>{
+  function refresh(time,pose,mission=null){
+    blue = activeProfile.primaryCss || '#77eaff'
+    gold = activeProfile.accentCss || '#ffb353'
     if (time>=previous && time-previous<.075) return
     previous=time
     const {throttle,boost,charge,q,bank,pos,nav}=pose
@@ -708,14 +894,34 @@ function instruments(center,sides) {
         }
         text(Math.round(fix * 100) + '%', 364, 143, 21, cold, 'right')
       }
+    } else if (mission?.gcoin?.siphoning) {
+      const gc = mission.gcoin
+      const isClaw = Boolean(activeProfile.clawDeck)
+      const hdr = isClaw ? 'CLAW LOCK' : 'VAULT SIPHON'
+      text(hdr, 20, 34, 21, gold)
+      text('+' + Math.round(gc.activeBeaconReward || 0) + ' G', 364, 34, 21, emerald, 'right')
+      line(20, 46, 364, 46, faint, 1.5)
+      const bName = String(gc.activeBeaconName || gc.activeBeaconId || 'VAULT').toUpperCase()
+      text(bName.length > 22 ? bName.slice(0, 21) + '…' : bName, 20, 74, 17, blue)
+      const prog = T.MathUtils.clamp(gc.siphonProgress || 0, 0, 1)
+      const pFill = Math.round(prog * 20)
+      text(isClaw ? 'GRIP' : 'PULL', 20, 118, 19, cold)
+      for (let i = 0; i < 20; i++) {
+        ctx.fillStyle = i < pFill ? gold : dimSeg
+        ctx.fillRect(80 + i * 10, 99, 7, 25)
+      }
+      text(Math.round(prog * 100) + '%', 364, 118, 21, gold, 'right')
+      text('HOLD ' + Math.round(gc.unbankedG || 0) + ' G', 20, 149, 15, cold)
+      text((gc.multiplier || 1).toFixed(2) + 'X  ·  ' + Math.round(gc.activeBeaconDistM || 0) + ' M', 364, 149, 15, blue, 'right')
     } else {
       const braking = (pose.airbrake || 0) > 0.12
       const thermalLoad = braking
         ? T.MathUtils.clamp((pose.airbrake || 0) * T.MathUtils.clamp((pose.speed || 0) / 240, 0, 1), 0, 1)
         : 0
       const modeLbl = braking ? 'REV CLAM' : boost > 0.05 ? 'BOOST' : pose.assist === false ? 'DRIFT' : throttle < 0 ? 'REV' : 'CPL'
-      text('DRIVE', 20, 34, 23, blue)
-      text(Math.round(pose.speed || 0) + ' M/S', 188, 34, 21, cold, 'center')
+      const driveHdr = (activeProfile.shortId || '07') + (activeProfile.clawDeck ? ' CLW' : ' DRV')
+      text(driveHdr, 20, 34, 20, blue)
+      text(Math.round(pose.speed || 0) + ' M/S', 200, 34, 20, cold, 'center')
       text(modeLbl, 364, 34, braking ? 19 : 20, braking ? orange : gold, 'right')
       line(20, 46, 364, 46, faint, 1.5)
 
@@ -763,7 +969,14 @@ function instruments(center,sides) {
     drawPill(gearDown ? 'GR DN' : 'GR UP', 20, 163, 88, 21, 13, gearDown ? emerald : offFg, gearDown ? '#0b2b22' : offBg, gearDown ? emerald : offBrd)
     drawPill('LAMP', 114, 163, 80, 21, 13, lampOn ? '#eefaff' : offFg, lampOn ? '#1e3a4a' : offBg, lampOn ? '#cceeff' : offBrd)
     drawPill('RCS', 200, 163, 74, 21, 13, rcsActive ? blue : offFg, rcsActive ? '#0a2a3b' : offBg, rcsActive ? blue : offBrd)
-    drawPill('ECHO', 280, 163, 84, 21, 13, echoOn ? blue : offFg, echoOn ? '#0a2a3b' : offBg, echoOn ? blue : offBrd)
+    const gc = mission?.gcoin
+    const clawNear = Boolean(activeProfile.clawDeck && gc && (gc.siphoning || (Number.isFinite(gc.nearestBeaconDistM) && gc.nearestBeaconDistM < 900)))
+    if (clawNear && !echoOn) {
+      const clawTxt = gc.siphoning ? 'CLAW LCK' : 'CLAW ARM'
+      drawPill(clawTxt, 280, 163, 84, 21, 12, gold, '#2c210e', gold)
+    } else {
+      drawPill('ECHO', 280, 163, 84, 21, 13, echoOn ? blue : offFg, echoOn ? '#0a2a3b' : offBg, echoOn ? blue : offBrd)
+    }
 
     // --- CENTER MFD [384..768]: Attitude Indicator + Prograde FPV + Bank Arc ---
     ctx.save()
@@ -838,6 +1051,14 @@ function instruments(center,sides) {
       line(576 + s * 66, 96, 576 + s * 22, 96, gold, 5)
       line(576 + s * 22, 96, 576 + s * 12, 108, gold, 5)
       line(576 + s * 12, 108, 576, 96, gold, 5)
+    }
+    text(activeProfile.shortId || '07', 432, 28, 17, gold, 'center')
+    const upg = mission?.gcoin?.upgrades
+    if (upg && ((upg.thruster_overdrive || 0) + (upg.siphon_array || 0) + (upg.vault_shield || 0)) > 0) {
+      const pipTxt = 'T' + (upg.thruster_overdrive || 0) + ' S' + (upg.siphon_array || 0) + ' V' + (upg.vault_shield || 0)
+      text(pipTxt, 720, 28, 14, emerald, 'center')
+    } else {
+      text(activeProfile.clawDeck ? 'CLAW' : 'AERO', 720, 28, 14, faint, 'center')
     }
     text('PIT', 432, 62, 20, blue, 'center')
     text(Math.round(pitch * rad) + '°', 432, 98, 25, cold, 'center')
@@ -1130,27 +1351,82 @@ function instruments(center,sides) {
     }
     map.needsUpdate = true
   }
+  function setProfile(profile) {
+    activeProfile = profile || getCraftCockpit('07')
+    previous = -1
+  }
+  function dispose() {
+    map.dispose()
+    material.dispose()
+  }
+  return { material, refresh, setProfile, dispose }
 }
 
-export function createCockpit() {
-  const group=new T.Group()
-  group.name='Arclight pilot station'
-  const ckSectorTintUniform={value:new T.Vector3(0.32,0.68,0.98)}
-  const frame=buildPart('Canopy rails',canopy,ckSectorTintUniform)
-  const canopyGlass=createCanopyGlass()
-  frame.add(canopyGlass)
-  const center=buildPart('Attitude indicator',centerPanel,ckSectorTintUniform)
-  const sides=buildPart('Drive and navigation',flanks,ckSectorTintUniform)
-  const refresh=instruments(center,sides)
-  group.add(frame,center,sides)
-  function update(time,dt,flight,aspect,mission=null,lightState=null) {
-    const ratio=aspect*9/16
-    const width=globalThis.innerWidth||1600, height=globalThis.innerHeight||900
-    const compact=width<=600 || aspect<.92
-    frame.scale.x=sides.scale.x=ratio
-    sides.visible=!compact && width>=1220 && height>610
-    center.scale.x=compact?ratio*1.94:ratio
-    center.scale.y=compact ? .655 : height<575 ? .77 : .97
+
+export function createCockpit(initialCraft = null) {
+  const group = new T.Group()
+  group.name = 'Arclight pilot station'
+  const ckSectorTintUniform = { value: new T.Vector3(0.32, 0.68, 0.98) }
+  const canopyGlass = createCanopyGlass()
+  const atlas = createInstrumentAtlas()
+  const variantCache = new Map()
+  let activeCraft = initialCraft || getCraft()
+  let activeProfile = getCraftCockpit(activeCraft)
+  let activeVariant = null
+
+  function getOrBuildVariant(profile) {
+    const key = profile.style + ':' + profile.stripHex
+    let v = variantCache.get(key)
+    if (v) return v
+    const builder = CANOPY_BUILDERS[profile.style] || canopyValkyrie
+    const root = new T.Group()
+    root.name = 'Cockpit ' + profile.callsign
+    const frame = buildPart('Canopy rails', builder, ckSectorTintUniform, profile)
+    const center = buildPart('Attitude indicator', centerPanel, ckSectorTintUniform, profile)
+    const sides = buildPart('Drive and navigation', flanks, ckSectorTintUniform, profile)
+    addDisplays(center, [[1, 690, 692, 220, 99, 1.932]], atlas.material)
+    addDisplays(sides, [[0, 389, 728, 179, 94, 1.808], [2, 1032, 728, 179, 94, 1.808]], atlas.material)
+    root.add(frame, center, sides)
+    v = { key, style: profile.style, root, frame, center, sides }
+    variantCache.set(key, v)
+    return v
+  }
+
+  function setCraft(craftOrId) {
+    const craft = typeof craftOrId === 'string' ? getCraft(craftOrId) : (craftOrId || getCraft())
+    const profile = getCraftCockpit(craft)
+    activeCraft = craft
+    activeProfile = profile
+    atlas.setProfile(profile)
+    const ct = profile.canopyTint || [0.32, 0.68, 0.98]
+    _airframeTintTarget.set(ct[0], ct[1], ct[2])
+    canopyGlass.material.uniforms.uAirframeTint.value.copy(_airframeTintTarget)
+    const nextVariant = getOrBuildVariant(profile)
+    if (activeVariant && activeVariant !== nextVariant) {
+      group.remove(activeVariant.root)
+    }
+    if (activeVariant !== nextVariant) {
+      activeVariant = nextVariant
+      group.add(activeVariant.root)
+    }
+    return activeProfile
+  }
+
+  group.add(canopyGlass)
+  setCraft(activeCraft)
+
+  function update(time, dt, flight, aspect, mission = null, lightState = null) {
+    if (flight?.craft && flight.craft.id !== activeCraft.id) {
+      setCraft(flight.craft)
+    }
+    const { frame, center, sides } = activeVariant
+    const ratio = aspect * 9 / 16
+    const width = globalThis.innerWidth || 1600, height = globalThis.innerHeight || 900
+    const compact = width <= 600 || aspect < 0.92
+    frame.scale.x = sides.scale.x = canopyGlass.scale.x = ratio
+    sides.visible = !compact && width >= 1220 && height > 610
+    center.scale.x = compact ? ratio * 1.94 : ratio
+    center.scale.y = compact ? 0.655 : height < 575 ? 0.77 : 0.97
     const gU = canopyGlass.material.uniforms
     gU.uCompact.value = sides.visible ? 0 : 1
     if (flight && flight.q) {
@@ -1159,7 +1435,6 @@ export function createCockpit() {
       gU.uSunDirView.value.copy(_glassSunView)
     }
 
-    // Sector-aware canopy & metal tint + eclipse attenuation (zero allocations)
     if (lightState && lightState.planetBounceColor) {
       const pc = lightState.planetBounceColor
       const sr = Math.pow(Math.max(0, pc.r || 0), 0.4545)
@@ -1172,7 +1447,6 @@ export function createCockpit() {
     }
     const targetEclipse = T.MathUtils.clamp(lightState?.eclipse ?? 0, 0, 1)
 
-    // Lower-rim MFD bounce state vector: (airbrake, echoActive, alertPulse, boostWarp)
     const echo = mission?.echo
     const dock = mission?.docking
     const nacre = mission?.nacre
@@ -1204,15 +1478,31 @@ export function createCockpit() {
     }
     ckSectorTintUniform.value.copy(gU.uSectorTint.value).multiplyScalar(1 - gU.uEclipse.value * 0.55)
 
-    refresh(time,flight,mission)
+    atlas.refresh(time, flight, mission)
   }
+
   function dispose() {
-    group.traverse(obj => {
-      if (!obj.isMesh) return
-      obj.geometry?.dispose()
-      if (obj.material?.map) obj.material.map.dispose()
-      obj.material?.dispose()
-    })
+    canopyGlass.geometry.dispose()
+    canopyGlass.material.dispose()
+    for (const v of variantCache.values()) {
+      v.root.traverse(obj => {
+        if (!obj.isMesh) return
+        obj.geometry?.dispose()
+        if (obj.material && obj.material !== atlas.material) {
+          obj.material.dispose()
+        }
+      })
+    }
+    variantCache.clear()
+    atlas.dispose()
   }
-  return {group,update,dispose}
+
+  return {
+    group,
+    setCraft,
+    get activeStyle() { return activeProfile.style },
+    get activeProfile() { return activeProfile },
+    update,
+    dispose
+  }
 }

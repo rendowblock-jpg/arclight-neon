@@ -27,7 +27,7 @@ const captions = createCaptionFeed($('#captions'))
 const flight = new Flight(name => {
   if (name === 'touchdown' || name === 'liftoff') return
   if (name === 'arrive') audio.setSector(flight.sector)
-  if (name === 'bump' || name === 'impact') gcoin.onHullCollision(flight.speed || 0, onGCoinEvent)
+  if (name === 'bump' || name === 'impact') gcoin.onHullCollision(flight.speed || 0, onGCoinEvent, flight.craft)
   audio.cue(name)
 }, {
   graph: WORLD_GRAPH,
@@ -102,7 +102,11 @@ function pulseGCoinHud(amount=0) {
 }
 function onGCoinEvent(ev) {
   if (!ev) return
-  if (ev.type === 'beacon-siphoned') {
+  if (ev.type === 'siphon-start') {
+    audio.cue('claw-lock', { craft: flight.craft, silentCaption: true })
+  } else if (ev.type === 'siphon-cancel') {
+    audio.cue('claw-release', { craft: flight.craft, silentCaption: true })
+  } else if (ev.type === 'beacon-siphoned') {
     pulseGCoinHud(ev.rewardG)
     if (settings.state.reducedMotion) hud?.notice('+'+ev.rewardG+' G aboard')
     audio.cue('gcoin')
@@ -587,6 +591,7 @@ function mountAirframe(next) {
   const changed = next !== scene.activeShip
   if (!scene.mountCraft(next)) return
   flight.craft = next.craft
+  audio.setCraft(next.craft)
   const saved = rememberCraft(next.craft)
   menu(null)
   if (changed) {
@@ -901,6 +906,7 @@ function action(name) {
   if (name === 'voiceToggle') {
     settings.set('voiceComms', !settings.state.voiceComms)
     audio.setVoiceEnabled(settings.state.voiceComms)
+  audio.setCraft(flight.craft)
     audio.cue('click')
     if (settings.state.voiceComms) audio.announce('online', { force: true })
     if (section === 'pause') showPause()
@@ -1111,6 +1117,8 @@ function frame(now) {
     const proximity = pose.nearestRockDist < 85 ? clamp(1 - pose.nearestRockDist / 85) * clamp(pose.speed / 450) : 0
     audio.update(elapsed, clamp(pose.speed / 1650), pose.boost, pose.warp, false, {
       cockpit: scene.view === 2,
+      craft: flight.craft,
+      thrusterTier: gcoin.state.upgrades.thruster_overdrive || 0,
       sector: pose.sector,
       echoSignal: missionSnapshot?.echo?.active ? (missionSnapshot.echo.homingStrength || 0) : 0,
       echoPan: missionSnapshot?.echo?.stereoPan || 0,
@@ -1164,7 +1172,10 @@ async function launch() {
   scene = await createScene(canvas, flight, WORLD_GRAPH, { tier: settings.state.graphicsTier })
   if (!scene.activeShip.isHeroLoaded() && flight.craft.id !== '07') {
     const fallback = scene.prepareCraft(getCraft())
-    if (await fallback.ready && scene.mountCraft(fallback)) flight.craft = fallback.craft
+    if (await fallback.ready && scene.mountCraft(fallback)) {
+      flight.craft = fallback.craft
+      audio.setCraft(fallback.craft)
+    }
   }
   scene.reducedMotion = settings.state.reducedMotion
   await document.fonts.ready
@@ -1275,6 +1286,15 @@ async function launch() {
       mission,
       scene,
       clock,
+      audio,
+      async selectCraft(id) {
+        const next = scene.prepareCraft(getCraft(id))
+        const ok = await next.ready
+        if (!ok || !scene.mountCraft(next)) return false
+        flight.craft = next.craft
+        audio.setCraft(next.craft)
+        return true
+      },
       teleport(sectorIdx, posArr, lookAtArr) {
         if (typeof sectorIdx === 'number' && sectorIdx !== flight.sector) flight.reset(sectorIdx)
         flight.auto = false

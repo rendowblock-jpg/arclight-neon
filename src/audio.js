@@ -1,3 +1,4 @@
+import { getCraft, getCraftAudio } from './world/fleet.js'
 // 6-bus spatial procedural Web Audio engine with Electro-Wave / Synth-Wave dynamic
 // soundtrack, "ARIA-07" multi-persona aerospace voice computer, hyper-realistic
 // spaceship & space foley, caption parity, and AudioContext recovery.
@@ -202,6 +203,9 @@ export class FlightAudio {
       : 'synthwave'
     this.voiceEnabled = options.voiceComms !== false
     this.sector = normalizeSector(options.sector) || 'kepler'
+    const initCraft = typeof options.craft === 'string' ? getCraft(options.craft) : (options.craft || getCraft())
+    this.craftId = initCraft.id
+    this.engineProfile = getCraftAudio(initCraft)
     this.cockpit = false
     this.cockpitCutoffHz = 18000
     this.proximity = 0
@@ -329,6 +333,44 @@ export class FlightAudio {
     this.sector = norm
     this.synthwave?.setSector(norm)
     return this.sector
+  }
+
+  /**
+   * Selects the active airframe acoustic profile (distinct twin-nacelle harmonics,
+   * turbine spool curve, RCS character, and harvester claw foley).
+   */
+  setCraft(craftOrId) {
+    const craft = typeof craftOrId === 'string' ? getCraft(craftOrId) : (craftOrId || getCraft())
+    const profile = getCraftAudio(craft)
+    const changed = this.craftId !== craft.id
+    this.craftId = craft.id
+    this.engineProfile = profile
+    if (changed && this._graphReady && this.ctx && this.motor && this.motorR) {
+      this._applyEngineWave(craft.id)
+    }
+    return profile
+  }
+
+  _applyEngineWave(craftId) {
+    const c = this.ctx
+    if (!c || !this.motor || !this.motorR) return
+    // Distinct per-airframe harmonic overtone tables (zero allocation after switch)
+    const HARMONICS = {
+      '07': [0, 1.0, 0.37, 0.23, 0.06, 0.03, 0, 0.02],
+      '03': [0, 0.85, 0.54, 0.42, 0.24, 0.16, 0.09, 0.06],
+      '04': [0, 1.0, 0.12, 0.08, 0.02, 0.01, 0, 0],
+      '09': [0, 1.0, 0.62, 0.31, 0.18, 0.09, 0.04, 0.02],
+      '12': [0, 1.0, 0.45, 0.34, 0.12, 0.07, 0.03, 0.01]
+    }
+    const table = HARMONICS[craftId] || HARMONICS['07']
+    if (typeof c.createPeriodicWave === 'function' && typeof this.motor.setPeriodicWave === 'function') {
+      const wave = c.createPeriodicWave(new Float32Array(table.length), new Float32Array(table))
+      this.motor.setPeriodicWave(wave)
+      this.motorR.setPeriodicWave(wave)
+    } else if (this.engineProfile?.motorWave) {
+      this.motor.type = this.engineProfile.motorWave
+      this.motorR.type = this.engineProfile.motorWave
+    }
   }
 
   setVoiceEnabled(enabled) {
@@ -657,17 +699,19 @@ export class FlightAudio {
     )
     this.core = level(c, this.buses.engine, 0.07)
     this.motor = c.createOscillator()
+    const ep = this.engineProfile || getCraftAudio('07')
     this.motor.setPeriodicWave(wave)
-    this.motor.frequency.value = 55
+    this.motor.frequency.value = ep.baseHz
     this.motor.connect(pan(c, this.core, -0.22))
     this.motor.start()
 
     // Second nacelle phase-beating twin engine harmonic (subtle stereo separation!)
     this.motorR = c.createOscillator()
     this.motorR.setPeriodicWave(wave)
-    this.motorR.frequency.value = 55.65
+    this.motorR.frequency.value = ep.baseHz * ep.detuneRatio
     this.motorR.connect(pan(c, this.core, 0.22))
     this.motorR.start()
+    this._applyEngineWave(this.craftId)
 
     this.spin = level(c, this.buses.engine, 0)
     this.turbine = c.createOscillator()
@@ -855,6 +899,10 @@ export class FlightAudio {
 
     // Update logical audio state even when muted or headless so transitions stay coherent.
     const ext = extras && typeof extras === 'object' ? extras : {}
+    if (ext.craft) {
+      const nextId = typeof ext.craft === 'string' ? ext.craft : ext.craft.id
+      if (nextId && nextId !== this.craftId) this.setCraft(ext.craft)
+    }
     const nextSector = normalizeSector(ext.sector)
     if (nextSector && nextSector !== this.sector) {
       this.sector = nextSector
@@ -975,18 +1023,21 @@ export class FlightAudio {
       this.voicePocketEq.gain.setTargetAtTime(pocketCutDb, t, (hardDuck || voiceActive) ? 0.085 : 0.52)
     }
 
-    // Twin-nacelle main drive synthesis on engine bus (chokes slightly as reverser clamshells close!)
+    // Twin-nacelle per-airframe drive synthesis on engine bus (chokes as reverser clamshells close)
+    const ep = this.engineProfile || getCraftAudio('07')
+    const tTier = Math.max(0, Math.min(3, Number(ext.thrusterTier) || 0))
+    const overdriveLift = 1 + tTier * 0.035 * Math.max(s, b)
     const chokeFactor = 1 - 0.52 * brk
-    const baseMotorHz = 55 + 26 * s + 12 * b - 16 * w - 7 * brk
+    const baseMotorHz = Math.max(24, (ep.baseHz + ep.speedHz * s + ep.boostHz * b - 14 * w - 6 * brk) * overdriveLift)
     this.motor.frequency.setTargetAtTime(baseMotorHz, t, 0.14)
-    this.motorR.frequency.setTargetAtTime(baseMotorHz * 1.012, t, 0.14)
-    this.core.gain.setTargetAtTime((0.048 + 0.048 * load + 0.055 * w) * (0.65 + 0.35 * chokeFactor), t, 0.08)
-    this.turbine.frequency.setTargetAtTime(165 + 118 * s + 64 * b + 160 * w - 28 * brk, t, 0.26)
-    this.spin.gain.setTargetAtTime(0.003 + 0.012 * load + 0.01 * w, t, 0.09)
-    this.low.frequency.setTargetAtTime(165 + 240 * load + 120 * w, t, 0.15)
-    this.rumble.gain.setTargetAtTime((0.18 + 0.36 * load + 0.2 * w) * (0.55 + 0.45 * chokeFactor), t, 0.1)
-    this.high.frequency.setTargetAtTime(430 + 490 * s + 720 * b + 1200 * w, t, 0.12)
-    this.jet.gain.setTargetAtTime((0.018 + 0.068 * s + 0.088 * b + 0.09 * w) * chokeFactor, t, 0.07)
+    this.motorR.frequency.setTargetAtTime(baseMotorHz * ep.detuneRatio, t, 0.14)
+    this.core.gain.setTargetAtTime((0.048 + 0.048 * load + 0.055 * w) * ep.coreGain * (0.65 + 0.35 * chokeFactor), t, 0.08)
+    this.turbine.frequency.setTargetAtTime(Math.max(40, (ep.turbineBaseHz + ep.turbineSpeedHz * s + ep.turbineBoostHz * b + 155 * w - 26 * brk) * (1 + tTier * 0.05 * b)), t, 0.26)
+    this.spin.gain.setTargetAtTime((0.003 + 0.012 * load + 0.01 * w) * ep.turbineGain * (1 + tTier * 0.08), t, 0.09)
+    this.low.frequency.setTargetAtTime(ep.lowBaseHz + 240 * load + 120 * w, t, 0.15)
+    this.rumble.gain.setTargetAtTime((0.18 + 0.36 * load + 0.2 * w) * ep.rumbleGain * (0.55 + 0.45 * chokeFactor), t, 0.1)
+    this.high.frequency.setTargetAtTime(ep.highBaseHz + 490 * s + 720 * b + 1200 * w, t, 0.12)
+    this.jet.gain.setTargetAtTime((0.018 + 0.068 * s + 0.088 * b + 0.09 * w) * ep.jetGain * chokeFactor, t, 0.07)
 
     // Continuous velocity-coupled thrust-reverser plasma spill roar + high-shear hiss + lowpassed fuselage buffet
     this.revAirFilter.frequency.setTargetAtTime(340 + 1320 * brakeLoad, t, 0.06)
@@ -1022,7 +1073,7 @@ export class FlightAudio {
     // Continuous 6-DOF cold-gas nitrogen RCS thruster puffs (zero-alloc scratch parse!)
     const rcsInfo = parseRcsInto(ext.rcs, ext.rcsPan ?? 0, this._rcsScratch)
     if (rcsInfo.amount > 0.08 && t >= this.nextRcsPuff) {
-      this._rcsPuff(t, 0.052 * rcsInfo.amount, this.effectivePan(rcsInfo.pan), rcsInfo.axis)
+      this._rcsPuff(t, 0.052 * rcsInfo.amount * (ep.rcsGain || 1), this.effectivePan(rcsInfo.pan), rcsInfo.axis)
       this.nextRcsPuff = t + 0.105
     }
 
@@ -1485,6 +1536,32 @@ export class FlightAudio {
             'sine'
           )
         })
+      }
+    } else if (name === 'claw-lock') {
+      const foleyType = getCraftAudio(opts.craft || this.craftId).clawFoley || 'magnetic'
+      if (foleyType === 'hydraulic') {
+        // 09 Vanguard: heavy twin-piston hydraulic grapple clamp + pneumatic latch
+        this.tone(t, 108, 34, 0.17, 0.005, 0.34, 0, this.buses.foley, true, 'triangle')
+        this.tone(t + 0.024, 540, 210, 0.058, 0.004, 0.11, -0.45, this.buses.foley, true, 'triangle')
+        this.tone(t + 0.048, 490, 190, 0.058, 0.004, 0.11, 0.45, this.buses.foley, true, 'triangle')
+        this.sweep(t + 0.03, 280, 1180, 0.38, 0.16, this.buses.foley, 1.35, 0)
+      } else if (foleyType === 'salvage') {
+        // 12 Reclaimer: articulated salvage-boom extension + magnetic tether latch
+        this.sweep(t, 240, 740, 0.36, 0.14, this.buses.foley, 1.25, 0.18)
+        this.tone(t + 0.05, 392, 587.33, 0.048, 0.01, 0.34, -0.22, this.buses.foley, true, 'triangle')
+        this.tone(t + 0.12, 165, 82, 0.09, 0.005, 0.22, 0.22, this.buses.foley, false, 'sine')
+      } else {
+        // 03/04/07: electromagnetic collector beam lock pulse
+        this.tone(t, 440, 880, 0.042, 0.012, 0.28, 0, this.buses.foley, true, 'sine')
+        this.tone(t + 0.06, 659.26, 987.77, 0.028, 0.012, 0.24, 0.2, this.buses.foley, true, 'triangle')
+      }
+    } else if (name === 'claw-release') {
+      const foleyType = getCraftAudio(opts.craft || this.craftId).clawFoley || 'magnetic'
+      if (foleyType === 'hydraulic' || foleyType === 'salvage') {
+        this.tone(t, 520, 180, 0.055, 0.004, 0.14, -0.3, this.buses.foley, true, 'triangle')
+        this.sweep(t + 0.02, 920, 240, 0.32, 0.13, this.buses.foley, 1.15, 0.2)
+      } else {
+        this.tone(t, 660, 330, 0.032, 0.01, 0.22, 0, this.buses.foley, true, 'sine')
       }
     } else if (NOTES[name]) {
       const step = name === 'alert' || name === 'warning' ? 0.18 : 0.075

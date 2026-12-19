@@ -389,7 +389,7 @@ export class Flight {
     const tTier = Math.max(0, Math.min(3, Number(thrusterTier) || 0))
     const effBoostMax = BOOST * (this.auto ? 1 : craft.boost) * (1 + tTier * 0.06)
     const drainRate = -0.216 * (1 - tTier * 0.08)
-    const regenRate = 0.1 * (1 + tTier * 0.16)
+    const regenRate = 0.1 * (1 + tTier * 0.16) * (this.auto ? 1 : (craft.boostRecharge || 1))
     this.charge = clamp(this.charge + dt * (firing ? drainRate : regenRate))
     if (this.charge === 0) this.depleted = true
     this.boost = damp(this.boost, +firing, braking ? 10 : 4.5, dt)

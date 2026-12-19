@@ -1475,21 +1475,31 @@ export function createShip(craft = getCraft()) {
   let resolveHeroReady = null
   const ready = new Promise(r => { resolveHeroReady = r })
   let upgradeNodes = null
+  let upgradeMats = null
+  let upgLevels = { siphon: 0, overdrive: 0, shield: 0 }
   const thrusterGridMats = []
   let lastUpgKey = -1
 
   function applyUpgradeVisibility(upgrades) {
     if (!upgradeNodes) return
-    const siphonLv = Number(upgrades?.siphon_array) || 0
-    const overdriveLv = Number(upgrades?.thruster_overdrive) || 0
-    const shieldLv = Number(upgrades?.vault_shield) || 0
+    const siphonLv = Math.max(0, Math.min(3, Number(upgrades?.siphon_array) || 0))
+    const overdriveLv = Math.max(0, Math.min(3, Number(upgrades?.thruster_overdrive) || 0))
+    const shieldLv = Math.max(0, Math.min(3, Number(upgrades?.vault_shield) || 0))
     const key = siphonLv + 4*overdriveLv + 16*shieldLv
     if (key === lastUpgKey) return
     lastUpgKey = key
+    upgLevels.siphon = siphonLv
+    upgLevels.overdrive = overdriveLv
+    upgLevels.shield = shieldLv
     if (upgradeNodes.siphonBase) upgradeNodes.siphonBase.visible = true
     if (upgradeNodes.siphonLv1) upgradeNodes.siphonLv1.visible = siphonLv >= 1
     if (upgradeNodes.overdrive) upgradeNodes.overdrive.visible = overdriveLv >= 1
     if (upgradeNodes.shield) upgradeNodes.shield.visible = shieldLv >= 1
+    if (upgradeMats) {
+      if (upgradeMats.siphon) upgradeMats.siphon.emissiveIntensity = 0.22 * siphonLv
+      if (upgradeMats.overdrive) upgradeMats.overdrive.emissiveIntensity = 0.24 * overdriveLv
+      if (upgradeMats.shield) upgradeMats.shield.emissiveIntensity = 0.20 * shieldLv
+    }
   }
 
   if (model) {
@@ -1540,6 +1550,25 @@ export function createShip(craft = getCraft()) {
           upgradeNodes = {
             siphonLv1:root.getObjectByName('Siphon'), overdrive:root.getObjectByName('Overdrive'),
             shield:root.getObjectByName('Shield')
+          }
+          upgradeMats = {}
+          if (upgradeNodes.siphonLv1?.isMesh) {
+            upgradeMats.siphon = metal.clone()
+            upgradeMats.siphon.emissive = new THREE.Color(0xffb849)
+            upgradeMats.siphon.emissiveIntensity = 0
+            upgradeNodes.siphonLv1.material = upgradeMats.siphon
+          }
+          if (upgradeNodes.overdrive?.isMesh) {
+            upgradeMats.overdrive = metal.clone()
+            upgradeMats.overdrive.emissive = new THREE.Color(0x55d8ff)
+            upgradeMats.overdrive.emissiveIntensity = 0
+            upgradeNodes.overdrive.material = upgradeMats.overdrive
+          }
+          if (upgradeNodes.shield?.isMesh) {
+            upgradeMats.shield = metal.clone()
+            upgradeMats.shield.emissive = new THREE.Color(0x58e09e)
+            upgradeMats.shield.emissiveIntensity = 0
+            upgradeNodes.shield.material = upgradeMats.shield
           }
           applyUpgradeVisibility({})
           heroModel = root
@@ -1825,10 +1854,29 @@ export function createShip(craft = getCraft()) {
       burnScaleUniform.value = (1.01 + effectivePower * .43 + uniforms.surge.value * .78) * (1 - .7 * uniforms.choke.value)
     }
     if (hasBatchedJaws || jaws.length) {
-      grip += ((extras.siphoning ? 1 : 0) - grip) * k
-      jawAngleUniform.value = grip * .31
+      const jawMax = craft.id === '09' ? 0.36 : 0.29
+      const jawTarget = extras.siphoning ? 1.0 : (extras.clawPreArm ? -0.38 : 0.0)
+      grip += (jawTarget - grip) * k
+      const siphonProg = Math.max(0, Math.min(1, Number(extras.siphonProgress) || 0))
+      const gripBuzz = extras.siphoning ? Math.sin(timeSeconds * 26) * 0.016 * (0.35 + 0.65 * siphonProg) : 0
+      const angle = grip * jawMax + gripBuzz
+      jawAngleUniform.value = angle
       for (let i = 0; i < jaws.length; i++) {
-        jaws[i].rotation.y = (jaws[i].name.endsWith('Outer') ? -1 : 1) * grip * .31
+        jaws[i].rotation.y = (jaws[i].name.endsWith('Outer') ? -1 : 1) * angle
+      }
+    }
+    if (upgradeMats) {
+      if (upgradeMats.siphon && upgLevels.siphon > 0) {
+        const sp = extras.siphoning ? (0.45 + 0.55 * Math.sin(timeSeconds * 11)) : 0
+        upgradeMats.siphon.emissiveIntensity = 0.16 * upgLevels.siphon + sp * (0.35 + 0.18 * upgLevels.siphon)
+      }
+      if (upgradeMats.overdrive && upgLevels.overdrive > 0) {
+        upgradeMats.overdrive.emissiveIntensity = 0.14 * upgLevels.overdrive + (effectivePower * 0.28 + uniforms.surge.value * 0.72) * (0.4 + 0.25 * upgLevels.overdrive)
+      }
+      if (upgradeMats.shield && upgLevels.shield > 0) {
+        const hasCargo = (extras.unbankedG || 0) > 0
+        const pulse = hasCargo ? (0.35 + 0.25 * Math.sin(timeSeconds * 4.2)) : 0
+        upgradeMats.shield.emissiveIntensity = 0.14 * upgLevels.shield + pulse * (0.3 + 0.2 * upgLevels.shield)
       }
     }
     if (thrusterGridMats.length > 0) {
