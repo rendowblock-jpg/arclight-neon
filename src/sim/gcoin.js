@@ -377,6 +377,8 @@ export function createGCoinSystem(savedState = null) {
     return lostG
   }
 
+  let upgradeSeq = 0
+
   function buyUpgrade(upgradeId, onEvent = null) {
     const def = getUpgradeDef(upgradeId)
     if (!def) return { ok: false, reason: 'Unknown upgrade' }
@@ -385,17 +387,43 @@ export function createGCoinSystem(savedState = null) {
     if (cost === null) return { ok: false, reason: 'Already at max level' }
     if (state.bankedG < cost) return { ok: false, reason: 'Insufficient banked G Coin' }
     state.bankedG -= cost
-    state.upgrades[upgradeId] = currentLv + 1
+    const nextLv = currentLv + 1
+    state.upgrades[upgradeId] = nextLv
+    upgradeSeq += 1
+    const nonce = `gc-upg-${state.pilotId}-${upgradeId}-lv${nextLv}-${(Date.now() % 1000000000) + upgradeSeq}`
     if (onEvent) {
       onEvent({
         type: 'upgrade-purchased',
         upgradeId,
-        level: state.upgrades[upgradeId],
+        level: nextLv,
         cost,
-        bankedG: state.bankedG
+        bankedG: state.bankedG,
+        nonce
       })
     }
-    return { ok: true, level: state.upgrades[upgradeId], cost, bankedG: state.bankedG }
+    return { ok: true, level: nextLv, cost, bankedG: state.bankedG, nonce }
+  }
+
+  function applyAuthoritativeLedger(ledger) {
+    if (!ledger || typeof ledger !== 'object') return false
+    if (ledger.pilotId && ledger.pilotId !== state.pilotId) return false
+    const serverBanked = Math.max(0, Math.floor(Number(ledger.bankedG) || 0))
+    const serverEarned = Math.max(serverBanked, Math.floor(Number(ledger.totalEarnedG) || 0))
+    const serverBanks = Math.max(0, Math.floor(Number(ledger.banksCount) || 0))
+    state.bankedG = serverBanked
+    state.totalEarnedG = Math.max(state.totalEarnedG, serverEarned)
+    state.banksCount = Math.max(state.banksCount, serverBanks)
+    if (ledger.upgrades && typeof ledger.upgrades === 'object') {
+      for (const u of GCOIN_UPGRADES) {
+        const srvLv = Math.max(0, Math.min(u.maxLevel, Math.floor(Number(ledger.upgrades[u.id]) || 0)))
+        if (srvLv > (state.upgrades[u.id] || 0)) {
+          state.upgrades[u.id] = srvLv
+        }
+      }
+    }
+    snapshot.bankedG = state.bankedG
+    snapshot.totalEarnedG = state.totalEarnedG
+    return true
   }
 
   function serialize() {
@@ -418,6 +446,7 @@ export function createGCoinSystem(savedState = null) {
     bankUnbanked,
     onHullCollision,
     buyUpgrade,
+    applyAuthoritativeLedger,
     serialize
   }
 }
