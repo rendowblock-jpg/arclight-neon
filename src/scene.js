@@ -124,18 +124,20 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     return fleet.get(profile.id)
   }
   let ship = prepareCraft(flight.craft)
-  const cockpit = createCockpit()
+  const cockpit = createCockpit(flight.craft)
   camera.add(cockpit.group)
   scene.add(ship.group, camera)
 
   const state = {
     prepareCraft,
     get activeShip() { return ship },
+    get cockpit() { return cockpit },
     mountCraft(next) {
       if (!next.isHeroLoaded()) return false
       scene.remove(ship.group)
       ship = next
       scene.add(ship.group)
+      cockpit.setCraft(next.craft)
       if (!next._shadersWarmed && typeof renderer.compile === 'function') {
         const saved = []
         next.group.traverse(obj => {
@@ -338,6 +340,9 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
       bodyReflection,
       lightState,
       siphoning: mission?.gcoin?.siphoning,
+      siphonProgress: mission?.gcoin?.siphonProgress || 0,
+      unbankedG: mission?.gcoin?.unbankedG || 0,
+      clawPreArm: Boolean(ship.craft.jaw && mission?.gcoin && !mission.gcoin.siphoning && Number.isFinite(mission.gcoin.nearestBeaconDistM) && mission.gcoin.nearestBeaconDistM <= (480 + (ship.craft.reach || 0)) * 1.65),
       airbrake: brakeOpenNow,
       speed,
       gear: mission?.nacre?.gearDeploy || 0,

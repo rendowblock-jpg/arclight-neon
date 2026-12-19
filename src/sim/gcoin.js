@@ -83,15 +83,17 @@ export function getEffectiveSiphonRadius(upgrades) {
   return GCOIN_RULES.baseSiphonRadiusM + lv * 160
 }
 
-export function getEffectiveSiphonDuration(upgrades) {
+export function getEffectiveSiphonDuration(upgrades, craft = null) {
   const lv = Math.max(0, Math.min(3, Number(upgrades?.siphon_array) || 0))
-  return GCOIN_RULES.baseSiphonSeconds / (1 + lv * 0.18)
+  const craftRate = Number.isFinite(craft?.siphonSpeed) && craft.siphonSpeed > 0 ? craft.siphonSpeed : 1
+  return GCOIN_RULES.baseSiphonSeconds / ((1 + lv * 0.18) * craftRate)
 }
 
-export function getEffectiveLossFraction(upgrades) {
+export function getEffectiveLossFraction(upgrades, craft = null) {
   const lv = Math.max(0, Math.min(3, Number(upgrades?.vault_shield) || 0))
   const table = [0.5, 0.35, 0.2, 0.1]
-  return table[lv]
+  const stability = Math.max(0, Math.min(0.4, Number(craft?.holdStability) || 0))
+  return Math.max(0.05, table[lv] * (1 - stability))
 }
 
 export function getMultiplierForStreak(streak) {
@@ -189,7 +191,7 @@ export function createGCoinSystem(savedState = null) {
     }
 
     const siphonRadius = getEffectiveSiphonRadius(state.upgrades) + (craft?.reach || 0)
-    const siphonDuration = getEffectiveSiphonDuration(state.upgrades)
+    const siphonDuration = getEffectiveSiphonDuration(state.upgrades, craft)
 
     let nearestIdx = -1
     let nearestDistSq = Infinity
@@ -228,6 +230,7 @@ export function createGCoinSystem(savedState = null) {
       snapshot.nearestBeaconDistM = Infinity
     }
 
+    const wasInRange = inRange
     inRange = lockIdx >= 0
     if (inRange) {
       if (activeBeaconIdx !== lockIdx) {
@@ -285,6 +288,10 @@ export function createGCoinSystem(savedState = null) {
         }
       }
     } else {
+      if (wasInRange && activeBeaconIdx >= 0 && onEvent) {
+        const prev = GCOIN_BEACONS[activeBeaconIdx]
+        onEvent({ type: 'siphon-cancel', beaconId: prev?.id || null })
+      }
       if (dt > 0 && siphonProgress > 0) {
         siphonProgress = Math.max(0, siphonProgress - dt * GCOIN_RULES.siphonDecayPerSec)
       }
@@ -351,11 +358,11 @@ export function createGCoinSystem(savedState = null) {
     return receipt
   }
 
-  function onHullCollision(impactSpeedMps, onEvent = null) {
+  function onHullCollision(impactSpeedMps, onEvent = null, craft = null) {
     if (state.unbankedG <= 0 || impactSpeedMps < GCOIN_RULES.collisionSpeedThresholdMps) {
       return 0
     }
-    const lossFraction = getEffectiveLossFraction(state.upgrades)
+    const lossFraction = getEffectiveLossFraction(state.upgrades, craft)
     const lostG = Math.max(1, Math.floor(state.unbankedG * lossFraction))
     state.unbankedG = Math.max(0, state.unbankedG - lostG)
     state.streak = 0

@@ -91,8 +91,9 @@ export function openHangar(el, scene, upgrades, select) {
     find('#craftName').textContent=callsign(p)
     find('#craftRole').textContent=p.mark+'  ·  '+p.role
     find('#craftNote').textContent=p.note
-    find('.craft-values').innerHTML=[['Length',p.length.toFixed(2)+' m'],['Span',p.span.toFixed(2)+' m'],
-      ['Base boost',Math.round(BOOST*p.boost)+' m/s'],['Turn rate',Math.round(1.18*180/Math.PI*p.turn)+'°/s']]
+    const siphonBonus = p.reach ? ('+' + p.reach + ' m · ' + Math.round((p.siphonSpeed || 1) * 100) + '%') : (Math.round((p.siphonSpeed || 1) * 100) + '% std')
+    find('.craft-values').innerHTML=[['Flight deck',p.cockpit?.deckLabel || 'Standard'],['Engine note',p.audio?.label || 'Balanced plasma'],
+      ['Base boost',Math.round(BOOST*p.boost)+' m/s'],['Vault siphon',siphonBonus]]
       .map(([label,value])=>`<div><small>${label}</small><strong>${value}</strong></div>`).join('')
     fly.disabled=true
     fly.textContent='Preparing airframe…'
