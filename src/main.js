@@ -15,7 +15,7 @@ import { createSettingsStore, DEFAULT_SETTINGS } from './platform/accessibility.
 import { createHolomap } from './view/holomap.js'
 import { getStationForSector, WORLD_DELTA_COPY } from './world/expedition.js'
 import { renderJournalHTML } from './view/journal.js'
-import { createGCoinSystem, GCOIN_UPGRADES, getUpgradeCost, loadGCoinFromStorage, saveGCoinToStorage } from './sim/gcoin.js'
+import { createGCoinSystem, GCOIN_UPGRADES, getSectorHazardProfile, getUpgradeCost, loadGCoinFromStorage, saveGCoinToStorage } from './sim/gcoin.js'
 import { createCloudSync, escapeHtml } from './sim/cloud-sync.js'
 
 import { designation, savedCraft, rememberCraft, getCraft } from './world/fleet.js'
@@ -28,7 +28,7 @@ const captions = createCaptionFeed($('#captions'))
 const flight = new Flight(name => {
   if (name === 'touchdown' || name === 'liftoff') return
   if (name === 'arrive') audio.setSector(flight.sector)
-  if (name === 'bump' || name === 'impact') gcoin.onHullCollision(flight.speed || 0, onGCoinEvent, flight.craft)
+  if (name === 'bump' || name === 'impact') gcoin.onHullCollision(flight.speed || 0, onGCoinEvent, flight.craft, flight.sector)
   audio.cue(name)
 }, {
   graph: WORLD_GRAPH,
@@ -558,7 +558,11 @@ function showVault() {
       <div class="gc-stat"><small>ABOARD</small><strong>${st.unbankedG.toLocaleString('en-US')} G</strong></div>
       <div class="gc-stat"><small>NEXT PICKUP</small><strong>${Number(st.multiplier.toFixed(2))}×</strong></div>
     </div>
-    <p class="gc-guide">${st.unbankedG ? 'Secure your cargo within 1.2 km of a station. Hard impacts can cost you coins.' : 'Follow the gold diamonds on radar. Stay near a seal until the transfer completes. Dock to bank your haul.'}</p>` +
+    <p class="gc-guide">${(() => {
+      const hz = getSectorHazardProfile(flight.sector)
+      const hazardNote = hz.rewardMult > 1 ? ` ${hz.label}: +${Math.round((hz.rewardMult - 1) * 100)}% extraction bonus, higher impact stakes.` : ''
+      return (st.unbankedG ? 'Secure your cargo within 1.2 km of a station. Hard impacts can cost you coins.' : 'Follow the gold diamonds on radar. Stay near a seal until the transfer completes. Dock to bank your haul.') + hazardNote
+    })()}</p>` +
     action +
     `<div class="pause-sec">Ship upgrades</div>
     <div class="gc-upg-list">${upgHtml}</div>

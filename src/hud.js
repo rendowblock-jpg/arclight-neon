@@ -271,7 +271,7 @@ function drawTracker(pose, camera, pending, compact, local) {
 export function createHUD(flight, scene, graph = WORLD_GRAPH) {
   const touch = window.matchMedia('(pointer: coarse)')
   let lastHint = '', lastTouch = false
-  let lastBank = -1, lastCargo = -1, lastMultiplier = -1
+  let lastBank = -1, lastCargo = -1, lastMultiplier = -1, lastSectorBonus = ''
   let tape, radar, until = 0, last = 0, lastApproachHtml = ''
   const safeRectEls = [
     '#scanner', '#instruments', '#steerPad', '#drivePad', '#rollPad',
@@ -298,7 +298,8 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
       (dom.gcoinSiphon?.hidden ? 0 : 16) ^
       (dom.gcoinBankBtn?.hidden ? 0 : 32) ^
       (dom.gcoinHud?.hidden ? 0 : 64) ^
-      (dom.gcHoldWrap?.hidden ? 0 : 128)
+      (dom.gcHoldWrap?.hidden ? 0 : 128) ^
+      (dom.gcSectorBonus?.hidden ? 0 : 256)
     )
   }
 
@@ -665,6 +666,15 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
     text(labels.pilot.lastElementChild, auto ? 'Disengage' : 'Autopilot')
     const gc = mission?.gcoin
     if (gc) {
+      const nextBonus = gc.sectorHazard?.badge || ''
+      if (dom.gcSectorBonus && lastSectorBonus !== nextBonus) {
+        lastSectorBonus = nextBonus
+        dom.gcSectorBonus.hidden = !nextBonus
+        if (nextBonus) {
+          text(dom.gcSectorBonus, nextBonus)
+          dom.gcSectorBonus.classList.toggle('abyss', gc.sectorHazard?.sector === 2)
+        }
+      }
       if (lastBank !== gc.bankedG || lastCargo !== gc.unbankedG || lastMultiplier !== gc.multiplier) {
         lastBank=gc.bankedG
         lastCargo=gc.unbankedG

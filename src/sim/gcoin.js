@@ -13,6 +13,43 @@ export const GCOIN_STORAGE_KEY = 'arclight.gcoin.v1'
 
 export const MULTIPLIER_STEPS = Object.freeze([1.0, 1.5, 2.25, 3.0])
 
+export const SECTOR_HAZARD_PROFILES = Object.freeze([
+  Object.freeze({
+    sector: 0,
+    code: 'STANDARD',
+    label: 'Standard Corridor',
+    rewardMult: 1.0,
+    collisionLossMult: 1.0,
+    badge: ''
+  }),
+  Object.freeze({
+    sector: 1,
+    code: 'RING_SHEAR',
+    label: 'Ring Shear Corridor',
+    rewardMult: 1.15,
+    collisionLossMult: 1.15,
+    badge: '+15% RING'
+  }),
+  Object.freeze({
+    sector: 2,
+    code: 'ION_ABYSS',
+    label: 'Ionized Abyss',
+    rewardMult: 1.30,
+    collisionLossMult: 1.25,
+    badge: '+30% ABYSS'
+  })
+])
+
+export function getSectorHazardProfile(sector) {
+  const idx = Number.isInteger(sector) && sector >= 0 && sector < SECTOR_HAZARD_PROFILES.length ? sector : 0
+  return SECTOR_HAZARD_PROFILES[idx]
+}
+
+export function computeCanonicalBeaconReward(baseReward, streakMultiplier, sector = 0) {
+  const hazard = getSectorHazardProfile(sector)
+  return Math.round(baseReward * streakMultiplier * hazard.rewardMult)
+}
+
 export const GCOIN_RULES = Object.freeze({
   baseSiphonRadiusM: 460,
   baseSiphonSeconds: 2.2,
@@ -89,11 +126,12 @@ export function getEffectiveSiphonDuration(upgrades, craft = null) {
   return GCOIN_RULES.baseSiphonSeconds / ((1 + lv * 0.18) * craftRate)
 }
 
-export function getEffectiveLossFraction(upgrades, craft = null) {
+export function getEffectiveLossFraction(upgrades, craft = null, sector = 0) {
   const lv = Math.max(0, Math.min(3, Number(upgrades?.vault_shield) || 0))
   const table = [0.5, 0.35, 0.2, 0.1]
   const stability = Math.max(0, Math.min(0.4, Number(craft?.holdStability) || 0))
-  return Math.max(0.05, table[lv] * (1 - stability))
+  const hazard = getSectorHazardProfile(sector)
+  return Math.min(0.75, Math.max(0.05, table[lv] * (1 - stability) * hazard.collisionLossMult))
 }
 
 export function getMultiplierForStreak(streak) {
@@ -162,6 +200,7 @@ export function createGCoinSystem(savedState = null) {
     nearestBeaconY: 0,
     nearestBeaconZ: 0,
     nearestBeaconCooldown: 0,
+    sectorHazard: SECTOR_HAZARD_PROFILES[0],
     upgrades: state.upgrades,
     cooldowns
   }
@@ -190,6 +229,8 @@ export function createGCoinSystem(savedState = null) {
       sortieMaxSpeedMps = speedMps
     }
 
+    const sectorHazard = getSectorHazardProfile(sector)
+    snapshot.sectorHazard = sectorHazard
     const siphonRadius = getEffectiveSiphonRadius(state.upgrades) + (craft?.reach || 0)
     const siphonDuration = getEffectiveSiphonDuration(state.upgrades, craft)
 
@@ -248,14 +289,14 @@ export function createGCoinSystem(savedState = null) {
       snapshot.activeBeaconId = b.id
       snapshot.activeBeaconName = b.name
       snapshot.activeBeaconDistM = Math.sqrt(lockDistSq)
-      snapshot.activeBeaconReward = Math.round(b.baseReward * state.multiplier)
+      snapshot.activeBeaconReward = computeCanonicalBeaconReward(b.baseReward, state.multiplier, b.sector)
 
       if (siphonProgress >= 1) {
         if (sortieCheckpoints.length === 0) {
           sortieStartSimTime = simTime
           sortieMaxSpeedMps = speedMps
         }
-        const rewardG = Math.round(b.baseReward * state.multiplier)
+        const rewardG = computeCanonicalBeaconReward(b.baseReward, state.multiplier, b.sector)
         state.unbankedG += rewardG
         state.beaconsSiphonedTotal += 1
         sortieCheckpoints.push({
@@ -358,11 +399,11 @@ export function createGCoinSystem(savedState = null) {
     return receipt
   }
 
-  function onHullCollision(impactSpeedMps, onEvent = null, craft = null) {
+  function onHullCollision(impactSpeedMps, onEvent = null, craft = null, sector = 0) {
     if (state.unbankedG <= 0 || impactSpeedMps < GCOIN_RULES.collisionSpeedThresholdMps) {
       return 0
     }
-    const lossFraction = getEffectiveLossFraction(state.upgrades, craft)
+    const lossFraction = getEffectiveLossFraction(state.upgrades, craft, sector)
     const lostG = Math.max(1, Math.floor(state.unbankedG * lossFraction))
     state.unbankedG = Math.max(0, state.unbankedG - lostG)
     state.streak = 0
