@@ -1,9 +1,10 @@
--- ARCLIGHT-NEON — Cloudflare D1 Authoritative G Coin Ledger Schema (Cycle 1)
--- Parameterized double-entry ledger ready for Cloudflare Worker deployment.
+-- ARCLIGHT-NEON — Cloudflare D1 Authoritative G Coin Ledger Schema (Priority #3)
+-- Parameterized double-entry ledger ready for Cloudflare Worker + D1 deployment.
 
 CREATE TABLE IF NOT EXISTS pilots (
   pilot_id TEXT PRIMARY KEY,
   callsign TEXT NOT NULL DEFAULT 'Vanguard',
+  secret_hash TEXT,
   banked_g INTEGER NOT NULL DEFAULT 0 CHECK (banked_g >= 0),
   total_earned_g INTEGER NOT NULL DEFAULT 0 CHECK (total_earned_g >= 0),
   banks_count INTEGER NOT NULL DEFAULT 0,

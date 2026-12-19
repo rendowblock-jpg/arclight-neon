@@ -16,6 +16,7 @@ import { createHolomap } from './view/holomap.js'
 import { getStationForSector, WORLD_DELTA_COPY } from './world/expedition.js'
 import { renderJournalHTML } from './view/journal.js'
 import { createGCoinSystem, GCOIN_UPGRADES, getUpgradeCost, loadGCoinFromStorage, saveGCoinToStorage } from './sim/gcoin.js'
+import { createCloudSync, escapeHtml } from './sim/cloud-sync.js'
 
 import { designation, savedCraft, rememberCraft, getCraft } from './world/fleet.js'
 import { openHangar } from './view/hangar.js'
@@ -72,6 +73,18 @@ let showTelemetry = false
 let missionSnapshot = null
 const gcoin = createGCoinSystem(loadGCoinFromStorage())
 let gcoinSnapshot = gcoin.snapshot
+const cloudSync = createCloudSync({
+  pilotId: gcoin.state.pilotId,
+  onLedger(ledger) {
+    if (gcoin.applyAuthoritativeLedger(ledger)) {
+      saveGCoinToStorage(gcoin.serialize())
+      if (section === 'vault') showVault()
+    }
+  },
+  onStatusChange() {
+    if (section === 'vault') showVault()
+  }
+})
 function pulseGCoinHud(amount=0) {
   const el = $('#gcoinHud')
   const receipt = $('#gcReceipt')
@@ -112,6 +125,7 @@ function onGCoinEvent(ev) {
     hud?.notice(`VAULT BANKED +${ev.amountG} G · TOTAL ${ev.bankedG.toLocaleString('en-US')} G`, 4200)
     audio.cue('deposit')
     saveGCoinToStorage(gcoin.serialize())
+    if (ev.receipt) cloudSync.enqueueBankClaim(ev.receipt)
     if (section === 'vault') showVault()
   } else if (ev.type === 'hold-damaged') {
     hud?.notice(`HULL IMPACT · -${ev.lostG} UNBANKED G LOST`, 3200)
@@ -545,6 +559,17 @@ function showVault() {
     `<div class="pause-sec">Ship upgrades</div>
     <div class="gc-upg-list">${upgHtml}</div>
     <div class="gc-receipts">Recent deposits${latest || '<div>No deposits yet</div>'}</div>` +
+    (cloudSync.enabled ? (() => {
+      const cs = cloudSync.getStatus()
+      const label = cs.syncing
+        ? 'Syncing ledger…'
+        : cs.pendingCount > 0
+          ? `${cs.pendingCount} pending sync`
+          : cs.lastSyncedAt
+            ? 'Cloud ledger synced'
+            : 'Cloud ledger ready'
+      return `<div class="gc-upg"><div><h3>Cloud Ledger</h3><p>${escapeHtml(label)}</p></div><button data-action="sync-vault" ${cs.syncing ? 'disabled' : ''}>${cs.syncing ? 'SYNCING' : 'SYNC NOW'}</button></div>`
+    })() : '') +
     (action ? '' : primary('return','Resume flight'))
 }
 function showPause() {
@@ -696,11 +721,23 @@ function action(name) {
     }
     return
   }
+  if (name === 'sync-vault') {
+    if (cloudSync.enabled) {
+      cloudSync.flush({ force: true }).then(r => {
+        hud.notice(r.ok ? 'Vault ledger synced' : 'Offline — changes queued locally')
+        if (section === 'vault') showVault()
+      })
+    }
+    return
+  }
   if (name.startsWith('buy-upg:')) {
     const id = name.slice(8)
     const res = gcoin.buyUpgrade(id)
     if (res.ok) {
       saveGCoinToStorage(gcoin.serialize())
+      if (res.nonce) {
+        cloudSync.enqueueUpgradeSpend({ pilotId: gcoin.state.pilotId, upgradeId: id, expectedLevel: res.level, nonce: res.nonce })
+      }
       pulseGCoinHud()
       hud.notice('Upgrade installed · LV ' + res.level)
       if (section === 'vault') showVault()
@@ -1271,6 +1308,7 @@ async function launch() {
     window.__ARCLIGHT_QA__ = {
       get mapCamera() { return activeHolomap?.cameraState() },
       gcoin,
+      cloudSync,
       flight,
       mission,
       scene,
