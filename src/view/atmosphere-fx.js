@@ -47,7 +47,9 @@ export function createAtmosphereFX(scene) {
     uSpeed: { value: 0.0 },
     uVel: { value: new T.Vector3() },
     uCamRight: { value: new T.Vector3(1, 0, 0) },
-    uCamUp: { value: new T.Vector3(0, 1, 0) }
+    uCamUp: { value: new T.Vector3(0, 1, 0) },
+    uAccentColor: { value: new T.Color(0x9be8ff) },
+    uAtmoMix: { value: 0.0 }
   }
   const dustMat = new T.ShaderMaterial({
     uniforms: dustUniforms,
@@ -111,6 +113,8 @@ export function createAtmosphereFX(scene) {
     `,
     fragmentShader: `
       uniform vec3 uColor;
+      uniform vec3 uAccentColor;
+      uniform float uAtmoMix;
       uniform float uAlpha;
       varying float vFade;
       varying float vTier;
@@ -133,9 +137,11 @@ export function createAtmosphereFX(scene) {
           float expK = vTier > 1.5 ? 24.0 : 16.0;
           glow = exp(-r2 * expK);
         }
+        float spark = smoothstep(0.72, 0.98, vTintMix);
+        vec3 nearCol = mix(uColor, uAccentColor, spark * (0.44 + 0.46 * uAtmoMix));
         vec3 col = vTier > 1.5
           ? mix(vec3(0.76, 0.86, 1.0), mix(vec3(1.0, 0.92, 0.78), uColor, 0.45), vTintMix)
-          : mix(uColor, vec3(0.95, 0.97, 1.0), 0.28 * vTintMix);
+          : mix(nearCol, vec3(0.96, 0.98, 1.0), 0.26 * vTintMix + 0.18 * uAtmoMix);
         gl_FragColor = vec4(col, glow * vFade * uAlpha);
       }
     `
@@ -334,6 +340,11 @@ export function createAtmosphereFX(scene) {
     new T.Color(0xffe1a8), // Vesper golden cloud haze
     new T.Color(0xff9c7c)  // Umbra high-altitude iron dust
   ]
+  const sectorAccentColors = [
+    new T.Color(0x9be8ff), // Kepler sapphire ice vapor
+    new T.Color(0xffdf8e), // Vesper sunlit ring-gold crystals
+    new T.Color(0xff6b3d)  // Umbra ionized copper-ember motes
+  ]
   const _dustCol = new T.Color()
   const _prevCamPos = new T.Vector3()
   const _velTmp = new T.Vector3()
@@ -360,6 +371,8 @@ export function createAtmosphereFX(scene) {
       _dustCol.lerp(targetAtmoCol, atmo)
     }
     dustUniforms.uColor.value.copy(_dustCol)
+    dustUniforms.uAccentColor.value.copy(sectorAccentColors[pose.sector] || sectorAccentColors[0])
+    dustUniforms.uAtmoMix.value = Math.min(1, atmo + ringDens * 0.65)
 
     const dtDust = Number.isFinite(lastDustTime) ? (time - lastDustTime) : 0
     lastDustTime = time

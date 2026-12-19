@@ -914,7 +914,9 @@ void main() {
   // integrated GPUs. Filter local relief in surface space, including at night.
   if (!uDetail) {
     vec2 st = vUv;
-    float nearGround = 1.0 - smoothstep(1150.0, 8400.0, camDist);
+    float camAltC = max(0.0, length(cameraPosition - uCenter) - 26000.0);
+    float nearGround = 1.0 - smoothstep(1150.0, 9200.0, camDist);
+    float lowOrbitC = (1.0 - smoothstep(1050.0, 9200.0, camAltC)) * nearGround;
     vec4 hills = reliefSample(lDir * 330.0);
     float ridge = hills.r;
     vec4 facets = reliefSample(OCT_ROT * lDir * 1180.0 + ridge * 0.64);
@@ -958,38 +960,51 @@ void main() {
     float lush = smoothstep(0.0,0.065,base.g - base.r * 0.72);
     float frost = smoothstep(0.59,0.85,abs(lDir.y) + 0.16 * peaks - 0.14 * fine);
     vec3 land = base * vec3(0.66,0.80,0.84);
-    vec3 canopy = mix(vec3(0.16,0.103,0.050),vec3(0.019,0.068,0.034),lush);
+    vec3 canopy = mix(vec3(0.088,0.086,0.072),vec3(0.022,0.074,0.042),lush);
     vec3 highlands = mix(vec3(0.11,0.095,0.088),vec3(0.65,0.78,0.86),frost);
     land = mix(land, mix(canopy,highlands,peaks), nearGround * (0.24 + 0.42 * peaks));
     land *= 0.46 + 1.10 * rock;
     float shelf = 4.0 * sea * (1.0 - sea);
     float reef = smoothstep(0.35,0.57,coast) * (1.0 - smoothstep(0.57,0.94,coast));
-    vec3 ocean = vec3(0.002,0.022,0.092) * (0.81 + 0.19 * swell.r + 0.18 * macro)
-               + vec3(0.006,0.152,0.146) * reef * (0.24 + 0.76 * nearGround)
-               + vec3(0.16,0.22,0.22) * shelf * (0.03 + 0.41 * nearGround * blocks);
+    float waterFres = safePow(1.0 - clamp(dot(slope, V), 0.0, 1.0), 4.0);
+    vec3 ocean = vec3(0.002,0.025,0.102) * (0.80 + 0.20 * swell.r + 0.18 * macro)
+               + vec3(0.008,0.168,0.164) * reef * (0.26 + 0.74 * nearGround)
+               + vec3(0.20,0.28,0.30) * shelf * (0.04 + 0.48 * nearGround * blocks)
+               + vec3(0.048,0.165,0.34) * waterFres * (0.35 + 0.65 * day) * (0.40 + 0.60 * lowOrbitC);
     vec3 color = mix(land, ocean, sea);
     float ndhWater = max(0.0, dot(slope, sunHalf(uSunDir, V)));
-    float glint = (safePow(ndhWater, 112.0) * 0.94 + safePow(ndhWater, 16.0) * 0.13) * sea;
-    color = (color * (0.38 + 2.8 * max(dot(slope,uSunDir),0.0)) + glint) * (0.025 + 0.98 * day) * (1.0 - 0.63 * cloudCover);
+    float glint = (safePow(ndhWater, 124.0) * 1.08 + safePow(ndhWater, 18.0) * 0.15) * sea;
+    float termBand = (light - 0.06) / 0.14;
+    float termGlow = exp(-(termBand * termBand)) * smoothstep(-0.04, 0.14, light);
+    color = (color * (0.36 + 2.85 * max(dot(slope,uSunDir),0.0)) + glint) * (0.024 + 0.98 * day) * (1.0 - 0.62 * cloudCover);
+    color += vec3(0.18,0.088,0.052) * termGlow * max(dot(slope,uSunDir), 0.0) * (1.0 - 0.60 * cloudCover) * 0.42;
     float cities = texture2D(uLights, loc).r * (1.0 - smoothstep(0.42, 0.72, sea));
-    // Cool skylight on the twilight foothills gives relief between towns.
-    float dusk = nearGround * (1.0 - day) * smoothstep(-0.42,0.02,light);
-    color += vec3(0.019,0.037,0.066) * dusk * (0.14 + max(0.0, dot(slope,uSunDir)))
-           * (0.42 + fine) * (1.0 - 0.64 * sea);
-    float points = smoothstep(0.59,0.81,blocks);
-    // Roads follow connected contour lines. Fade them when their width
-    // falls below a pixel, leaving only the measured distant city mask.
-    float contour = ridge + (fine - 0.5) * 0.23;
-    float spread = max(0.009, fwidth(contour));
-    float street = 1.0 - smoothstep(0.0, 0.018 + spread, abs(contour - 0.5));
-    street *= nearGround * min(1.0, 0.024 / spread) * smoothstep(0.048,0.28,cities);
-    vec3 lamps = mix(vec3(1.45,0.69,0.26),vec3(0.69,0.87,1.0),
-                     nearGround * smoothstep(0.54,0.82,fine));
-    color += (lamps * cities * cities * (0.18 + points * 2.1)
-             + vec3(0.76,0.34,0.10) * street * (0.48 + blocks)) * (1.0 - day);
-    float haze = (0.20 + 0.8 * day) * (0.032 + 0.76 * limb * limb * limb);
-    color = mix(color, vec3(0.048,0.32,0.87),haze);
-    color += vec3(0.22,0.60,0.91) * safePow(limb, 12.0) * (0.38 + 0.62 * day);
+    // Cool sapphire skylight on the twilight/night foothills gives crisp geological relief between towns.
+    float dusk = nearGround * (1.0 - day) * smoothstep(-0.55, 0.08, light);
+    color += vec3(0.018,0.044,0.095) * dusk * (0.20 + max(0.0, dot(slope,uSunDir)))
+           * (0.45 + fine) * (1.0 - 0.58 * sea);
+    // Crisp orbital-satellite city micro-clusters & fine rectilinear block pinpoints (zero wavy contour lines!).
+    float metroCluster = smoothstep(0.42, 0.82, fine * 0.55 + blocks * 0.45);
+    float pinA = smoothstep(0.66, 0.88, blocks);
+    float pinB = smoothstep(0.62, 0.86, noise3(OCT_ROT * lDir * 9400.0 + vec3(blocks * 2.6)));
+    float gridRoad = (1.0 - smoothstep(0.0, 0.09, abs(fract(dot(lDir, vec3(1420.0, 680.0, -940.0)) + fine * 0.35) - 0.5)))
+                   * (1.0 - smoothstep(0.0, 0.09, abs(fract(dot(lDir, vec3(-860.0, 1340.0, 1080.0)) + ridge * 0.30) - 0.5)));
+    float points = mix(smoothstep(0.58, 0.80, blocks), (pinA * 0.72 + pinB * 1.38) * (0.35 + 0.65 * metroCluster) + gridRoad * 1.15, lowOrbitC);
+    vec3 lamps = mix(vec3(1.48,0.82,0.38), vec3(0.76,0.92,1.0),
+                     nearGround * smoothstep(0.52,0.82,fine));
+    float cityBaseGlow = mix(0.22, 0.025, lowOrbitC);
+    float cityMaskPow = safePow(cities, mix(1.85, 1.38, lowOrbitC));
+    color += lamps * cityMaskPow * (cityBaseGlow + points * mix(2.0, 2.75, lowOrbitC)) * (1.0 - day);
+    // Altitude-coupled Rayleigh aerial perspective: sunlit azure by day, deep sapphire airglow by night!
+    float pathOptical = 1.0 - exp(-camDist * 0.000115);
+    float aerialHaze = pathOptical * (0.30 + 0.70 * lowOrbitC) * mix(0.32, 0.58, day);
+    float limbHaze = (0.20 + 0.80 * day) * (0.032 + 0.76 * limb * limb * limb);
+    vec3 daySky = mix(vec3(0.056,0.34,0.88), vec3(0.16,0.48,0.92), lowOrbitC * 0.55);
+    daySky = mix(daySky, vec3(0.72,0.38,0.26), termGlow * 0.34);
+    vec3 nightSky = vec3(0.016, 0.052, 0.135);
+    vec3 skyCol = mix(nightSky, daySky, day);
+    color = mix(color, skyCol, clamp(limbHaze + aerialHaze * (1.0 - limbHaze), 0.0, 0.90));
+    color += vec3(0.24,0.64,0.96) * safePow(limb, 11.0) * (0.38 + 0.62 * day);
     gl_FragColor = vec4(color,1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -1209,14 +1224,20 @@ void main() {
     relief += cloudClose * ((billow-.5)*.52 + (tuft-.5)*.40 + (wisps - 0.28) * 0.24 * uvQuality + (curls - 0.28) * 0.28 * uvQuality);
     vec3 crest = reliefNormal(N, (crown.gba * OCT_ROT + veil.gba * 0.70) * cloudClose, ndv);
     float day = smoothstep(-0.055,0.30,light);
-    vec3 lit = mix(vec3(0.18,0.29,0.51),vec3(1.01,1.04,1.08),smoothstep(-0.28,0.31,relief));
-    lit *= 0.42 + 1.12 * max(0.0,dot(crest,uSunDir));
+    float termC = (light - 0.02) / 0.16;
+    float termGlowC = exp(-(termC * termC));
+    vec3 lit = mix(vec3(0.20,0.32,0.56),vec3(1.02,1.05,1.10),smoothstep(-0.26,0.32,relief));
+    lit *= 0.44 + 1.14 * max(0.0,dot(crest,uSunDir));
     float rim = smoothstep(0.04,0.52,density) * (1.0 - smoothstep(0.52,0.91,density));
-    lit += vec3(1.0,0.85,0.64) * rim * safePow(-dot(V,uSunDir), 8.0) * 0.83;
-    lit = mix(lit,vec3(0.22,0.55,0.97),0.6*(1.0-ndv)*(1.0-ndv));
-    vec3 moonlit = vec3(0.014,0.034,0.072) * (1.0 + cloudClose * clamp(relief * 2.6,-0.5,0.74));
+    lit += vec3(1.0,0.88,0.70) * rim * (0.14 * cloudClose + safePow(-dot(V,uSunDir), 7.0) * 0.88);
+    lit += vec3(0.95,0.62,0.38) * termGlowC * (0.42 + 0.58 * max(0.0, relief)) * 0.24;
+    float cloudPath = 1.0 - exp(-camDist * 0.000072);
+    lit = mix(lit,vec3(0.16,0.48,0.94),clamp(0.58*(1.0-ndv)*(1.0-ndv) + cloudPath * 0.34, 0.0, 0.85));
+    vec3 moonlit = vec3(0.016,0.038,0.080) * (1.0 + cloudClose * clamp(relief * 2.6,-0.5,0.74));
+    float loCloud = mix(0.018, 0.058, cloudClose);
+    float hiCloud = mix(0.87, 0.80, cloudClose);
     gl_FragColor = vec4(mix(moonlit,lit,day),
-      smoothstep(0.018,0.87,density) * smoothstep(0.0,0.15,ndv) * 0.96);
+      smoothstep(loCloud,hiCloud,density) * smoothstep(0.0,0.15,ndv) * 0.96);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
     return;
@@ -1434,21 +1455,27 @@ void main() {
 
   if (!uDetail) {
     float eddy = noise3(vec3(lDir.x * 10.0, lDir.y * 44.0, lDir.z * 10.0) + vec3(windDrift * 14.0, 0.0, -windDrift * 10.0));
-    vec2 guv = vec2(vUv.x + windDrift + jetShear + (eddy - 0.5) * 0.022 * eqMask, clamp(lat + (eddy - 0.5) * 0.010, 0.004, 0.996));
+    float filament = noise3(OCT_ROT * vec3(lDir.x * 26.0, lDir.y * 112.0, lDir.z * 26.0) + vec3(eddy * 1.9, 0.0, -eddy * 1.4));
+    vec2 guv = vec2(vUv.x + windDrift + jetShear + (eddy - 0.5) * 0.024 * eqMask + (filament - 0.5) * 0.007 * eqMask, clamp(lat + (eddy - 0.5) * 0.010, 0.004, 0.996));
     vec3 atmTex = texture2D(uSaturn, guv).rgb;
     float gasStreakTex = texture2D(uWeather, vec2(guv.x * 2.0, guv.y * 5.2)).r;
     float gasStreak = mix(eddy * 0.65, gasStreakTex, eqMask);
-    vec3 bands = atmTex * vec3(0.68, 0.44, 0.28) * (0.86 + 0.28 * eddy)
-               + vec3(0.075, 0.045, 0.022) * gasStreak * (0.72 + 0.56 * eddy);
+    float plume = smoothstep(0.62, 0.92, filament * 0.62 + gasStreak * 0.38) * eqMask;
+    vec3 bands = atmTex * vec3(0.70, 0.46, 0.29) * (0.84 + 0.30 * eddy)
+               + vec3(0.088, 0.056, 0.028) * gasStreak * (0.68 + 0.62 * filament)
+               + vec3(0.14, 0.095, 0.052) * plume * (0.35 + 0.65 * closeFactor);
     bands = lowerDeck(bands,lDir,camDist);
     float ringShadow = ringTransmission(N,uSunDir,uRingAxis);
     float ndl = dot(N, uSunDir);
-    float litDay = safePow(max(0.0, ndl * 0.85 + 0.15), 1.35);
+    float litDay = safePow(max(0.0, ndl * 0.85 + 0.15), 1.32);
     float softTerm = smoothstep(-0.22, 0.24, ndl);
-    vec3 lit = bands * (0.032 + 1.68 * litDay * ringShadow * softTerm) + vec3(0.014, 0.008, 0.006);
-    float limb = exp(-ndv * 5.6);
-    float forwardGlow = safePow(-dot(V,uSunDir), 9.0);
-    lit += vec3(1.15, 0.58, 0.18) * limb * (0.14 + 0.86 * softTerm) * (0.96 + forwardGlow);
+    float ringGlow = (1.0 - smoothstep(0.12, 0.58, abs(lDir.y))) * (1.0 - ringShadow * 0.4);
+    vec3 lit = bands * (0.034 + 1.72 * litDay * ringShadow * softTerm) + vec3(0.018, 0.011, 0.007) * (0.7 + 0.6 * ringGlow);
+    float limb = exp(-ndv * 5.0);
+    float forwardGlow = safePow(-dot(V,uSunDir), 8.0);
+    float vPath = (1.0 - exp(-camDist * 0.000048)) * closeFactor * (0.20 + 0.80 * softTerm);
+    lit = mix(lit, vec3(0.78, 0.44, 0.18), vPath * 0.32);
+    lit += vec3(1.22, 0.64, 0.22) * limb * (0.16 + 0.84 * softTerm) * (1.02 + forwardGlow);
     gl_FragColor = vec4(max(lit, vec3(0.0)), 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -1776,12 +1803,21 @@ void main() {
     float reliefLit = mix(max(0.0, ndlGeom), ndlBump, mix(0.58, 0.92, lowOrbit)) * smoothstep(-0.22, 0.22, ndlGeom);
     float canyonShade = 1.0 - lowOrbit * trenchAO * 0.28;
     float scarpRim = lowOrbit * ledge * ndlBump * smoothstep(-0.10, 0.20, ndlGeom) * smoothstep(0.04, 0.26, ndv);
-    vec3 lit = albedo * canyonShade * (0.028 + 1.56 * mix(sunFactor, reliefLit, mix(0.46, 0.84, lowOrbit)))
-             + vec3(0.24, 0.11, 0.055) * scarpRim
-             + vec3(0.011, 0.0045, 0.020);
-    float limb = exp(-ndv * 5.2);
+    // Subtle deep-caldera geothermal ember veins glowing inside shadowed iron-basalt trenches.
+    float riftCrack = smoothstep(0.62, 0.90, trenchAO) * (1.0 - smoothstep(0.0, 0.085, abs(strata - 0.50)));
+    float emberPulse = 0.72 + 0.28 * sin(uTime * 0.65 + cMacro * 14.0 + cFine * 8.0);
+    float nightRift = 1.0 - smoothstep(-0.18, 0.34, ndlGeom);
+    vec3 magmaEmber = vec3(1.15, 0.26, 0.06) * riftCrack * emberPulse * (0.22 + 0.78 * nightRift) * (0.30 + 0.70 * lowOrbit);
+    vec3 lit = albedo * canyonShade * (0.030 + 1.60 * mix(sunFactor, reliefLit, mix(0.46, 0.86, lowOrbit)))
+             + vec3(0.28, 0.125, 0.062) * scarpRim
+             + magmaEmber
+             + vec3(0.013, 0.0055, 0.024);
+    float uPath = (1.0 - exp(-camDist * 0.000092)) * (0.26 + 0.74 * lowOrbit);
+    float limb = exp(-ndv * 4.8);
     float dayLimb = smoothstep(-0.34, 0.42, ndlGeom);
-    lit += vec3(0.92, 0.28, 0.11) * limb * (0.20 + 0.80 * dayLimb) * 0.84;
+    vec3 dustAir = mix(vec3(0.18, 0.055, 0.075), vec3(0.74, 0.25, 0.12), dayLimb);
+    lit = mix(lit, dustAir, uPath * (0.20 + 0.30 * veilSoft));
+    lit += vec3(0.98, 0.32, 0.13) * limb * (0.22 + 0.78 * dayLimb) * 0.90;
     gl_FragColor = vec4(max(lit, vec3(0.0)), 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

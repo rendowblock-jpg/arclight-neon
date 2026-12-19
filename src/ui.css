@@ -314,7 +314,7 @@ a{color:#c9def4}
 
 /* === Cycle 1: G Coin Vault HUD, Choreographed Siphon Motion & Phone-First Ergonomics === */
 #gcoinHud{
-  position:absolute;left:var(--edge);top:78px;z-index:12;
+  position:absolute;left:var(--edge);top:calc(clamp(20px,3.7vh,52px) + 76px);z-index:12;
   display:flex;align-items:center;gap:9px;min-height:44px;
   padding:6px 13px 6px 7px;border-radius:22px 7px 7px 22px;
   background:linear-gradient(105deg,#322313ed,#101726ec 60%,#0b1420e8);
@@ -329,6 +329,8 @@ a{color:#c9def4}
 .gc-hold{display:flex;align-items:center;gap:8px;padding-left:11px;border-left:1px solid #ffffff36}
 .gc-hold b,.gc-hold small{color:#92ebff}
 .gc-hold i{font:600 11px Mono;color:#ffd56b}
+.gc-bonus{padding:2px 7px;border-radius:4px;font:700 9.5px Mono;letter-spacing:.08em;color:#ffd98a;background:#ff9f381f;border:1px solid #ffb35755;white-space:nowrap}
+.gc-bonus.abyss{color:#ffb3a1;background:#ff664224;border-color:#ff7c6666}
 #gcReceipt{
   position:absolute;top:0;left:0;z-index:18;opacity:0;pointer-events:none;
   font:700 12px Mono;letter-spacing:.055em;white-space:nowrap;color:#ffdd94;
@@ -380,8 +382,8 @@ a{color:#c9def4}
   nav{gap:2px}
   nav i{display:none}
   nav button{min-width:44px;min-height:44px;height:44px;padding:0;display:inline-grid;place-items:center}
-  #gcoinHud{top:62px;left:var(--edge);min-height:44px;padding:6px 10px}
-  #bearing{top:112px;width:54vw}
+  #gcoinHud{top:68px;left:var(--edge);min-height:44px;padding:6px 10px}
+  #bearing{top:118px;width:54vw}
   #actions{
     left:50%;bottom:12px;transform:translateX(-50%);
     width:min(366px,calc(100vw - 24px));

@@ -12,6 +12,7 @@ import {
   BEACON_BY_ID,
   GCOIN_RULES,
   GCOIN_UPGRADES,
+  computeCanonicalBeaconReward,
   getMultiplierForStreak,
   getUpgradeCost
 } from '../src/sim/gcoin.js'
@@ -65,7 +66,7 @@ export function verifyBankClaim(receipt, existingNonces = new Set()) {
       return { ok: false, code: 'CHECKPOINT_SPEED', reason: 'Checkpoint speed exceeds physics cap.' }
     }
     const expectedMult = getMultiplierForStreak(i)
-    const expectedReward = Math.round(canonical.baseReward * expectedMult)
+    const expectedReward = computeCanonicalBeaconReward(canonical.baseReward, expectedMult, canonical.sector)
     if (cp.rewardG !== expectedReward) {
       return { ok: false, code: 'REWARD_MISMATCH', reason: `Tampered checkpoint reward at index ${i}.` }
     }

@@ -597,9 +597,11 @@ function createAsteroidMaterial() {
         const float MACRO_SCALE = 1.0 / 54.0;
         const float MICRO_SCALE = 1.0 / 10.5;
         float bumpFade = 1.0 - smoothstep(75.0, 165.0, relDist);
-        float microVis = (1.0 - smoothstep(140.0, 1250.0, vCamDist)) * bumpFade;
-        // Gently compensate hardware mipmap normal variance softening across mid-range flight
-        float macroBumpGain = mix(1.26, 1.54, smoothstep(5.0, 48.0, relDist));
+        float microVis = (1.0 - smoothstep(260.0, 1650.0, vCamDist)) * bumpFade;
+        // Dedicated 150 m - 900 m intermediate-range relief boost keeps mid-field boulders
+        // crisp with fractured strata and sunlit cleavage contrast (0 added draw calls).
+        float midBand = smoothstep(85.0, 210.0, vCamDist) * (1.0 - smoothstep(680.0, 1420.0, vCamDist));
+        float macroBumpGain = mix(1.30, 1.66, smoothstep(4.5, 44.0, relDist)) + midBand * 0.24;
 
         // Gentle low-frequency geological mottling breaks any large-boulder macro pattern at zero texture cost
         vec3 mp = vLocalPos * 2.4 + vec3(rockSeed * 9.3, rockSeed * 5.7, rockSeed * 13.1);
@@ -666,8 +668,11 @@ function createAsteroidMaterial() {
           N = normalize(mix(baseN, worldPerturbedN, bumpFade));
         }
 
-        // Combined baked geometry crater/crevice AO + texture packed Scharr cavity AO (never crushes shadows to mud)
-        float cavityAO = clamp(mix(0.34, 1.12, texAO), 0.30, 1.0);
+        // Combined baked geometry crater/crevice AO + texture packed Scharr cavity AO.
+        // Sharpen fractured strata contrast cleanly across the 150 m - 900 m flight band.
+        float strataContrast = mix(1.0, 1.18, midBand);
+        float cavityMid = clamp(0.7155 + (texAO - 0.7155) * strataContrast, 0.16, 1.0);
+        float cavityAO = clamp(mix(0.32, 1.14, cavityMid), 0.28, 1.0);
         float totalAO = clamp(ao * cavityAO, 0.24, 1.0);
 
         // --- Sector-Authentic Photorealistic Mineralogy (Calibrated to 0.084 Linear Basalt Albedo) ---
@@ -683,39 +688,39 @@ function createAsteroidMaterial() {
         float specStrength;
 
         if (uSector == 1) {
-          // VESPER DRIFT: Deep cryo-fractured blue-slate basalt with crisp crystalline hoarfrost veins in fissures & ridges
-          vec3 coldRock = rockTex * (0.94 * varTone) * vec3(0.84, 0.95, 1.12);
-          vec3 rimeVein = vec3(0.24, 0.30, 0.38) * (0.70 + 0.30 * clamp(rockTone, 0.45, 1.55));
-          float frostEdge = clamp(fissureMask * 0.62 + cleaveExpose * 0.42 * smoothstep(0.95, 1.65, rockTone), 0.0, 1.0);
-          albedo = mix(coldRock, rimeVein, frostEdge * 0.44);
+          // VESPER DRIFT: Cryo-fractured blue-slate & amber-dusted ring shepherds with sparkling hoarfrost veins
+          vec3 coldRock = rockTex * (0.98 * varTone) * vec3(0.86, 0.95, 1.12);
+          vec3 rimeVein = vec3(0.28, 0.34, 0.43) * (0.70 + 0.32 * clamp(rockTone, 0.45, 1.60));
+          float frostEdge = clamp(fissureMask * 0.66 + cleaveExpose * 0.48 * smoothstep(0.92, 1.62, rockTone), 0.0, 1.0);
+          albedo = mix(coldRock, rimeVein, frostEdge * (0.48 + 0.10 * midBand));
 
-          float iceSpecMask = clamp(frostEdge * 0.74 + smoothstep(1.28, 2.05, rockTone) * 0.30, 0.0, 1.0);
-          roughness = mix(0.86, 0.38, iceSpecMask);
-          specTint = mix(vec3(0.36, 0.44, 0.52), vec3(0.94, 0.90, 0.84), iceSpecMask);
-          specStrength = mix(0.12, 0.58, iceSpecMask);
+          float iceSpecMask = clamp(frostEdge * 0.78 + smoothstep(1.22, 2.02, rockTone) * 0.34, 0.0, 1.0);
+          roughness = mix(0.84, 0.34, iceSpecMask);
+          specTint = mix(vec3(0.42, 0.48, 0.54), vec3(1.00, 0.92, 0.80), iceSpecMask);
+          specStrength = mix(0.14, 0.66, iceSpecMask);
         } else if (uSector == 2) {
-          // UMBRA EXPANSE: Deep oxidized iron-basalt & fractured dark volcanic obsidian with rust-dust hollows
-          vec3 redBasalt = rockTex * (1.22 * varTone) * vec3(1.36, 0.70, 0.60);
-          vec3 rustDust = vec3(0.15, 0.072, 0.058) * (0.62 + 0.38 * clamp(rockTone, 0.40, 1.65));
-          vec3 obsidianLedge = rockTex * (0.60 * varTone) * vec3(0.88, 0.74, 0.86);
-          float glassMask = clamp(cleaveExpose * 0.68 + smoothstep(1.32, 2.15, rockTone) * 0.28, 0.0, 1.0) * (1.0 - dustPocket * 0.55);
+          // UMBRA EXPANSE: Oxidized iron-basalt, dark volcanic obsidian ledges & subtle copper-pyrite cleavage veins
+          vec3 redBasalt = rockTex * (1.26 * varTone) * vec3(1.38, 0.72, 0.60);
+          vec3 rustDust = vec3(0.165, 0.078, 0.060) * (0.62 + 0.40 * clamp(rockTone, 0.40, 1.65));
+          vec3 obsidianLedge = rockTex * (0.62 * varTone) * vec3(0.90, 0.75, 0.88);
+          float glassMask = clamp(cleaveExpose * 0.72 + smoothstep(1.26, 2.10, rockTone) * 0.32, 0.0, 1.0) * (1.0 - dustPocket * 0.52);
           albedo = mix(redBasalt, rustDust, dustPocket * 0.42);
           albedo = mix(albedo, obsidianLedge, glassMask * 0.48);
 
-          roughness = mix(0.86, 0.34, glassMask);
-          specTint = mix(vec3(0.42, 0.22, 0.18), vec3(0.82, 0.54, 0.58), glassMask);
-          specStrength = mix(0.12, 0.58, glassMask);
+          roughness = mix(0.84, 0.31, glassMask);
+          specTint = mix(vec3(0.46, 0.25, 0.20), vec3(0.94, 0.58, 0.44), glassMask);
+          specStrength = mix(0.14, 0.66, glassMask);
         } else {
-          // KEPLER REACH: Authentic dark carbonaceous charcoal-slate chondrite + subtle regolith dust & metallic facets
-          vec3 chondrite = rockTex * (0.98 * varTone) * vec3(0.92, 0.98, 1.06);
-          vec3 silicateDust = vec3(0.115, 0.116, 0.120) * (0.62 + 0.38 * clamp(rockTone, 0.40, 1.65));
-          float metalMask = clamp(cleaveExpose * 0.58 + smoothstep(1.30, 2.15, rockTone) * 0.48, 0.0, 1.0) * (1.0 - dustPocket * 0.48);
+          // KEPLER REACH: Carbonaceous slate chondrite + sunlit silicate ridges & nickel-iron fracture facets
+          vec3 chondrite = rockTex * (1.04 * varTone) * vec3(0.94, 1.00, 1.08);
+          vec3 silicateDust = vec3(0.128, 0.130, 0.136) * (0.62 + 0.40 * clamp(rockTone, 0.40, 1.68));
+          float metalMask = clamp(cleaveExpose * 0.64 + smoothstep(1.24, 2.10, rockTone) * 0.52, 0.0, 1.0) * (1.0 - dustPocket * 0.46);
           albedo = mix(chondrite, silicateDust, dustPocket * 0.34);
-          albedo = mix(albedo, vec3(0.18, 0.20, 0.24) * clamp(rockTone, 0.55, 1.45), metalMask * 0.30);
+          albedo = mix(albedo, vec3(0.20, 0.23, 0.28) * clamp(rockTone, 0.55, 1.50), metalMask * (0.34 + 0.08 * midBand));
 
-          roughness = mix(0.88, 0.34, metalMask);
-          specTint = mix(vec3(0.28, 0.31, 0.36), vec3(0.82, 0.90, 0.98), metalMask);
-          specStrength = mix(0.10, 0.58, metalMask);
+          roughness = mix(0.86, 0.31, metalMask);
+          specTint = mix(vec3(0.32, 0.35, 0.41), vec3(0.86, 0.93, 1.00), metalMask);
+          specStrength = mix(0.12, 0.64, metalMask);
         }
 
         // --- Physically Motivated Orbital Lighting (100% D3D11 NaN-Safe) ---
@@ -730,30 +735,33 @@ function createAsteroidMaterial() {
         vec3 sunRadiance = uSunColor * (2.88 * eclipseScale);
 
         float specLobe = ndlRaw > 1e-4 ? ggxSpec(N, V, sunDir, roughness) * ndlRaw : 0.0;
-        // Crisp sunlit mineral & ice crystal glints directly driven by textured mineral flecks
-        float glintVis = 1.0 - smoothstep(32.0, 260.0, vCamDist);
+        // Crisp sunlit mineral, nickel-iron & hoarfrost crystal glints sustained across 65 m - 960 m flight!
+        float glintVis = 1.0 - smoothstep(65.0, 960.0, vCamDist);
         float microGlint = 0.0;
         if (glintVis > 0.01 && ndlRaw > 0.02) {
           vec3 hRaw = sunDir + V;
           float hL = length(hRaw);
           float ndh = hL > 1e-4 ? max(dot(N, hRaw / hL), 0.0) : 0.0;
-          float glintAlign = ndh > 1e-4 ? pow(ndh, 18.0) : 0.0;
-          microGlint = smoothstep(1.36, 2.35, rockTone) * (0.28 + 0.72 * glintAlign) * ndlRaw * glintVis * (0.32 + 0.86 * specStrength);
+          float glintAlign = ndh > 1e-4 ? pow(ndh, 22.0) : 0.0;
+          float facetCatch = smoothstep(1.24, 2.20, rockTone) + cleaveExpose * 0.42 * smoothstep(0.95, 1.55, rockTone);
+          microGlint = clamp(facetCatch, 0.0, 1.35) * (0.26 + 0.74 * glintAlign) * ndlRaw * glintVis * (0.36 + 0.92 * specStrength);
         }
 
-        // Rich sector planetshine bounce & orbital fill so shadowed rock facets always read clearly!
-        float bounceWrap = smoothstep(-0.32, 0.90, dot(N, bounceDir));
+        // Rich sector planetshine bounce & orbital fill so shadowed rock facets read sculpturally at 150-900 m!
+        float bounceWrap = smoothstep(-0.36, 0.92, dot(N, bounceDir));
         float zenithWrap = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
-        vec3 bounceLight = uBounceColor * (0.092 + 0.56 * bounceWrap) * (1.0 - 0.52 * uEclipse)
-                         + uZenithColor * (0.072 + 0.105 * zenithWrap);
+        float fillLift = 1.0 + midBand * 0.48;
+        vec3 bounceLight = uBounceColor * (0.125 + 0.68 * bounceWrap) * (1.0 - 0.50 * uEclipse) * fillLift
+                         + uZenithColor * (0.092 + 0.135 * zenithWrap) * fillLift;
 
         vec3 lit = albedo * (sunRadiance * sunDiff + bounceLight) * totalAO;
-        lit += specTint * sunRadiance * (specLobe * specStrength * 0.36 + microGlint * 0.44) * (0.48 + 0.52 * totalAO);
+        lit += specTint * sunRadiance * (specLobe * specStrength * 0.38 + microGlint * 0.48) * (0.48 + 0.52 * totalAO);
 
-        // Grazing planetshine & solar rim catch for crisp silhouette against deep space
-        float fres = pow(max(1.0 - ndv, 1e-4), 3.4);
+        // Grazing planetshine & solar rim catch for crisp mid-range silhouette & regolith relief against deep space
+        float fres = pow(max(1.0 - ndv, 1e-4), 2.9);
         float sunRim = smoothstep(-0.25, 0.55, dot(vWorldNormal, sunDir));
-        lit += mix(uBounceColor * 0.32, uSunColor * 0.28, sunRim) * fres * (0.24 + 0.56 * totalAO);
+        float rimBoost = 1.0 + midBand * 0.55;
+        lit += mix(uBounceColor * 0.48, uSunColor * 0.36, sunRim) * fres * rimBoost * (0.28 + 0.60 * totalAO);
 
         // --- Live Ship Searchlight Cone (balanced so shadowed rocks read cleanly without clipping white) ---
         if (uHeadlightIntensity > 0.01) {
