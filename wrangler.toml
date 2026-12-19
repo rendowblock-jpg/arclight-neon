@@ -1,0 +1,21 @@
+# ARCLIGHT-NEON — Cloudflare Workers + D1 Authoritative Ledger Configuration
+#
+# Deployment setup (run once in your Cloudflare account):
+#   1. npx wrangler d1 create arclight-neon-ledger
+#   2. Copy the returned database_id into [[d1_databases]] below
+#   3. npx wrangler d1 execute arclight-neon-ledger --remote --file=worker/schema.sql
+#   4. npx wrangler secret put SESSION_SECRET
+#   5. npx wrangler deploy
+
+name = "arclight-neon-ledger"
+main = "worker/index.js"
+compatibility_date = "2025-12-01"
+
+[vars]
+ALLOWED_ORIGINS = "https://arclight-neon.pages.dev,http://localhost:3000,http://127.0.0.1:4173"
+
+[[d1_databases]]
+binding = "ARCLIGHT_DB"
+database_name = "arclight-neon-ledger"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+migrations_dir = "worker"
