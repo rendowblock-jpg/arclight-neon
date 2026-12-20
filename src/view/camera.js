@@ -94,8 +94,9 @@ export function createCameraRig(camera) {
     const rcsX = pose.rcs?.strafeX || 0
     const rcsY = pose.rcs?.strafeY || 0
     const rcsBrake = pose.rcs?.brake || 0
-    const targetLagX = motion * clamp(-rate.y * 2.15 - rcsX * 0.85, -2.8, 2.8)
-    const targetLagY = motion * clamp(rate.x * 1.45 - rcsY * 0.65 - brakeKinetic * 0.48, -2.1, 1.9)
+    const lagScale = env?.handheld ? 0.72 : 1
+    const targetLagX = motion * lagScale * clamp(-rate.y * 2.15 - rcsX * 0.85, -2.8, 2.8)
+    const targetLagY = motion * lagScale * clamp(rate.x * 1.45 - rcsY * 0.65 - brakeKinetic * 0.48, -2.1, 1.9)
     const targetLagZ = motion * (boost * 3.4 + rig.accelKick * 2.2 - brakeKinetic * 3.9 + speedFactor * 0.9)
 
     // Cockpit head-inertia: gentle seat-back on boost/accel, forward lean on brake/RCS, apex look-into-turn.
@@ -169,9 +170,12 @@ export function createCameraRig(camera) {
       ))
     )
 
-    // Reframe immediately on rotation. Only propulsion and warp change over time.
-    camera.fov = 52 + portrait * 38 + dynamicFov
-    camera.updateProjectionMatrix()
+    // Reframe immediately on rotation; skip redundant matrix rebuilds when FOV is steady.
+    const nextFov = 52 + portrait * 38 + dynamicFov
+    if (Math.abs(nextFov - camera.fov) > 0.005) {
+      camera.fov = nextFov
+      camera.updateProjectionMatrix()
+    }
     camera.updateMatrixWorld()
     frame.far = far
     frame.fp = fp

@@ -5,7 +5,9 @@ import { Vector3 } from 'three'
 export function pixelBudget(w,h,dpr,cap,pixels,quality,compactTouch) {
   const base = Math.min(dpr,cap,Math.sqrt(pixels / (w*h)))
   if (!compactTouch) return base * quality
-  const ceiling = Math.max(base,Math.min(dpr,2,Math.sqrt(1150000 / (w*h))))
+  // Sustain 60 Hz on mobile tile GPUs without 1.15M+ pixel thermal throttling:
+  // ~640K pixel ceiling (<=1.5x DPR) stays sharp on 400+ PPI displays while cutting fillrate ~44%.
+  const ceiling = Math.max(base,Math.min(dpr,1.5,Math.sqrt(640000 / (w*h))))
   return ceiling * quality
 }
 

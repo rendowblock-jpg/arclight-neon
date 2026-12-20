@@ -265,7 +265,7 @@ async function loadWorldMap(loader, spec, handheld) {
       const res = await fetch(spec.src)
       if (!res.ok) throw new Error('City mask unavailable')
       const bitmap = await createImageBitmap(await res.blob(), {
-        resizeWidth: 4096, resizeHeight: 2048, resizeQuality: 'high',
+        resizeWidth: 2048, resizeHeight: 1024, resizeQuality: 'high',
         imageOrientation: 'flipY', colorSpaceConversion: 'none'
       })
       const tex = new T.Texture(bitmap)
@@ -282,8 +282,9 @@ async function loadWorldMap(loader, spec, handheld) {
 export async function createSky(scene, renderer = null, handheld = false) {
   const loader = new T.TextureLoader()
   const loaded = {}
+  const anisoCap = handheld ? 2 : 8
   const maxAniso = renderer?.capabilities?.getMaxAnisotropy
-    ? Math.min(8, Math.max(2, renderer.capabilities.getMaxAnisotropy()))
+    ? Math.min(anisoCap, Math.max(1, renderer.capabilities.getMaxAnisotropy()))
     : 2
 
   const pbrNebula = getPBRTexturesSync().jwstNebula

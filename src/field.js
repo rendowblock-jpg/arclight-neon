@@ -431,7 +431,7 @@ export function buildAsteroidLodPyramid(archetypeIndex) {
   })
 }
 
-function createAsteroidMaterial() {
+function createAsteroidMaterial(handheld = false) {
   const pbr = getPBRTexturesSync()
   return new T.ShaderMaterial({
     vertexColors: true,
@@ -439,6 +439,7 @@ function createAsteroidMaterial() {
       uScanOrigin: { value: new T.Vector3() },
       uScanRadius: { value: 0 },
       uEchoBlend: { value: 0 },
+      uMicroRange: { value: handheld ? 520.0 : 1650.0 },
       uSector: { value: 0 },
       uRockAlbedo: { value: pbr.asteroidRockAlbedo },
       uRockNrm: { value: pbr.asteroidRockNrm },
@@ -529,6 +530,7 @@ function createAsteroidMaterial() {
       uniform float uScanRadius;
       uniform vec3 uScanOrigin;
       uniform float uEchoBlend;
+      uniform float uMicroRange;
 
       varying vec3 vLocalPos;
       varying vec3 vLocalNormal;
@@ -597,7 +599,7 @@ function createAsteroidMaterial() {
         const float MACRO_SCALE = 1.0 / 54.0;
         const float MICRO_SCALE = 1.0 / 10.5;
         float bumpFade = 1.0 - smoothstep(75.0, 165.0, relDist);
-        float microVis = (1.0 - smoothstep(260.0, 1650.0, vCamDist)) * bumpFade;
+        float microVis = (1.0 - smoothstep(min(260.0, uMicroRange * 0.45), uMicroRange, vCamDist)) * bumpFade;
         // Dedicated 150 m - 900 m intermediate-range relief boost keeps mid-field boulders
         // crisp with fractured strata and sunlit cleavage contrast (0 added draw calls).
         float midBand = smoothstep(85.0, 210.0, vCamDist) * (1.0 - smoothstep(680.0, 1420.0, vCamDist));
@@ -893,10 +895,10 @@ function makeStreaks(scene) {
 
 // B01: Strictly read-only visual consumer of the authoritative rock catalog.
 // Never mutates simulation state, catalog entries, or pose.
-export function createField(scene, catalog = DEFAULT_ROCK_CATALOG) {
+export function createField(scene, catalog = DEFAULT_ROCK_CATALOG, options = {}) {
   let prevSector = -1
   let activeRocks = catalog.forSector(0).rocks
-  const material = createAsteroidMaterial()
+  const material = createAsteroidMaterial(Boolean(options?.handheld))
 
   // Keep the same seeded geology across all 4 dyadic geomorphing LOD tiers.
   // Geometry cost follows apparent radius with hysteresis deadbands while vertex geomorphing

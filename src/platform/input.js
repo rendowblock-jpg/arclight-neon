@@ -1,5 +1,5 @@
 import { clamp } from '../flight.js'
-import { bindTouchDeck, isPalm, steerTouch } from './touch.js'
+import { bindTouchDeck, isPalm, smoothTouchAxis, steerTouch } from './touch.js'
 
 const ACTION_KEYS = {
   KeyF: 'pilot',
@@ -67,6 +67,7 @@ export function createInputController({
   const keys = new Set()
   const pointer = { id: null, x: 0, y: 0, yaw: 0, pitch: 0, look: false }
   const drag = { x: 0, y: 0 }
+  const smooth = { yaw: 0, pitch: 0 }
   const prevPadButtons = new Set()
   const stickKnob = stickEl?.querySelector('i')
   let deck, lastTouch = false
@@ -78,6 +79,8 @@ export function createInputController({
     pointer.id = null
     pointer.yaw = 0
     pointer.pitch = 0
+    smooth.yaw = 0
+    smooth.pitch = 0
     pointer.look = false
     if (stickEl) stickEl.hidden = true
     if (stickKnob) stickKnob.style.transform = ''
@@ -127,14 +130,23 @@ export function createInputController({
 
   const held = (...codes) => +codes.some(c => keys.has(c))
 
-  function sampleControls() {
+  function sampleControls(dt = 0) {
     const pad = pollGamepad()
     if (pad.yaw || pad.pitch || pad.roll) lastTouch = false
     const steering = deck?.steer.active
+    const rawTouchYaw = steering ? deck.steer.x : pointer.yaw
+    const rawTouchPitch = steering ? deck.steer.y : pointer.pitch
+    if (lastTouch && dt > 0) {
+      smooth.yaw = smoothTouchAxis(smooth.yaw, rawTouchYaw, dt)
+      smooth.pitch = smoothTouchAxis(smooth.pitch, rawTouchPitch, dt)
+    } else {
+      smooth.yaw = rawTouchYaw
+      smooth.pitch = rawTouchPitch
+    }
     return {
       touchFlight: lastTouch,
-      yaw: clamp(held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') + (steering ? deck.steer.x : pointer.yaw) + pad.yaw, -1, 1),
-      pitch: clamp(held('ArrowUp') - held('ArrowDown') + (steering ? deck.steer.y : pointer.pitch) + pad.pitch, -1, 1),
+      yaw: clamp(held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') + smooth.yaw + pad.yaw, -1, 1),
+      pitch: clamp(held('ArrowUp') - held('ArrowDown') + smooth.pitch + pad.pitch, -1, 1),
       roll: clamp(held('KeyQ') - held('KeyE') + pad.roll - (deck?.drive.x ?? 0), -1, 1),
       thrust: clamp(held('KeyW') - held('KeyS') + pad.thrust + (deck?.drive.y ?? 0), -1, 1),
       strafeX: clamp(held('KeyO') - held('KeyU') + pad.strafeX, -1, 1),
@@ -272,7 +284,8 @@ export function createInputController({
         onLookDelta(-x * 0.009, clamp(-y * 0.007, -1.04, 1.04))
       } else {
         if (ev.pointerType === 'touch') {
-          steerTouch(drag, x, -y)
+          // Slightly wider open-screen travel (~44px) avoids twitchy sky-drag turns.
+          steerTouch(drag, x * 0.78, -y * 0.78)
           pointer.yaw = drag.x
           pointer.pitch = drag.y
         } else {

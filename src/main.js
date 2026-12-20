@@ -43,7 +43,8 @@ const flight = new Flight(name => {
   }
 })
 flight.craft = savedCraft()
-const clock = new SimulationClock(flight)
+// Cap catch-up ticks on touch phones so a single GPU hitch never cascades into a 12-step CPU spiral.
+const clock = new SimulationClock(flight, { maxSteps: touch.matches ? 4 : 12 })
 const voyageStore = new VoyageStore({ validSectors: new Set(WORLD_GRAPH.sectors.map(s => s.id)) })
 const slot = 'pilot-01'
 let pendingSave = Promise.resolve()
@@ -1095,7 +1096,7 @@ function frame(now) {
 
   if (frameMs > 0) updateDynamicResolution(frameMs, now)
 
-  const input = inputCtrl.sampleControls()
+  const input = inputCtrl.sampleControls(elapsed)
   input.thrusterTier = gcoin.state.upgrades.thruster_overdrive || 0
   const wasAuto = flight.auto
   const wasWarp = flight.jump > 0

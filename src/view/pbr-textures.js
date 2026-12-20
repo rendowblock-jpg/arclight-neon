@@ -34,7 +34,7 @@ function getFallbacks() {
  * Loads all Nano Banana PBR studio texture sets once with hardware mipmaps + anisotropic filtering.
  * Pure JS (zero static .webp imports) so modules calling getPBRTexturesSync() stay 100% Node.js test-safe.
  */
-export async function loadPBRTextures(renderer = null, urls = null) {
+export async function loadPBRTextures(renderer = null, urls = null, handheld = false) {
   if (_cachedPack) return _cachedPack
 
   const isBrowser = typeof document !== 'undefined' && typeof Image !== 'undefined'
@@ -42,9 +42,10 @@ export async function loadPBRTextures(renderer = null, urls = null) {
     return getFallbacks()
   }
 
+  const anisoCap = handheld ? 2 : 8
   const maxAniso = renderer?.capabilities?.getMaxAnisotropy
-    ? Math.min(8, Math.max(1, renderer.capabilities.getMaxAnisotropy()))
-    : 4
+    ? Math.min(anisoCap, Math.max(1, renderer.capabilities.getMaxAnisotropy()))
+    : (handheld ? 2 : 4)
   const loader = new THREE.TextureLoader()
 
   const specs = [

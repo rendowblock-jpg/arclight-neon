@@ -27,16 +27,19 @@ export function createFrameBudget() {
     elapsed = count = late = 0
 
     let next = scale
-    const floor = touch ? (compat ? 0.84 : 0.78) : (compat ? 0.72 : 0.66)
+    // Allow phones to shed thermal load smoothly down to 0.62/0.58 instead of hitting a wall at 0.84,
+    // and require a longer calm window on touch so backing buffers never ping-pong mid-flight.
+    const floor = touch ? (compat ? 0.62 : 0.58) : (compat ? 0.72 : 0.66)
+    const coolWindow = touch ? 11000 : 7600
     if (load >= 0.42 || hot >= 1600) {
       // Skip a second framebuffer reallocation under very heavy load.
       const step = load >= 0.55 ? 0.16 : 0.08
       next = Math.max(floor, scale - step)
-    } else if (cool >= 7600) {
+    } else if (cool >= coolWindow) {
       next = Math.min(1, scale + 0.06)
     }
     next = Math.round(next * 100) / 100
-    if (next !== scale) hold(now, touch ? 1400 : 900)
+    if (next !== scale) hold(now, touch ? 1800 : 900)
     return next
   }
   return { hold, sample }
