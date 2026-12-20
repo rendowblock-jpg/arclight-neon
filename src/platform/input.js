@@ -42,6 +42,11 @@ function shapeAxis(raw, deadzone = 0.14) {
  * Flushes all latched channels cleanly on blur, modal open, visibility hide,
  * pointer capture loss, or controller disconnect.
  */
+export function shouldReleaseDeckOnResize(prevWidth, prevPortrait, nextWidth, nextHeight) {
+  const nextPortrait = nextHeight > nextWidth
+  return Math.abs(nextWidth - prevWidth) > 12 || prevPortrait !== nextPortrait
+}
+
 export function createInputController({
   canvas,
   dialog,
@@ -216,8 +221,9 @@ export function createInputController({
     })
     let deckWidth = innerWidth, portrait = innerHeight > innerWidth
     const resized = () => {
-      // A rotating screen invalidates both pad centers and canvas drag origins.
-      if (Math.abs(innerWidth - deckWidth) > 12 || portrait !== (innerHeight > innerWidth)) {
+      // A rotating screen invalidates both pad centers and canvas drag origins,
+      // whereas vertical visualViewport chrome animations keep active touch holds alive.
+      if (shouldReleaseDeckOnResize(deckWidth, portrait, innerWidth, innerHeight)) {
         deck?.release()
         if (pointer.id !== null) endDrag()
         deckWidth = innerWidth
@@ -228,6 +234,7 @@ export function createInputController({
     }
     window.addEventListener('resize', resized)
     window.visualViewport?.addEventListener('resize', resized)
+    window.visualViewport?.addEventListener('scroll', resized)
 
     canvas.addEventListener('contextmenu', ev => ev.preventDefault())
     canvas.addEventListener('wheel', ev => {
@@ -239,6 +246,7 @@ export function createInputController({
 
     canvas.addEventListener('pointerdown', ev => {
       if (pointer.id !== null || isBlocked() || isJumping() || isPalm(ev)) return
+      if (deck?.hasPointer?.(ev.pointerId)) return
       if (ev.pointerType === 'touch' && deck?.steer.active) return
       try { canvas.setPointerCapture(ev.pointerId) } catch { return }
       lastTouch = ev.pointerType === 'touch'

@@ -9,6 +9,7 @@ import { FlightAudio } from './audio.js'
 import { VOICE_PACK_URLS } from './audio/voice-assets.js'
 import { createHUD, $ } from './hud.js'
 import { createInputController } from './platform/input.js'
+import { bindVisualViewport } from './platform/viewport.js'
 import { MAX_SAVE_BYTES, VoyageStore } from './platform/storage.js'
 import { createCaptionFeed } from './platform/captions.js'
 import { createSettingsStore, DEFAULT_SETTINGS } from './platform/accessibility.js'
@@ -1280,7 +1281,7 @@ async function launch() {
     onBrakeCue: () => audio.cue('brake'),
     onResize: (() => {
       let resizeRaf = 0
-      return () => {
+      const scheduleResize = () => {
         holdAdaptiveScale(1200)
         if (resizeRaf) return
         resizeRaf = requestAnimationFrame(() => {
@@ -1290,6 +1291,8 @@ async function launch() {
           hud.resize()
         })
       }
+      bindVisualViewport(document, window, scheduleResize)
+      return scheduleResize
     })(),
     onVisibilityChange: isHidden => {
       hidden = isHidden

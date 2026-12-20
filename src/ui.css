@@ -416,10 +416,11 @@ a{color:#c9def4}
 /* Touch flight. Match the visible viewport, including notches and the home indicator. */
 @media (pointer:coarse){
   :root{
-    --port:max(10px,env(safe-area-inset-left));
-    --starboard:max(10px,env(safe-area-inset-right));
-    --roof:max(5px,env(safe-area-inset-top));
-    --base:max(7px,env(safe-area-inset-bottom))
+    --port:max(10px,env(safe-area-inset-left),var(--vv-left,0px));
+    --starboard:max(10px,env(safe-area-inset-right),var(--vv-right,0px));
+    --roof:max(6px,env(safe-area-inset-top),var(--vv-top,0px));
+    --base:max(8px,env(safe-area-inset-bottom),var(--vv-bottom,0px));
+    --vvh:var(--vv-h,100dvh)
   }
   #contextAction kbd,#tour button kbd,.al-holo-hint{display:none}
   #hud header{left:var(--port);right:var(--starboard);top:var(--roof);align-items:center;z-index:12}
@@ -487,12 +488,26 @@ a{color:#c9def4}
     padding:calc(var(--roof) + 104px) var(--starboard) 0 var(--port)
   }
   #hud nav [data-action=controls],#hud nav i,#hud .mode svg,.gc-hold i{display:none}
-  #hud #bearing{display:block;top:50px;left:auto;right:0;transform:none;width:48%;height:48px}
+  #hud #bearing{display:block;top:calc(var(--roof) + 46px);left:auto;right:var(--starboard);transform:none;width:min(45%,178px);height:48px}
   #tape{height:28px}
   #degrees{font-size:12px}
-  #hud #gcoinHud,#hud #gcoinBankBtn{left:var(--port);right:auto;top:calc(var(--roof) + 50px);bottom:auto;transform:none;max-width:45vw}
-  #hud .gc-mark{width:26px;height:26px}
-  #hud .gc-hold{padding:3px}
+  #hud #gcoinHud,#hud #gcoinBankBtn{
+    left:var(--port);right:auto;top:calc(var(--roof) + 48px);bottom:auto;transform:none;
+    max-width:calc(52vw - var(--port) - 6px);width:auto;justify-content:flex-start;overflow:hidden
+  }
+  #hud #gcoinHud:has(.gc-bonus:not([hidden])){
+    display:grid;grid-template-columns:24px auto auto;align-items:center;
+    row-gap:2px;column-gap:6px;padding:4px 8px
+  }
+  #hud #gcoinHud:has(.gc-bonus:not([hidden])) .gc-mark{grid-row:1/3;width:24px;height:24px}
+  #hud #gcoinHud:has(.gc-bonus:not([hidden])) > .gc-col{grid-row:1;grid-column:2}
+  #hud #gcoinHud:has(.gc-bonus:not([hidden])) .gc-hold{grid-row:1;grid-column:3;padding:0 0 0 6px}
+  #hud #gcoinHud:has(.gc-bonus:not([hidden])) .gc-bonus{
+    grid-row:2;grid-column:2/-1;justify-self:start;
+    font-size:8.5px;padding:1px 5px;line-height:1.15;letter-spacing:.05em
+  }
+  #hud .gc-mark{width:24px;height:24px}
+  #hud .gc-hold{padding:0 0 0 6px}
   #hud :is(#approachHud,#echoBar,#gcoinSiphon,#notice,#captions){
     position:static;transform:none;flex:none;width:100%;max-width:430px
   }
@@ -529,18 +544,30 @@ a{color:#c9def4}
   }
   #hud #bearing,#hud nav i,#hud nav [data-action=controls],#hud .gc-col small,#hud .gc-hold i,#hud .echo-bar-top .micro{display:none}
   #hud #gcoinHud,#hud #gcoinBankBtn{
-    top:var(--roof);left:calc(var(--port) + 122px);max-width:145px;bottom:auto;
+    top:var(--roof);left:calc(var(--port) + 132px);bottom:auto;
     transform:none;border:none;background:none;box-shadow:none
   }
-  #hud #gcoinBankBtn{color:#ffca7b;max-width:96px;border:1px solid #ffca7b55;background:#211909e6}
-  #hud .gc-mark{width:26px;height:26px}
-  #hud #gcoinHud{background:#070f1cce;border:1px solid #f4be6b4d;border-radius:21px 6px 6px 21px;gap:4px;max-width:98px;min-width:81px}
-  #hud #gcoinHud:has(.gc-hold:not([hidden])){display:grid;grid-template-columns:25px auto;grid-template-rows:16px 16px;column-gap:5px}
-  #hud #gcoinHud .gc-mark{grid-row:1/3}
-  #hud #gcoinHud .gc-hold{border:none;padding:0}
+  #hud #gcoinBankBtn{color:#ffca7b;max-width:118px;border:1px solid #ffca7b55;background:#211909e6}
+  #hud .gc-mark{width:24px;height:24px}
+  #hud #gcoinHud{
+    display:flex;align-items:center;justify-content:flex-start;gap:6px;
+    background:#070f1cce;border:1px solid #f4be6b4d;border-radius:21px 8px 8px 21px;
+    padding:4px 9px 4px 6px;width:auto;min-width:82px;
+    max-width:min(264px,calc(100vw - var(--port) - var(--starboard) - 368px));
+    overflow:hidden
+  }
+  #hud #gcoinHud:has(.gc-hold:not([hidden])){
+    display:grid;grid-template-columns:24px auto auto;grid-template-rows:15px 15px;
+    column-gap:6px;row-gap:1px;align-items:center;padding:4px 9px 4px 6px
+  }
+  #hud #gcoinHud:has(.gc-hold:not([hidden])) .gc-mark{grid-column:1;grid-row:1/3}
+  #hud #gcoinHud:has(.gc-hold:not([hidden])) > .gc-col{grid-column:2;grid-row:1;align-items:flex-end}
+  #hud #gcoinHud:has(.gc-hold:not([hidden])) .gc-hold{grid-column:2;grid-row:2;border:none;padding:0;justify-content:flex-end}
+  #hud #gcoinHud:has(.gc-hold:not([hidden])) .gc-bonus{grid-column:3;grid-row:1/3;align-self:center}
+  #hud #gcoinHud .gc-bonus{font-size:8.5px;padding:2px 5px;line-height:1.15;letter-spacing:.05em}
   #hud #gcoinHud b{font-size:11px}
-  #hud #gcoinHud .gc-col{align-items:flex-end;width:100%}
-  #hud .gc-hold{padding:2px}
+  #hud #gcoinHud .gc-col{align-items:flex-end}
+  #hud .gc-hold{padding:0}
   #hud:has(#gcoinBankBtn:not([hidden])) #gcoinHud{display:none}
   #hud #gcoinSiphon .meter i{background:#ffcd69}
   #hud #echoBar,#hud #approachHud{top:calc(var(--roof) + 50px);width:var(--panel);transform:none}
@@ -576,7 +603,7 @@ a{color:#c9def4}
   #hud nav [data-action=audio],#hud .mode svg{display:none}
   #hud:has(#gcoinHud) .id{display:none}
   #hud:has(#gcoinHud) nav{margin-left:auto}
-  #hud #gcoinHud{left:var(--port)}
+  #hud #gcoinHud{left:var(--port);max-width:min(240px,calc(100vw - var(--port) - var(--starboard) - 196px))}
   #hud:has(#gcoinBankBtn:not([hidden])) #gcoinHud{display:none}
   #hud #notice,#hud #gcoinSiphon,#hud #captions{left:calc(var(--port) + 124px);right:calc(var(--starboard) + 184px)}
   #hud:has(#gcoinBankBtn:not([hidden])) .id{display:none}
@@ -592,11 +619,17 @@ a{color:#c9def4}
 @media (pointer:coarse){
   dialog#overlay{
     width:min(596px,calc(100vw - var(--port) - var(--starboard)));
-    max-height:calc(100dvh - var(--roof) - var(--base));padding:12px 14px;
-    inset:var(--roof) var(--starboard) var(--base) var(--port);overscroll-behavior:contain
+    max-height:calc(var(--vvh,100dvh) - var(--roof) - var(--base));padding:12px 14px;
+    inset:var(--roof) var(--starboard) var(--base) var(--port);overscroll-behavior:contain;
+    overflow-x:hidden
   }
   dialog#overlay:is(.wide,.hangar){width:min(880px,calc(100vw - var(--port) - var(--starboard)))}
-  #overlay .sheetHead{margin-bottom:10px;align-items:center}
+  #overlay #sheet{min-width:0;max-width:100%}
+  #overlay .sheetHead{
+    position:sticky;top:-12px;z-index:5;margin:-12px -14px 10px;padding:10px 14px 8px;
+    background:linear-gradient(180deg,#0d1b2bf8,#081320f2);
+    border-bottom:1px solid #6ecfff1c;align-items:center
+  }
   #overlay .sheetHead h1{font-size:clamp(20px,5vw,26px);margin-top:3px}
   #overlay button{min-height:44px}
   #overlay .sheetHead button,#overlay .craft-zoom button,#holoStage .al-holo-btn{min-width:44px}
@@ -621,13 +654,17 @@ a{color:#c9def4}
   .gc-receipts{overflow-wrap:anywhere}
 }
 @media (pointer:coarse) and (orientation:landscape) and (max-height:480px){
-  #overlay:is(.hangar,.wide) .sheetHead{margin:0 0 5px}
-  #overlay:is(.hangar,.wide) .sheetHead>div{display:flex;align-items:center;gap:14px}
-  #overlay:is(.hangar,.wide) .sheetHead h1{font-size:17px;margin:0}
+  #overlay .sheetHead{top:-12px;margin:-12px -14px 6px;padding:6px 14px}
+  #overlay .sheetHead>div{display:flex;align-items:center;gap:12px;min-width:0}
+  #overlay .sheetHead h1{font-size:17px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #overlay .primary,#overlay .item{padding:10px 14px;margin-top:6px}
+  #overlay .gc-guide{margin:0 0 8px;font-size:12px}
+  #overlay .gc-vault-stats,#overlay .j-summary{margin-bottom:8px}
+  #overlay .gc-upg{padding:8px 10px;gap:6px}
   #overlay.hangar .flightline{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:6px 12px}
   #overlay .craft-list{grid-column:1/-1;gap:4px}
   #overlay .craft-list button{font-size:12px;flex-direction:row;gap:4px;padding:3px}
-  #overlay .craft-view{grid-row:2/4;height:auto;min-height:clamp(116px,calc(100dvh - 165px),265px);margin:0}
+  #overlay .craft-view{grid-row:2/4;height:auto;min-height:clamp(116px,calc(var(--vvh,100dvh) - 165px),265px);margin:0}
   #overlay .craft-view-tag{display:none}
   #overlay .craft-summary{display:block;min-width:0}
   #overlay .craft-summary h2{font-size:18px;margin:1px 0 5px}
@@ -639,7 +676,7 @@ a{color:#c9def4}
   #overlay .craft-flip{bottom:4px;right:4px;padding:4px;font-size:10px}
   #holoStage .al-holo-root{display:grid;grid-template-columns:minmax(0,1.33fr) minmax(210px,1fr);grid-template-rows:auto minmax(0,1fr)}
   #holoStage .al-holo-bar{grid-column:1/-1;padding:3px 5px}
-  #holoStage .al-holo-stage{min-height:clamp(104px,calc(100dvh - 165px),265px);max-height:calc(100dvh - 140px);height:100%}
+  #holoStage .al-holo-stage{min-height:clamp(104px,calc(var(--vvh,100dvh) - 165px),265px);max-height:calc(var(--vvh,100dvh) - 140px);height:100%}
   #holoStage .al-holo-footer,#holoStage .al-holo-title-row .scenic{display:none}
   #holoStage .al-holo-inspector{padding:5px 8px;gap:4px;align-content:start;min-width:0;min-height:0}
   #holoStage .al-holo-actions{width:100%}
@@ -647,11 +684,12 @@ a{color:#c9def4}
 }
 @media (pointer:coarse) and (orientation:landscape) and (max-height:320px){
   dialog#overlay{padding:8px 12px}
+  #overlay .sheetHead{top:-8px;margin:-8px -12px 6px;padding:5px 12px}
   #overlay .craft-summary p,#overlay .craft-summary>div:first-child small{display:none}
   #overlay .craft-controls .primary{width:52%}
   #overlay .craft-view{min-height:108px}
   #overlay.hangar .flightline{gap:5px 10px}
-  #holoStage .al-holo-stage{min-height:92px;max-height:calc(100dvh - 135px)}
+  #holoStage .al-holo-stage{min-height:92px;max-height:calc(var(--vvh,100dvh) - 135px)}
   #holoStage .al-holo-inspector{padding:4px 8px;gap:4px}
   #holoStage .al-holo-info{gap:2px}
   #holoStage .al-holo-name{font-size:13px}
@@ -661,7 +699,7 @@ a{color:#c9def4}
 /* Flight deck. Touch positions use the same safe insets as the flight cards. */
 #actions svg{display:none}
 @media (pointer:coarse){
-  #hud{--dial:clamp(96px,min(14vw,36dvh),122px);--deck:var(--base);--actions:clamp(202px,30vw,268px)}
+  #hud{--dial:clamp(94px,min(14vw,calc(var(--vvh,100dvh) * .36)),122px);--deck:var(--base);--actions:clamp(202px,30vw,268px)}
   #hud #touch{
     --lever:clamp(54px,7.6vw,64px);--key:clamp(46px,6.7vw,60px);--row:calc((var(--dial) - 6px) / 2);
     --grip:max(var(--starboard),18px);--aux:calc(var(--grip) + var(--lever) + 6px);

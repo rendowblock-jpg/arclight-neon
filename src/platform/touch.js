@@ -27,6 +27,9 @@ export function isPalm(event) {
 
 export function bindTouchDeck(root, { blocked, takeover, brakeCue, onSteerStart }) {
   const controls = []
+  // Shared pointer registry guarantees strict 1-pointer-to-1-channel isolation
+  // across simultaneous steer, throttle, roll, boost, and brake contacts.
+  const activePointers = new Set()
 
   function own(el, move, reset) {
     let owner = null
@@ -34,16 +37,18 @@ export function bindTouchDeck(root, { blocked, takeover, brakeCue, onSteerStart 
       if (owner === null || (event && owner !== event.pointerId)) return
       const id = owner
       owner = null
+      activePointers.delete(id)
       el.classList.remove('engaged')
       reset()
       if (el.hasPointerCapture(id)) el.releasePointerCapture(id)
     }
     el.addEventListener('pointerdown', event => {
-      if (owner !== null || event.button !== 0 || blocked() || isPalm(event)) return
+      if (owner !== null || activePointers.has(event.pointerId) || event.button !== 0 || blocked() || isPalm(event)) return
       event.preventDefault()
       // A system gesture can retire the pointer before capture is granted.
       try { el.setPointerCapture(event.pointerId) } catch { return }
       owner = event.pointerId
+      activePointers.add(owner)
       el.classList.add('engaged')
       move(event, true)
     })
@@ -97,11 +102,11 @@ export function bindTouchDeck(root, { blocked, takeover, brakeCue, onSteerStart 
       const pos = vertical ? -event.clientY : event.clientX
       if (start) {
         const rect = el.getBoundingClientRect()
-        const span = vertical ? rect.height : rect.width
+        const span = Math.max(24, vertical ? rect.height : rect.width)
         const center = vertical ? -rect.top - span / 2 : rect.left + span / 2
         // Resting on the grip is neutral. End marks allow a direct hold.
         origin = Math.abs(pos - center) < span * .20 ? pos : center
-        travel = span * .32
+        travel = Math.max(8, span * .32)
         claimed = false
         heldAxes++
         drive.active = true
@@ -136,8 +141,11 @@ export function bindTouchDeck(root, { blocked, takeover, brakeCue, onSteerStart 
   }
   bindHold('ShiftLeft', 'boost')
   bindHold('Space', 'brake')
+
   return {
     steer, drive, holds,
+    hasPointer: id => activePointers.has(id),
+    activeCount: () => activePointers.size,
     release() { for (const end of controls) end() }
   }
 }
