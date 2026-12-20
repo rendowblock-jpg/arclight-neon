@@ -22,10 +22,11 @@ export function computeReachableAtmoHaze(planetProx) {
   return Math.max(baseAtmo, reachSkim * 0.82)
 }
 
-export function createAtmosphereFX(scene) {
+export function createAtmosphereFX(scene, options = {}) {
+  const handheld = Boolean(options?.handheld)
   // 1. Multi-shell 3D volumetric space dust, foreground parallax stars & velocity micro-streaks (1 draw call)
   const dustRand = randStream(8821)
-  const dustCount = 1500
+  const dustCount = handheld ? 550 : 1500
   const dustPos = new Float32Array(dustCount * 3)
   const dustSeed = new Float32Array(dustCount * 2)
   for (let i = 0; i < dustCount; i++) {
@@ -155,7 +156,7 @@ export function createAtmosphereFX(scene) {
   // Sculpted jagged glacial ice-rock shards textured with Nano Banana PBR albedo/normal maps so close-range
   // ring flight looks crisp, high-contrast and photorealistic â€” zero low-poly flat white balls!
   const iceRand = randStream(4409)
-  const iceCount = 240
+  const iceCount = handheld ? 120 : 240
   const rawIce = new T.IcosahedronGeometry(1, 2)
   const rawPos = rawIce.getAttribute('position')
   const vMap = new Map()

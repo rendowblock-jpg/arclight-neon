@@ -19,6 +19,15 @@ export function steerTouch(out, dx, dy) {
   out.y = y * gain
 }
 
+// Frame-rate-independent touch stick smoothing eliminates 30-60 Hz touchscreen
+// quantization jitter while keeping thumb release crisp and zero-drift.
+export function smoothTouchAxis(current, target, dt) {
+  if (!Number.isFinite(dt) || dt <= 0) return target
+  const rate = Math.abs(target) < 1e-4 ? 24 : 18
+  const next = current + (target - current) * (1 - Math.exp(-rate * Math.min(0.05, dt)))
+  return Math.abs(next) < 1e-4 && Math.abs(target) < 1e-4 ? 0 : next
+}
+
 // Reject broad palm contact when a device reports contact geometry. A stylus
 // or an ordinary secondary finger must still be able to own another channel.
 export function isPalm(event) {

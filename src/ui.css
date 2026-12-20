@@ -423,6 +423,8 @@ a{color:#c9def4}
     --vvh:var(--vv-h,100dvh)
   }
   #contextAction kbd,#tour button kbd,.al-holo-hint{display:none}
+  #hud :is(#center,#prograde,#beacon,#leader,#radar),#hud #edge svg{filter:none}
+  #hud :is(#center,#prograde,#beacon,#edge){will-change:transform}
   #hud header{left:var(--port);right:var(--starboard);top:var(--roof);align-items:center;z-index:12}
   #hud nav{gap:0;margin:0}
   #hud nav button span{display:none}

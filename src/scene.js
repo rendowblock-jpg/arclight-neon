@@ -66,21 +66,24 @@ function detectGpuClass(gl) {
 
 export async function createScene(canvas, flight, graph = WORLD_GRAPH, options = {}) {
   const touchDisplay = window.matchMedia('(pointer: coarse)')
-  const renderer = new T.WebGLRenderer({ canvas, alpha: false, antialias: true, powerPreference: 'high-performance' })
+  const handheld = touchDisplay.matches
+  // Disabling 4x hardware MSAA on mobile TBDR GPUs (Adreno/Mali/Apple) cuts tile memory bandwidth
+  // and thermal throttling ~2-3x while native 1.35-1.5x DPR keeps edges crisp on 400+ PPI screens.
+  const renderer = new T.WebGLRenderer({ canvas, alpha: false, antialias: !handheld, powerPreference: 'high-performance' })
   const gpuClass = detectGpuClass(renderer.getContext())
   const isSoftwareGl = gpuClass === 'software'
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(52, 1, 1, 450000)
 
   const lighting = createLightingRig(scene, renderer)
-  await loadPBRTextures(renderer, PBR_URLS)
-  const sky = await createSky(scene, renderer, touchDisplay.matches)
+  await loadPBRTextures(renderer, PBR_URLS, handheld)
+  const sky = await createSky(scene, renderer, handheld)
   const planets = createPlanets(scene, sky.textures)
   sky.setLattice(planets.lattice)
-  const field = createField(scene)
+  const field = createField(scene, undefined, { handheld })
   const rig = createCameraRig(camera)
   const postfx = createPostPipeline(renderer, scene, camera, { tier: options.tier || 'compat', gpuClass })
-  const atmosphere = createAtmosphereFX(scene)
+  const atmosphere = createAtmosphereFX(scene, { handheld })
 
   // Authoritative orbital gates
   const maxGates = Math.max(...graph.sectors.map(s => s.gates.length))

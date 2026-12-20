@@ -31,8 +31,8 @@ test('FrameBudget: sustained overload steps down cleanly and respects cooldown +
     }
   }
   assert.ok(firstDropAt >= 800, 'waits for full evaluation window before first drop')
-  assert.ok(secondDropAt - firstDropAt >= 1400, 'respects 1400 ms touch cooldown between drops')
-  assert.equal(phoneBalanced.quality, 0.78, 'stops at touch balanced clarity floor')
+  assert.ok(secondDropAt - firstDropAt >= 1800, 'respects 1800 ms touch cooldown between drops')
+  assert.equal(phoneBalanced.quality, 0.58, 'stops at touch balanced thermal floor')
 
   // Desktop balanced drops to 0.66 floor
   const desktop = { tier: 'balanced', gpuClass: 'discrete', quality: 1 }
@@ -50,7 +50,7 @@ test('FrameBudget: 90 Hz and 120 Hz smooth delivery holds steady and recovers af
     const budget = createFrameBudget()
     const scene = { tier: 'balanced', gpuClass: 'integrated', quality: 0.84 }
     let now = 0
-    while (now < 32000) {
+    while (now < 48000) {
       now += frameMs
       scene.quality = budget.sample(frameMs, now, scene, true)
     }

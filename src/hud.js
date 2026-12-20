@@ -29,13 +29,66 @@ const emerald = '#58e09e'
 const dim = 'rgba(191,218,240,.46)'
 const text = (el, str) => { if (el && el.textContent !== str) el.textContent = str }
 
-function prepare(canvas) {
-  const w = canvas.clientWidth, h = canvas.clientHeight, d = Math.min(3, Math.max(1.5, devicePixelRatio || 1))
+function prepare(canvas, bakeRadarBg = false) {
+  const w = canvas.clientWidth, h = canvas.clientHeight, d = Math.min(2, Math.max(1, devicePixelRatio || 1))
   canvas.width = Math.round(w * d)
   canvas.height = Math.round(h * d)
   const ctx = canvas.getContext('2d')
   ctx.setTransform(d, 0, 0, d, 0, 0)
-  return { ctx, w, h }
+  let bg = null
+  if (bakeRadarBg && w > 0 && h > 0 && typeof document !== 'undefined') {
+    const off = document.createElement('canvas')
+    off.width = canvas.width
+    off.height = canvas.height
+    const c = off.getContext('2d')
+    if (c) {
+      c.setTransform(d, 0, 0, d, 0, 0)
+      const r = w * 0.465
+      const ring = (k, color, width = 1, a = 0, b = Math.PI * 2) => {
+        c.beginPath()
+        c.arc(0, 0, k * r, a, b)
+        c.lineWidth = width
+        c.strokeStyle = color
+        c.stroke()
+      }
+      const line = (x, y, u, v2, color) => {
+        c.beginPath()
+        c.strokeStyle = color
+        c.lineWidth = 1
+        c.moveTo(x, y)
+        c.lineTo(u, v2)
+        c.stroke()
+      }
+      c.save()
+      c.translate(w * 0.5, h * 0.5)
+      ring(0.96, dim)
+      c.fillStyle = '#06182960'
+      c.fill()
+      ring(0.65, '#95bcd135')
+      ring(0.33, '#95bcd135')
+      for (let i = 0; i < 60; i++) {
+        c.rotate(Math.PI / 30)
+        line(0, -0.94 * r, 0, -(i % 5 ? 0.91 : 0.84) * r, i % 5 ? '#a7c1de60' : '#d0e3f7c0')
+      }
+      for (let i = 0; i < 4; i++) {
+        c.rotate(Math.PI / 2)
+        line(0, 0.17 * r, 0, 0.77 * r, '#93b5da38')
+        ring(1.018, '#bfd6edb0', 1.35, -0.13, 0.13)
+      }
+      const sweep = c.createRadialGradient(0, 0, 0, 0, 0, r)
+      sweep.addColorStop(0, '#7ce1ff40')
+      sweep.addColorStop(1, '#7ce1ff05')
+      c.fillStyle = sweep
+      c.beginPath()
+      c.moveTo(0, 0)
+      c.arc(0, 0, 0.95 * r, -2.13, -1.01)
+      c.fill()
+      for (const a of [-2.13, -1.01]) line(0, 0, r * Math.cos(a) * 0.95, r * Math.sin(a) * 0.95, '#7ce1ff39')
+      c.restore()
+      bg = off
+    }
+  }
+  return { ctx, w, h, bg }
 }
 
 function drawCompass({ ctx, w, h }, heading, bearing) {
@@ -73,16 +126,10 @@ function drawCompass({ ctx, w, h }, heading, bearing) {
   ctx.restore()
 }
 
-function drawRadar({ ctx: c, w, h }, pose, graph, mission, now) {
+function drawRadar({ ctx: c, w, h, bg }, pose, graph, mission, now) {
+  if (!w || !h) return
   c.clearRect(0, 0, w, h)
   const r = w * 0.465
-  const ring = (k, color, width = 1, a = 0, b = Math.PI * 2) => {
-    c.beginPath()
-    c.arc(0, 0, k * r, a, b)
-    c.lineWidth = width
-    c.strokeStyle = color
-    c.stroke()
-  }
   const line = (x, y, u, v2, color) => {
     c.beginPath()
     c.strokeStyle = color
@@ -91,31 +138,9 @@ function drawRadar({ ctx: c, w, h }, pose, graph, mission, now) {
     c.lineTo(u, v2)
     c.stroke()
   }
+  if (bg) c.drawImage(bg, 0, 0, w, h)
   c.save()
   c.translate(w * 0.5, h * 0.5)
-  ring(0.96, dim)
-  c.fillStyle = '#06182960'
-  c.fill()
-  ring(0.65, '#95bcd135')
-  ring(0.33, '#95bcd135')
-  for (let i = 0; i < 60; i++) {
-    c.rotate(Math.PI / 30)
-    line(0, -0.94 * r, 0, -(i % 5 ? 0.91 : 0.84) * r, i % 5 ? '#a7c1de60' : '#d0e3f7c0')
-  }
-  for (let i = 0; i < 4; i++) {
-    c.rotate(Math.PI / 2)
-    line(0, 0.17 * r, 0, 0.77 * r, '#93b5da38')
-    ring(1.018, '#bfd6edb0', 1.35, -0.13, 0.13)
-  }
-  const sweep = c.createRadialGradient(0, 0, 0, 0, 0, r)
-  sweep.addColorStop(0, '#7ce1ff40')
-  sweep.addColorStop(1, '#7ce1ff05')
-  c.fillStyle = sweep
-  c.beginPath()
-  c.moveTo(0, 0)
-  c.arc(0, 0, 0.95 * r, -2.13, -1.01)
-  c.fill()
-  for (const a of [-2.13, -1.01]) line(0, 0, r * Math.cos(a) * 0.95, r * Math.sin(a) * 0.95, '#7ce1ff39')
 
   rot.copy(pose.q).invert()
   const rangeM = pose.nav ? pose.nav.rangeM : 10000
@@ -239,8 +264,7 @@ function drawTracker(pose, camera, pending, compact, local) {
       ey = Math.min(deckTop - 24, Math.max(H > W ? 138 : 80, ey))
     } else if (ex < 265 && ey > H - 210) ey = H - 210
     if (!compact && ex > W - 225 && ey > H - 220) ey = H - 220
-    dom.edge.style.left = ex + 'px'
-    dom.edge.style.top = ey + 'px'
+    dom.edge.style.transform = `translate3d(${ex.toFixed(1)}px,${ey.toFixed(1)}px,0) translate(-50%,-50%)`
     labels.arrow.style.transform = 'rotate(' + theta + 'rad)'
     text(labels.edge, distanceText(distance))
     return
@@ -320,8 +344,8 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
   }
 
   const resize = () => {
-    tape = prepare(dom.tape)
-    radar = prepare(dom.radar)
+    tape = prepare(dom.tape, false)
+    radar = prepare(dom.radar, true)
     safeDirty = true
     stationMetricDirty = true
   }
@@ -355,7 +379,8 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
 
     const W = innerWidth, H = innerHeight
     text(dom.degrees, String(Math.round(nav.headingDeg) % 360).padStart(3, '0') + '°')
-    if (now - last > 0.032 || now < last || !last) {
+    const hud2dStep = touch.matches ? 0.05 : 0.032
+    if (now - last > hud2dStep || now < last || !last) {
       drawCompass(tape, nav.headingDeg, nav.bearingDeg)
       drawRadar(radar, pose, graph, mission, now)
       last = now
@@ -368,8 +393,8 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
     // Boresight reticle
     forward.set(0, 0, -1).applyQuaternion(q)
     v.copy(forward).multiplyScalar(Math.max(1400, nav.rangeM)).add(pose.pos).project(scene.camera)
-    dom.center.style.left = (50 + v.x * 50) + '%'
-    dom.center.style.top = (50 - v.y * 50) + '%'
+    // GPU-composited translate3d prevents per-frame layout reflows on mobile browsers.
+    dom.center.style.transform = `translate3d(${(v.x * W * 0.5).toFixed(1)}px,${(-v.y * H * 0.5).toFixed(1)}px,0) translate(-50%,-50%)`
     dom.center.style.opacity = scene.orbitX || scene.orbitY ? '0' : '1'
 
     // Prograde velocity vector marker
@@ -380,8 +405,7 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
         if (velDir.dot(forward) < 0.999) {
           v.copy(velDir).multiplyScalar(Math.max(1400, nav.rangeM)).add(pose.pos).project(scene.camera)
           if (v.z < 1 && Math.abs(v.x) < 0.96 && Math.abs(v.y) < 0.92) {
-            dom.prograde.style.left = (50 + v.x * 50) + '%'
-            dom.prograde.style.top = (50 - v.y * 50) + '%'
+            dom.prograde.style.transform = `translate3d(${(v.x * W * 0.5).toFixed(1)}px,${(-v.y * H * 0.5).toFixed(1)}px,0) translate(-50%,-50%)`
             showPrograde = true
           }
         }

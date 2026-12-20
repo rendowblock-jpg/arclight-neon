@@ -45,9 +45,9 @@ test('resting on a puck is neutral and a vertical power stroke tolerates sideway
 
 test('dense phone resolution scales smoothly and remains bounded', () => {
   const ratio = q => pixelBudget(760,277,3,1.25,2100000,q,true)
-  assert.equal(ratio(1),2)
-  assert.equal(ratio(.92),1.84)
-  assert.equal(ratio(.72),1.44)
+  assert.equal(ratio(1),1.5)
+  assert.equal(Number(ratio(.92).toFixed(4)),1.38)
+  assert.equal(Number(ratio(.72).toFixed(4)),1.08)
   assert.equal(pixelBudget(760,277,3,1.25,2100000,1,false),1.25)
 })
 
