@@ -460,8 +460,8 @@ function createPlanetSphereGeometry(radius, widthSegs, heightSegs) {
 // Actual rims break the lunar silhouette. Evaluate the height gradient on
 // the unit sphere so normals agree at both poles and along the UV seam.
 // A disjoint ejecta field keeps all relief below 4% of the clearance floor.
-function moonRelief(body, phase, strength) {
-  const geo = createPlanetSphereGeometry(body.surfaceRadiusM, 112, 72)
+function moonRelief(body, phase, strength, handheld = false) {
+  const geo = createPlanetSphereGeometry(body.surfaceRadiusM, handheld ? 64 : 112, handheld ? 42 : 72)
   const { position, normal } = geo.attributes
   const n = new THREE.Vector3(), slope = new THREE.Vector3()
   const impacts = []
@@ -536,7 +536,12 @@ vec3 hash33(vec3 p) {
 // surface at every orbit, with hardware mip filtering at grazing angles.
 uniform highp sampler3D uLattice;
 uniform bool uDetail;
+uniform bool uMobile;
 float noise3(vec3 p) {
+  if (uMobile && !uDetail) {
+    // Avoid slow explicit-gradient textureGrad(sampler3D, dFdx, dFdy) on mobile TBDR GPUs.
+    return texture(uLattice, (p + 0.5) / 64.0).r;
+  }
   vec3 i = floor(p);
   vec3 f = fract(p);
   f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
@@ -792,8 +797,10 @@ void main() {
 }
 `
 
-function createAtmosphereShellMesh(config) {
-  const geo = new THREE.SphereGeometry(config.atmoRadius, config.widthSegs, config.heightSegs)
+function createAtmosphereShellMesh(config, handheld = false) {
+  const wSegs = handheld ? Math.max(32, Math.round(config.widthSegs * 0.65)) : config.widthSegs
+  const hSegs = handheld ? Math.max(22, Math.round(config.heightSegs * 0.65)) : config.heightSegs
+  const geo = new THREE.SphereGeometry(config.atmoRadius, wSegs, hSegs)
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     transparent: true,
@@ -921,21 +928,24 @@ void main() {
     float ridge = hills.r;
     vec4 facets = reliefSample(OCT_ROT * lDir * 1180.0 + ridge * 0.64);
     float fine = facets.r;
-    // The same filtered 6 m signal supplies rock detail and city lights.
-    vec4 parcels = reliefSample(lDir * 4220.0 + fine * 0.9);
+    // The same filtered 6 m signal supplies rock detail and city lights (gated to low orbit on mobile).
+    vec4 parcels = (!uMobile || nearGround > 0.01) ? reliefSample(lDir * 4220.0 + fine * 0.9) : vec4(0.5, 0.0, 0.0, 0.0);
     float blocks = parcels.r;
-    // 5-tap organic 3D-warped terrain filter dissolves 2K bilinear JPEG coastline blocks into natural bays.
+    // Organic 3D-warped terrain lookup (crisp 1-tap on mobile cuts 4 texture fetches/px; 5-tap on desktop).
     float macro = noise3(lDir * 68.0);
     float midCoast = noise3(OCT_ROT * lDir * 175.0 + vec3(macro * 1.4));
     vec2 shoreWarp = vec2(macro - 0.5, midCoast - 0.5) * 0.0034 + vec2(ridge - 0.5, 0.5 - midCoast) * 0.0009;
     vec2 loc = vec2(st.x + shoreWarp.x, clamp(st.y + shoreWarp.y, 0.004, 0.996));
-    vec2 tx = vec2(0.00062, 0.00124);
     vec3 bC = texture2D(uTerrain, loc).rgb;
-    vec3 b1 = texture2D(uTerrain, loc + vec2( tx.x,  tx.y)).rgb;
-    vec3 b2 = texture2D(uTerrain, loc + vec2(-tx.x,  tx.y)).rgb;
-    vec3 b3 = texture2D(uTerrain, loc + vec2( tx.x, -tx.y)).rgb;
-    vec3 b4 = texture2D(uTerrain, loc + vec2(-tx.x, -tx.y)).rgb;
-    vec3 base = bC * 0.36 + (b1 + b2 + b3 + b4) * 0.16;
+    vec3 base = bC;
+    if (!uMobile) {
+      vec2 tx = vec2(0.00062, 0.00124);
+      vec3 b1 = texture2D(uTerrain, loc + vec2( tx.x,  tx.y)).rgb;
+      vec3 b2 = texture2D(uTerrain, loc + vec2(-tx.x,  tx.y)).rgb;
+      vec3 b3 = texture2D(uTerrain, loc + vec2( tx.x, -tx.y)).rgb;
+      vec3 b4 = texture2D(uTerrain, loc + vec2(-tx.x, -tx.y)).rgb;
+      base = bC * 0.36 + (b1 + b2 + b3 + b4) * 0.16;
+    }
     float seaRaw = smoothstep(0.001, 0.048, base.b - base.r) * (1.0 - smoothstep(0.008, 0.042, base.r));
     float coastPerturb = (midCoast - 0.5) * 0.34 + (ridge - 0.5) * 0.18;
     float coast = seaRaw + coastPerturb + (fine - 0.5) * 0.11 * nearGround;
@@ -955,7 +965,7 @@ void main() {
     float rock = ridge * 0.50 + fine * 0.28 + blocks * 0.22;
     vec3 ground = hills.gba * (0.68 + 0.55 * peaks)
                 + (facets.gba * OCT_ROT) * 0.58 + parcels.gba * 0.28;
-    vec4 swell = reliefSample(lDir * 1640.0 + vec3(0.09,-0.04,0.06) * uTime);
+    vec4 swell = (!uMobile || (sea > 0.02 && nearGround > 0.01)) ? reliefSample(lDir * 1640.0 + vec3(0.09,-0.04,0.06) * uTime) : vec4(0.5, 0.0, 0.0, 0.0);
     vec3 slope = reliefNormal(N, mix(ground,swell.gba * 0.16,sea) * nearGround, 1.0 - limb);
     float lush = smoothstep(0.0,0.065,base.g - base.r * 0.72);
     float frost = smoothstep(0.59,0.85,abs(lDir.y) + 0.16 * peaks - 0.14 * fine);
@@ -978,23 +988,26 @@ void main() {
     float termGlow = exp(-(termBand * termBand)) * smoothstep(-0.04, 0.14, light);
     color = (color * (0.36 + 2.85 * max(dot(slope,uSunDir),0.0)) + glint) * (0.024 + 0.98 * day) * (1.0 - 0.62 * cloudCover);
     color += vec3(0.18,0.088,0.052) * termGlow * max(dot(slope,uSunDir), 0.0) * (1.0 - 0.60 * cloudCover) * 0.42;
-    float cities = texture2D(uLights, loc).r * (1.0 - smoothstep(0.42, 0.72, sea));
-    // Cool sapphire skylight on the twilight/night foothills gives crisp geological relief between towns.
-    float dusk = nearGround * (1.0 - day) * smoothstep(-0.55, 0.08, light);
-    color += vec3(0.018,0.044,0.095) * dusk * (0.20 + max(0.0, dot(slope,uSunDir)))
-           * (0.45 + fine) * (1.0 - 0.58 * sea);
-    // Crisp orbital-satellite city micro-clusters & fine rectilinear block pinpoints (zero wavy contour lines!).
-    float metroCluster = smoothstep(0.42, 0.82, fine * 0.55 + blocks * 0.45);
-    float pinA = smoothstep(0.66, 0.88, blocks);
-    float pinB = smoothstep(0.62, 0.86, noise3(OCT_ROT * lDir * 9400.0 + vec3(blocks * 2.6)));
-    float gridRoad = (1.0 - smoothstep(0.0, 0.09, abs(fract(dot(lDir, vec3(1420.0, 680.0, -940.0)) + fine * 0.35) - 0.5)))
-                   * (1.0 - smoothstep(0.0, 0.09, abs(fract(dot(lDir, vec3(-860.0, 1340.0, 1080.0)) + ridge * 0.30) - 0.5)));
-    float points = mix(smoothstep(0.58, 0.80, blocks), (pinA * 0.72 + pinB * 1.38) * (0.35 + 0.65 * metroCluster) + gridRoad * 1.15, lowOrbitC);
-    vec3 lamps = mix(vec3(1.48,0.82,0.38), vec3(0.76,0.92,1.0),
-                     nearGround * smoothstep(0.52,0.82,fine));
-    float cityBaseGlow = mix(0.22, 0.025, lowOrbitC);
-    float cityMaskPow = safePow(cities, mix(1.85, 1.38, lowOrbitC));
-    color += lamps * cityMaskPow * (cityBaseGlow + points * mix(2.0, 2.75, lowOrbitC)) * (1.0 - day);
+    // Skip nocturnal city-mask & 9400x 3D noise completely on sunlit hemisphere (day >= 0.98).
+    if (!uMobile || day < 0.98) {
+      float cities = texture2D(uLights, loc).r * (1.0 - smoothstep(0.42, 0.72, sea));
+      // Cool sapphire skylight on the twilight/night foothills gives crisp geological relief between towns.
+      float dusk = nearGround * (1.0 - day) * smoothstep(-0.55, 0.08, light);
+      color += vec3(0.018,0.044,0.095) * dusk * (0.20 + max(0.0, dot(slope,uSunDir)))
+             * (0.45 + fine) * (1.0 - 0.58 * sea);
+      // Crisp orbital-satellite city micro-clusters & fine rectilinear block pinpoints (zero wavy contour lines!).
+      float metroCluster = smoothstep(0.42, 0.82, fine * 0.55 + blocks * 0.45);
+      float pinA = smoothstep(0.66, 0.88, blocks);
+      float pinB = (!uMobile || lowOrbitC > 0.01) ? smoothstep(0.62, 0.86, noise3(OCT_ROT * lDir * 9400.0 + vec3(blocks * 2.6))) : pinA;
+      float gridRoad = (1.0 - smoothstep(0.0, 0.09, abs(fract(dot(lDir, vec3(1420.0, 680.0, -940.0)) + fine * 0.35) - 0.5)))
+                     * (1.0 - smoothstep(0.0, 0.09, abs(fract(dot(lDir, vec3(-860.0, 1340.0, 1080.0)) + ridge * 0.30) - 0.5)));
+      float points = mix(smoothstep(0.58, 0.80, blocks), (pinA * 0.72 + pinB * 1.38) * (0.35 + 0.65 * metroCluster) + gridRoad * 1.15, lowOrbitC);
+      vec3 lamps = mix(vec3(1.48,0.82,0.38), vec3(0.76,0.92,1.0),
+                       nearGround * smoothstep(0.52,0.82,fine));
+      float cityBaseGlow = mix(0.22, 0.025, lowOrbitC);
+      float cityMaskPow = safePow(cities, mix(1.85, 1.38, lowOrbitC));
+      color += lamps * cityMaskPow * (cityBaseGlow + points * mix(2.0, 2.75, lowOrbitC)) * (1.0 - day);
+    }
     // Altitude-coupled Rayleigh aerial perspective: sunlit azure by day, deep sapphire airglow by night!
     float pathOptical = 1.0 - exp(-camDist * 0.000115);
     float aerialHaze = pathOptical * (0.30 + 0.70 * lowOrbitC) * mix(0.32, 0.58, day);
@@ -1205,14 +1218,15 @@ void main() {
   if (!uDetail) {
     // Attenuate high-frequency 2D equirectangular cloud noise at grazing limb and
     // high latitude so isotropic 3D bills keep cumulus breakup crisp to the horizon.
-    float uvQuality = smoothstep(0.10, 0.44, ndv) * smoothstep(0.08, 0.40, 1.0 - abs(lDir.y));
     float front = texture2D(uWeather, st).r;
+    if (uMobile && front < 0.012 && cloudClose < 0.01) discard;
+    float uvQuality = smoothstep(0.10, 0.44, ndv) * smoothstep(0.08, 0.40, 1.0 - abs(lDir.y));
     float wispsTex = texture2D(uWeather, cloudWisps(st)).r;
     float curlsTex = texture2D(uWeather, st * vec2(11.0,14.0)
                          + vec2(0.32,0.61 + uTime * 0.00018)).r;
-    vec4 crown = reliefSample(OCT_ROT * lDir * 189.0 + vec3(uTime*.012,0.,0.));
+    vec4 crown = (!uMobile || cloudClose > 0.01) ? reliefSample(OCT_ROT * lDir * 189.0 + vec3(uTime*.012,0.,0.)) : vec4(wispsTex, 0.0, 0.0, 0.0);
     float billow = crown.r;
-    vec4 veil = reliefSample(lDir * 772.0 + billow * 1.7);
+    vec4 veil = (!uMobile || cloudClose > 0.01) ? reliefSample(lDir * 772.0 + billow * 1.7) : vec4(curlsTex, 0.0, 0.0, 0.0);
     float tuft = veil.r;
     float wisps = mix(billow * 0.85, wispsTex, uvQuality);
     float curls = mix(tuft * 0.72 + billow * 0.28, curlsTex, uvQuality);
@@ -1401,6 +1415,7 @@ ${GLSL_VESPER_RING_DENSITY}
 // frame rather than UV space so the fronts cross the date line intact.
 vec3 lowerDeck(vec3 base, vec3 p, float dist) {
   float weight = 1.0 - smoothstep(2600.,15800.,dist);
+  if (weight < 0.005) return base;
   // A long-lived northern anticyclonic oval. Rotate the unit-sphere flow around
   // the storm axis via Rodrigues rotation so zonal jet bands stay coherent
   // outside the eye without radial spoke shearing.
@@ -1772,7 +1787,7 @@ void main() {
     // Broad mesas break into terraces, iron gullies and wind-combed sand.
     // The same filtered gradients steer rock lighting and the sediment masks.
     float canyons = 1.0 - abs(cMacro * 2.0 - 1.0);
-    vec4 rock = reliefSample(OCT_ROT * lDir * 830.0 + cFine * 2.4);
+    vec4 rock = (!uMobile || lowOrbit > 0.01) ? reliefSample(OCT_ROT * lDir * 830.0 + cFine * 2.4) : vec4(0.5, 0.0, 0.0, 0.0);
     float strata = rock.r;
     float shelfHeight = canyons * 0.55 + cFine * 0.45 + (strata - 0.5) * 0.094;
     float scarpW = max(0.020, fwidth(shelfHeight) * 1.45);
@@ -1781,7 +1796,7 @@ void main() {
     float ledge = 1.0 - smoothstep(0.012, 0.068 + scarpW, min(abs(shelfHeight - .39), abs(shelfHeight - .57)));
     float gullyW = max(0.018, fwidth(strata) * 1.4);
     float gully = 1.0 - smoothstep(0.0, 0.095 + gullyW, abs(strata - 0.5));
-    vec4 grit = reliefSample(OCT_ROT * lDir * vec3(1570.,2960.,1570.) + strata * 1.35);
+    vec4 grit = (!uMobile || ultraClose > 0.01) ? reliefSample(OCT_ROT * lDir * vec3(1570.,2960.,1570.) + strata * 1.35) : vec4(0.5, 0.0, 0.0, 0.0);
     vec3 ramp = fault.gba * (0.5 - smoothstep(0.35,0.65,cMacro)) + terrace.gba * 0.72;
     ramp *= 0.70 + 1.04 * ledge;
     ramp += (rock.gba * 0.54 + grit.gba * 0.36 * ultraClose) * OCT_ROT;
@@ -1925,7 +1940,8 @@ function createFallbackTexture(r, g, b, isSRGB = false) {
 // Main Factory: createPlanets(scene, sharedTextures)
 // ---------------------------------------------------------------------------
 
-export function createPlanets(scene, sharedTextures = {}) {
+export function createPlanets(scene, sharedTextures = {}, options = {}) {
+  const handheld = Boolean(options.handheld)
   // Keep the deterministic sky noise in R. GBA hold signed central
   // differences across the periodic volume so every mip filters gradients
   // and heights together. One shared 64³ RGBA8 volume is 1.14 MiB with mips.
@@ -1972,6 +1988,7 @@ export function createPlanets(scene, sharedTextures = {}) {
   group.name = 'Physical3DPlanets'
 
   const detail = { value: false }
+  const mobile = { value: handheld }
   const geometries = []
   const materials = []
   const timedUniforms = []
@@ -1982,6 +1999,7 @@ export function createPlanets(scene, sharedTextures = {}) {
     if (mat) {
       if (mat.fragmentShader.includes('uLattice')) mat.uniforms.uLattice = { value: lattice }
       mat.uniforms.uDetail = detail
+      mat.uniforms.uMobile = mobile
       materials.push(mat)
     }
   }
@@ -1996,7 +2014,7 @@ export function createPlanets(scene, sharedTextures = {}) {
   const keplerSunLocal = KEPLER_BODY.sunDir.clone().applyQuaternion(KEPLER_ORIENT_Q.clone().invert()).normalize()
 
   // 1. Kepler Surface Sphere (R = 26000)
-  const keplerGeo = createPlanetSphereGeometry(KEPLER_BODY.surfaceRadiusM, 96, 64)
+  const keplerGeo = createPlanetSphereGeometry(KEPLER_BODY.surfaceRadiusM, handheld ? 64 : 96, handheld ? 44 : 64)
   const keplerMat = new THREE.ShaderMaterial({
     uniforms: {
       uTerrain: { value: texTerrain },
@@ -2022,7 +2040,7 @@ export function createPlanets(scene, sharedTextures = {}) {
   keplerGroup.add(keplerMesh)
 
   // 2. Kepler Elevated Volumetric Cloud Deck (R = 26240, floats 240 m above surface with parallax!)
-  const keplerCloudGeo = createPlanetSphereGeometry(KEPLER_BODY.cloudRadiusM, 80, 56)
+  const keplerCloudGeo = createPlanetSphereGeometry(KEPLER_BODY.cloudRadiusM, handheld ? 56 : 80, handheld ? 40 : 56)
   const keplerCloudMat = new THREE.ShaderMaterial({
     transparent: true,
     depthTest: true,
@@ -2064,13 +2082,13 @@ export function createPlanets(scene, sharedTextures = {}) {
     intensity: 1.08,
     mieStrength: 0.78,
     nightAirglow: 0.20
-  })
+  }, handheld)
   track(keplerAtmo.geo, keplerAtmo.mat)
   keplerGroup.add(keplerAtmo.mesh)
 
   // 4. Tide (Kepler's Moon, R = 950 m)
   const tideBounceDir = KEPLER_BODY.center.clone().sub(TIDE_BODY.center).normalize()
-  const tideGeo = moonRelief(TIDE_BODY,0,1)
+  const tideGeo = moonRelief(TIDE_BODY,0,1,handheld)
   const tideMat = new THREE.ShaderMaterial({
     uniforms: {
       uRock: { value: texRock },
@@ -2099,7 +2117,7 @@ export function createPlanets(scene, sharedTextures = {}) {
   vesperGroup.visible = false
 
   // 1. Vesper Gas Giant Surface Sphere (R = 22000)
-  const vesperGeo = createPlanetSphereGeometry(VESPER_BODY.surfaceRadiusM, 96, 64)
+  const vesperGeo = createPlanetSphereGeometry(VESPER_BODY.surfaceRadiusM, handheld ? 64 : 96, handheld ? 44 : 64)
   const vesperMat = new THREE.ShaderMaterial({
     uniforms: {
       uSaturn: { value: texSaturn },
@@ -2171,13 +2189,13 @@ export function createPlanets(scene, sharedTextures = {}) {
     intensity: 0.96,
     mieStrength: 0.68,
     nightAirglow: 0.065
-  })
+  }, handheld)
   track(vesperAtmo.geo, vesperAtmo.mat)
   vesperGroup.add(vesperAtmo.mesh)
 
   // 4. Rime (Vesper's Cryovolcanic Icy Moon, R = 1400 m)
   const rimeBounceDir = VESPER_BODY.center.clone().sub(RIME_BODY.center).normalize()
-  const rimeGeo = moonRelief(RIME_BODY,2.2,.48)
+  const rimeGeo = moonRelief(RIME_BODY,2.2,.48,handheld)
   const rimeMat = new THREE.ShaderMaterial({
     uniforms: {
       uRock: { value: texRock },
@@ -2207,7 +2225,7 @@ export function createPlanets(scene, sharedTextures = {}) {
   umbraGroup.visible = false
 
   // 1. Umbra Iron Desert Surface Sphere (R = 24000)
-  const umbraGeo = createPlanetSphereGeometry(UMBRA_BODY.surfaceRadiusM, 96, 64)
+  const umbraGeo = createPlanetSphereGeometry(UMBRA_BODY.surfaceRadiusM, handheld ? 64 : 96, handheld ? 44 : 64)
   const umbraMat = new THREE.ShaderMaterial({
     uniforms: {
       uMars: { value: texMars },
@@ -2246,7 +2264,7 @@ export function createPlanets(scene, sharedTextures = {}) {
     intensity: 0.92,
     mieStrength: 0.70,
     nightAirglow: 0.14
-  })
+  }, handheld)
   track(umbraAtmo.geo, umbraAtmo.mat)
   umbraGroup.add(umbraAtmo.mesh)
 
@@ -2260,7 +2278,7 @@ export function createPlanets(scene, sharedTextures = {}) {
   // desert canyons. Cull it entirely outside low orbit on all quality tiers.
   const weatherDecks = []
   function addWeather(body,parent,elevation,giant) {
-    const geo = createPlanetSphereGeometry(body.surfaceRadiusM+elevation,96,64)
+    const geo = createPlanetSphereGeometry(body.surfaceRadiusM+elevation, handheld ? 64 : 96, handheld ? 44 : 64)
     const mat = new THREE.ShaderMaterial({
       transparent:true, depthWrite:false,
       uniforms:{

@@ -275,13 +275,27 @@ function drawTracker(pose, camera, pending, compact, local) {
   const length = Math.min(Math.max(65, radius + 28), W * 0.22, 235)
   const dy = compact && y + 66 > deckTop ? -32 : y > H * 0.68 ? -38 : y < 160 ? 44 : -34
   const center = distance < 2700
-  dom.tracker.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)'
-  dom.tag.style.left = (dx * (length + 8)) + 'px'
-  dom.tag.style.top = dy + 'px'
-  dom.tag.style.transform = 'translate(' + (left ? '-100%' : '0') + ',-50%)'
-  dom.tag.style.alignItems = left ? 'flex-end' : 'flex-start'
-  dom.tag.hidden = center || (compact && (H < 315 || y + dy < 65 || y + dy > deckTop - 20)) || (W < 475 && x < W * 0.32)
-  dom.line.setAttribute('d', dom.tag.hidden ? '' : 'M ' + (dx * 15) + ' 0 h ' + (dx * (length - 49)) + ' l ' + (dx * 34) + ' ' + dy)
+  const rx = Math.round(x), ry = Math.round(y), rLen = Math.round(length)
+  dom.tracker.style.transform = 'translate3d(' + rx + 'px,' + ry + 'px,0)'
+  const tagHidden = center || (compact && (H < 315 || ry + dy < 65 || ry + dy > deckTop - 20)) || (W < 475 && rx < W * 0.32)
+  dom.tag.hidden = tagHidden
+  if (!tagHidden) {
+    const tagTf = 'translate3d(' + (dx * (rLen + 8)) + 'px,' + dy + 'px,0) translate(' + (left ? '-100%' : '0') + ',-50%)'
+    if (dom.tag._tf !== tagTf) {
+      dom.tag._tf = tagTf
+      dom.tag.style.transform = tagTf
+    }
+    const align = left ? 'flex-end' : 'flex-start'
+    if (dom.tag._align !== align) {
+      dom.tag._align = align
+      dom.tag.style.alignItems = align
+    }
+  }
+  const nextD = tagHidden ? '' : 'M ' + (dx * 15) + ' 0 h ' + (dx * (rLen - 49)) + ' l ' + (dx * 34) + ' ' + dy
+  if (dom.line._d !== nextD) {
+    dom.line._d = nextD
+    dom.line.setAttribute('d', nextD)
+  }
   const targetLabel = pending && nav.targetKind === 'gate'
     ? `${nav.targetName} → ${pending.name}`
     : nav.targetName

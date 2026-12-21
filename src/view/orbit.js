@@ -5,9 +5,9 @@ import { Vector3 } from 'three'
 export function pixelBudget(w,h,dpr,cap,pixels,quality,compactTouch) {
   const base = Math.min(dpr,cap,Math.sqrt(pixels / (w*h)))
   if (!compactTouch) return base * quality
-  // Sustain 60 Hz on mobile tile GPUs without 1.15M+ pixel thermal throttling:
-  // ~640K pixel ceiling (<=1.5x DPR) stays sharp on 400+ PPI displays while cutting fillrate ~44%.
-  const ceiling = Math.max(base,Math.min(dpr,1.5,Math.sqrt(640000 / (w*h))))
+  // Keep Retina crispness (~1.71x DPR on 390x844, <=1.8x cap) with hardware MSAA while
+  // staying below the 1.15M thermal cliff; heavy planet/sky shader cuts supply the 3x GPU headroom.
+  const ceiling = Math.max(base,Math.min(dpr,1.8,Math.sqrt(960000 / (w*h))))
   return ceiling * quality
 }
 

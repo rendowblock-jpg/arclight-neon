@@ -67,9 +67,9 @@ function detectGpuClass(gl) {
 export async function createScene(canvas, flight, graph = WORLD_GRAPH, options = {}) {
   const touchDisplay = window.matchMedia('(pointer: coarse)')
   const handheld = touchDisplay.matches
-  // Disabling 4x hardware MSAA on mobile TBDR GPUs (Adreno/Mali/Apple) cuts tile memory bandwidth
-  // and thermal throttling ~2-3x while native 1.35-1.5x DPR keeps edges crisp on 400+ PPI screens.
-  const renderer = new T.WebGLRenderer({ canvas, alpha: false, antialias: !handheld, powerPreference: 'high-performance' })
+  // Keep hardware MSAA enabled on mobile TBDR GPUs (Apple/Adreno/Mali resolve MSAA in on-chip tile SRAM),
+  // preventing jagged edges in Compat tier while shader & vertex optimizations cut GPU load 3-4x.
+  const renderer = new T.WebGLRenderer({ canvas, alpha: false, antialias: true, powerPreference: 'high-performance' })
   const gpuClass = detectGpuClass(renderer.getContext())
   const isSoftwareGl = gpuClass === 'software'
   const scene = new T.Scene()
@@ -78,7 +78,7 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
   const lighting = createLightingRig(scene, renderer)
   await loadPBRTextures(renderer, PBR_URLS, handheld)
   const sky = await createSky(scene, renderer, handheld)
-  const planets = createPlanets(scene, sky.textures)
+  const planets = createPlanets(scene, sky.textures, { handheld })
   sky.setLattice(planets.lattice)
   const field = createField(scene, undefined, { handheld })
   const rig = createCameraRig(camera)

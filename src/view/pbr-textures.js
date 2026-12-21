@@ -42,7 +42,7 @@ export async function loadPBRTextures(renderer = null, urls = null, handheld = f
     return getFallbacks()
   }
 
-  const anisoCap = handheld ? 2 : 8
+  const anisoCap = handheld ? 4 : 8
   const maxAniso = renderer?.capabilities?.getMaxAnisotropy
     ? Math.min(anisoCap, Math.max(1, renderer.capabilities.getMaxAnisotropy()))
     : (handheld ? 2 : 4)
