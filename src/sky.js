@@ -282,7 +282,7 @@ async function loadWorldMap(loader, spec, handheld) {
 export async function createSky(scene, renderer = null, handheld = false) {
   const loader = new T.TextureLoader()
   const loaded = {}
-  const anisoCap = handheld ? 2 : 8
+  const anisoCap = handheld ? 4 : 8
   const maxAniso = renderer?.capabilities?.getMaxAnisotropy
     ? Math.min(anisoCap, Math.max(1, renderer.capabilities.getMaxAnisotropy()))
     : 2
@@ -322,9 +322,9 @@ export async function createSky(scene, renderer = null, handheld = false) {
     sector: { value: 0 }
   }
 
-  // Evaluate the low-frequency volume at fixed cost (~10k rays), keeping
-  // the photographic sky, stars and sun at full device resolution.
-  const bgGeo = new T.PlaneGeometry(2, 2, 136, 76)
+  // Evaluate the low-frequency volume at fixed cost (48x28 on handheld cuts 3D vertex texture fetches
+  // 7.6x with zero visual change; photographic sky, stars and sun remain at full device resolution).
+  const bgGeo = handheld ? new T.PlaneGeometry(2, 2, 48, 28) : new T.PlaneGeometry(2, 2, 136, 76)
   const bgMat = new T.ShaderMaterial({
     uniforms: skyUniforms,
     vertexShader: SKY_VERTEX_SHADER,
@@ -339,8 +339,9 @@ export async function createSky(scene, renderer = null, handheld = false) {
   bg.renderOrder = 800
   scene.add(bg)
 
-  // 24,000 spectral stars distributed uniformly on the celestial sphere (precomputed halo in vertex shader).
-  const STAR_COUNT = 24000
+  // Spectral stars on the celestial sphere (9,500 on handheld preserves crisp bright/medium stars
+  // while cutting mobile TBDR additive GL_POINTS tile binning 2.5x).
+  const STAR_COUNT = handheld ? 9500 : 24000
   const random = randStream(42)
   const coords = new Float32Array(STAR_COUNT * 3)
   const brightness = new Float32Array(STAR_COUNT * 3)

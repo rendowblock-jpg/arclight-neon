@@ -439,7 +439,7 @@ function createAsteroidMaterial(handheld = false) {
       uScanOrigin: { value: new T.Vector3() },
       uScanRadius: { value: 0 },
       uEchoBlend: { value: 0 },
-      uMicroRange: { value: handheld ? 520.0 : 1650.0 },
+      uMicroRange: { value: handheld ? 900.0 : 1650.0 },
       uSector: { value: 0 },
       uRockAlbedo: { value: pbr.asteroidRockAlbedo },
       uRockNrm: { value: pbr.asteroidRockNrm },

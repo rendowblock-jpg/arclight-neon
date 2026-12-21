@@ -27,9 +27,9 @@ export function createFrameBudget() {
     elapsed = count = late = 0
 
     let next = scale
-    // Allow phones to shed thermal load smoothly down to 0.62/0.58 instead of hitting a wall at 0.84,
+    // Keep phones razor-sharp (never collapsing below ~1.37x DPR + MSAA) while still shedding load smoothly,
     // and require a longer calm window on touch so backing buffers never ping-pong mid-flight.
-    const floor = touch ? (compat ? 0.62 : 0.58) : (compat ? 0.72 : 0.66)
+    const floor = touch ? (compat ? 0.80 : 0.76) : (compat ? 0.72 : 0.66)
     const coolWindow = touch ? 11000 : 7600
     if (load >= 0.42 || hot >= 1600) {
       // Skip a second framebuffer reallocation under very heavy load.

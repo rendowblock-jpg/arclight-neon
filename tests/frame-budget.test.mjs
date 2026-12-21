@@ -32,7 +32,7 @@ test('FrameBudget: sustained overload steps down cleanly and respects cooldown +
   }
   assert.ok(firstDropAt >= 800, 'waits for full evaluation window before first drop')
   assert.ok(secondDropAt - firstDropAt >= 1800, 'respects 1800 ms touch cooldown between drops')
-  assert.equal(phoneBalanced.quality, 0.58, 'stops at touch balanced thermal floor')
+  assert.equal(phoneBalanced.quality, 0.76, 'stops at crisp touch balanced floor')
 
   // Desktop balanced drops to 0.66 floor
   const desktop = { tier: 'balanced', gpuClass: 'discrete', quality: 1 }
