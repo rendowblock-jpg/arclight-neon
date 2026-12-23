@@ -741,8 +741,8 @@ void main() {
 
   float atmoThick = max(uAtmoRadius - uSurfRadius, 1.0);
 
-  // Analytic optical depth integration (2 samples on Compat UHD 620, 4 on Balanced/Ultra).
-  int steps = uDetail ? 4 : 2;
+  // Analytic optical depth integration (3 samples on Compat/mobile for smooth horizon bands, 4 on Ultra).
+  int steps = uDetail ? 4 : 3;
   float stepLen = segLen / float(steps);
   float optRayleigh = 0.0;
   float optInner = 0.0;
@@ -783,14 +783,14 @@ void main() {
   // Tightly focused forward-scattered Mie sunrise glow peaking directly beneath the visible sky sun!
   float cosSun = dot(D, uSkySunDir);
   float mieCore = safePow(max(cosSun, 0.0), 16.0) * 0.85 + safePow(max(cosSun, 0.0), 48.0) * 1.10;
-  float miePhase = mieCore * uMieStrength * 0.58;
+  float miePhase = mieCore * uMieStrength * 0.64;
 
   // Blend smoothly toward sunrise gold right under the sun (prevents red+blue=magenta mixing on blue limbs).
   float sunAlign = clamp(miePhase * (0.45 + 0.55 * clamp(sunAccum, 0.0, 1.0)), 0.0, 0.85);
   vec3 scatterBase = mix(uRayleighColor, uSunsetColor, sunAlign * 0.65);
-  vec3 col = scatterBase * rayleighT * 0.92;
-  col += mix(uHorizonColor, uSunsetColor, sunAlign * 0.45) * innerT * 0.68;
-  col += uSunsetColor * (sunsetT * 0.14 * mieCore + rayleighT * miePhase * 0.55);
+  vec3 col = scatterBase * rayleighT * 0.96;
+  col += mix(uHorizonColor, uSunsetColor, sunAlign * 0.45) * innerT * 0.74;
+  col += uSunsetColor * (sunsetT * 0.16 * mieCore + rayleighT * miePhase * 0.58);
   col *= uIntensity;
 
   gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
@@ -933,7 +933,7 @@ void main() {
     float blocks = parcels.r;
     // Organic 3D-warped terrain lookup (crisp 1-tap on mobile cuts 4 texture fetches/px; 5-tap on desktop).
     float macro = noise3(lDir * 68.0);
-    float midCoast = noise3(OCT_ROT * lDir * 175.0 + vec3(macro * 1.4));
+    float midCoast = uMobile ? clamp(hills.r * 0.62 + facets.r * 0.38, 0.0, 1.0) : noise3(OCT_ROT * lDir * 175.0 + vec3(macro * 1.4));
     vec2 shoreWarp = vec2(macro - 0.5, midCoast - 0.5) * 0.0034 + vec2(ridge - 0.5, 0.5 - midCoast) * 0.0009;
     vec2 loc = vec2(st.x + shoreWarp.x, clamp(st.y + shoreWarp.y, 0.004, 0.996));
     vec3 bC = texture2D(uTerrain, loc).rgb;
@@ -955,7 +955,7 @@ void main() {
     float day = smoothstep(-0.09, 0.24, light);
     vec2 shadowUv = cloudFront(st) + sunOffset(lDir,light);
     float cover = texture2D(uWeather,shadowUv).r;
-    float cirrus = texture2D(uWeather,cloudWisps(shadowUv)).r;
+    float cirrus = (!uMobile || cover >= 0.015) ? texture2D(uWeather,cloudWisps(shadowUv)).r : 0.0;
     float cloudCover = smoothstep(0.03,0.91,cover * (0.91 + 0.39 * cirrus) + 0.19 * cirrus);
 
     // Inverted ridges form interconnected highlands. Blend toward the map
@@ -973,21 +973,21 @@ void main() {
     vec3 canopy = mix(vec3(0.088,0.086,0.072),vec3(0.022,0.074,0.042),lush);
     vec3 highlands = mix(vec3(0.11,0.095,0.088),vec3(0.65,0.78,0.86),frost);
     land = mix(land, mix(canopy,highlands,peaks), nearGround * (0.24 + 0.42 * peaks));
-    land *= 0.46 + 1.10 * rock;
+    land *= 0.42 + 1.18 * rock;
     float shelf = 4.0 * sea * (1.0 - sea);
     float reef = smoothstep(0.35,0.57,coast) * (1.0 - smoothstep(0.57,0.94,coast));
     float waterFres = safePow(1.0 - clamp(dot(slope, V), 0.0, 1.0), 4.0);
-    vec3 ocean = vec3(0.002,0.025,0.102) * (0.80 + 0.20 * swell.r + 0.18 * macro)
-               + vec3(0.008,0.168,0.164) * reef * (0.26 + 0.74 * nearGround)
+    vec3 ocean = vec3(0.002,0.028,0.118) * (0.80 + 0.20 * swell.r + 0.18 * macro)
+               + vec3(0.010,0.195,0.190) * reef * (0.28 + 0.72 * nearGround)
                + vec3(0.20,0.28,0.30) * shelf * (0.04 + 0.48 * nearGround * blocks)
-               + vec3(0.048,0.165,0.34) * waterFres * (0.35 + 0.65 * day) * (0.40 + 0.60 * lowOrbitC);
+               + vec3(0.054,0.182,0.38) * waterFres * (0.35 + 0.65 * day) * (0.40 + 0.60 * lowOrbitC);
     vec3 color = mix(land, ocean, sea);
     float ndhWater = max(0.0, dot(slope, sunHalf(uSunDir, V)));
-    float glint = (safePow(ndhWater, 124.0) * 1.08 + safePow(ndhWater, 18.0) * 0.15) * sea;
+    float glint = (safePow(ndhWater, 124.0) * 1.24 + safePow(ndhWater, 18.0) * 0.18) * sea;
     float termBand = (light - 0.06) / 0.14;
     float termGlow = exp(-(termBand * termBand)) * smoothstep(-0.04, 0.14, light);
-    color = (color * (0.36 + 2.85 * max(dot(slope,uSunDir),0.0)) + glint) * (0.024 + 0.98 * day) * (1.0 - 0.62 * cloudCover);
-    color += vec3(0.18,0.088,0.052) * termGlow * max(dot(slope,uSunDir), 0.0) * (1.0 - 0.60 * cloudCover) * 0.42;
+    color = (color * (0.36 + 2.92 * max(dot(slope,uSunDir),0.0)) + glint) * (0.024 + 0.98 * day) * (1.0 - 0.62 * cloudCover);
+    color += vec3(0.20,0.095,0.055) * termGlow * max(dot(slope,uSunDir), 0.0) * (1.0 - 0.60 * cloudCover) * 0.50;
     // Skip nocturnal city-mask & 9400x 3D noise completely on sunlit hemisphere (day >= 0.98).
     if (!uMobile || day < 0.98) {
       float cities = texture2D(uLights, loc).r * (1.0 - smoothstep(0.42, 0.72, sea));
@@ -1017,7 +1017,7 @@ void main() {
     vec3 nightSky = vec3(0.016, 0.052, 0.135);
     vec3 skyCol = mix(nightSky, daySky, day);
     color = mix(color, skyCol, clamp(limbHaze + aerialHaze * (1.0 - limbHaze), 0.0, 0.90));
-    color += vec3(0.24,0.64,0.96) * safePow(limb, 11.0) * (0.38 + 0.62 * day);
+    color += vec3(0.28,0.70,1.0) * safePow(limb, 10.5) * (0.42 + 0.62 * day);
     gl_FragColor = vec4(color,1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -1222,8 +1222,8 @@ void main() {
     if (uMobile && front < 0.012 && cloudClose < 0.01) discard;
     float uvQuality = smoothstep(0.10, 0.44, ndv) * smoothstep(0.08, 0.40, 1.0 - abs(lDir.y));
     float wispsTex = texture2D(uWeather, cloudWisps(st)).r;
-    float curlsTex = texture2D(uWeather, st * vec2(11.0,14.0)
-                         + vec2(0.32,0.61 + uTime * 0.00018)).r;
+    float curlsTex = (!uMobile || cloudClose > 0.01) ? texture2D(uWeather, st * vec2(11.0,14.0)
+                         + vec2(0.32,0.61 + uTime * 0.00018)).r : wispsTex;
     vec4 crown = (!uMobile || cloudClose > 0.01) ? reliefSample(OCT_ROT * lDir * 189.0 + vec3(uTime*.012,0.,0.)) : vec4(wispsTex, 0.0, 0.0, 0.0);
     float billow = crown.r;
     vec4 veil = (!uMobile || cloudClose > 0.01) ? reliefSample(lDir * 772.0 + billow * 1.7) : vec4(curlsTex, 0.0, 0.0, 0.0);
@@ -1240,11 +1240,11 @@ void main() {
     float day = smoothstep(-0.055,0.30,light);
     float termC = (light - 0.02) / 0.16;
     float termGlowC = exp(-(termC * termC));
-    vec3 lit = mix(vec3(0.20,0.32,0.56),vec3(1.02,1.05,1.10),smoothstep(-0.26,0.32,relief));
-    lit *= 0.44 + 1.14 * max(0.0,dot(crest,uSunDir));
+    vec3 lit = mix(vec3(0.18,0.30,0.54),vec3(1.06,1.09,1.14),smoothstep(-0.26,0.32,relief));
+    lit *= 0.44 + 1.16 * max(0.0,dot(crest,uSunDir));
     float rim = smoothstep(0.04,0.52,density) * (1.0 - smoothstep(0.52,0.91,density));
-    lit += vec3(1.0,0.88,0.70) * rim * (0.14 * cloudClose + safePow(-dot(V,uSunDir), 7.0) * 0.88);
-    lit += vec3(0.95,0.62,0.38) * termGlowC * (0.42 + 0.58 * max(0.0, relief)) * 0.24;
+    lit += vec3(1.0,0.88,0.70) * rim * (0.16 * cloudClose + safePow(-dot(V,uSunDir), 7.0) * 0.92);
+    lit += vec3(0.98,0.64,0.38) * termGlowC * (0.42 + 0.58 * max(0.0, relief)) * 0.30;
     float cloudPath = 1.0 - exp(-camDist * 0.000072);
     lit = mix(lit,vec3(0.16,0.48,0.94),clamp(0.58*(1.0-ndv)*(1.0-ndv) + cloudPath * 0.34, 0.0, 0.85));
     vec3 moonlit = vec3(0.016,0.038,0.080) * (1.0 + cloudClose * clamp(relief * 2.6,-0.5,0.74));
@@ -1473,24 +1473,24 @@ void main() {
     float filament = noise3(OCT_ROT * vec3(lDir.x * 26.0, lDir.y * 112.0, lDir.z * 26.0) + vec3(eddy * 1.9, 0.0, -eddy * 1.4));
     vec2 guv = vec2(vUv.x + windDrift + jetShear + (eddy - 0.5) * 0.024 * eqMask + (filament - 0.5) * 0.007 * eqMask, clamp(lat + (eddy - 0.5) * 0.010, 0.004, 0.996));
     vec3 atmTex = texture2D(uSaturn, guv).rgb;
-    float gasStreakTex = texture2D(uWeather, vec2(guv.x * 2.0, guv.y * 5.2)).r;
+    float gasStreakTex = (!uMobile || eqMask >= 0.04) ? texture2D(uWeather, vec2(guv.x * 2.0, guv.y * 5.2)).r : eddy * 0.65;
     float gasStreak = mix(eddy * 0.65, gasStreakTex, eqMask);
     float plume = smoothstep(0.62, 0.92, filament * 0.62 + gasStreak * 0.38) * eqMask;
-    vec3 bands = atmTex * vec3(0.70, 0.46, 0.29) * (0.84 + 0.30 * eddy)
-               + vec3(0.088, 0.056, 0.028) * gasStreak * (0.68 + 0.62 * filament)
-               + vec3(0.14, 0.095, 0.052) * plume * (0.35 + 0.65 * closeFactor);
+    vec3 bands = atmTex * vec3(0.74, 0.48, 0.30) * (0.82 + 0.34 * eddy)
+               + vec3(0.096, 0.062, 0.030) * gasStreak * (0.68 + 0.62 * filament)
+               + vec3(0.15, 0.10, 0.056) * plume * (0.35 + 0.65 * closeFactor);
     bands = lowerDeck(bands,lDir,camDist);
     float ringShadow = ringTransmission(N,uSunDir,uRingAxis);
     float ndl = dot(N, uSunDir);
-    float litDay = safePow(max(0.0, ndl * 0.85 + 0.15), 1.32);
+    float litDay = safePow(max(0.0, ndl * 0.85 + 0.15), 1.30);
     float softTerm = smoothstep(-0.22, 0.24, ndl);
     float ringGlow = (1.0 - smoothstep(0.12, 0.58, abs(lDir.y))) * (1.0 - ringShadow * 0.4);
-    vec3 lit = bands * (0.034 + 1.72 * litDay * ringShadow * softTerm) + vec3(0.018, 0.011, 0.007) * (0.7 + 0.6 * ringGlow);
+    vec3 lit = bands * (0.036 + 1.78 * litDay * ringShadow * softTerm) + vec3(0.022, 0.013, 0.008) * (0.7 + 0.72 * ringGlow);
     float limb = exp(-ndv * 5.0);
     float forwardGlow = safePow(-dot(V,uSunDir), 8.0);
     float vPath = (1.0 - exp(-camDist * 0.000048)) * closeFactor * (0.20 + 0.80 * softTerm);
-    lit = mix(lit, vec3(0.78, 0.44, 0.18), vPath * 0.32);
-    lit += vec3(1.22, 0.64, 0.22) * limb * (0.16 + 0.84 * softTerm) * (1.02 + forwardGlow);
+    lit = mix(lit, vec3(0.80, 0.46, 0.19), vPath * 0.32);
+    lit += vec3(1.28, 0.68, 0.24) * limb * (0.18 + 0.84 * softTerm) * (1.04 + forwardGlow);
     gl_FragColor = vec4(max(lit, vec3(0.0)), 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -2332,12 +2332,13 @@ export function createPlanets(scene, sharedTextures = {}, options = {}) {
   // One visible draw. Share orbital imagery and add an animated, thin
   // haze layer with shadowed relief and a lit atmospheric limb.
   for (const body of [IOLE, LYRA, OROS]) {
-    const geo = createPlanetSphereGeometry(body.surfaceRadiusM,64,40)
+    const geo = createPlanetSphereGeometry(body.surfaceRadiusM, handheld ? 44 : 64, handheld ? 28 : 40)
     const mat = new THREE.ShaderMaterial({
       uniforms:{
         crust:{value:texMars}, weather:{value:texWeather},
         sun:{value:body.sunDir}, tint:{value:new THREE.Color(body.tint)},
-        air:{value:new THREE.Color(body.atmosphereColor)}, clock:{value:0}
+        air:{value:new THREE.Color(body.atmosphereColor)}, clock:{value:0},
+        uMobile: mobile
       },
       vertexShader:PLANET_BASE_VERT,
       fragmentShader:`
@@ -2359,11 +2360,11 @@ export function createPlanets(scene, sharedTextures = {}, options = {}) {
           vec4 plate = reliefSample(OCT_ROT * p * 18.);
           float fault = plate.r;
           vec4 fold = reliefSample(p*52.+fault*1.7);
+          float proximity = 1.-smoothstep(260.,2600.,length(cameraPosition-vWorldPos));
           vec4 grain = reliefSample(OCT_ROT*p*195.+fold.r*.5);
-          vec4 grit = reliefSample(p*940.+grain.r*1.4);
+          vec4 grit = (!uMobile || proximity > 0.01) ? reliefSample(p*940.+grain.r*1.4) : vec4(grain.r, 0.0, 0.0, 0.0);
           float detail = grain.r * .52 + grit.r * .48;
           float ridges = 1.-abs(2.*fold.r-1.);
-          float proximity = 1.-smoothstep(260.,2600.,length(cameraPosition-vWorldPos));
           vec3 gradient = (plate.gba*.67 + grain.gba*.54) * OCT_ROT;
           gradient += fold.gba * (1.-2.*smoothstep(.38,.62,fold.r))*.65 + grit.gba*.41;
           vec3 slope = reliefNormal(N,gradient*(.23+proximity*.82),mu);
@@ -2387,12 +2388,12 @@ export function createPlanets(scene, sharedTextures = {}, options = {}) {
           float day = smoothstep(-.08,.34,light);
           float rim = 1.-mu;
           float litNdl = max(0., mix(dot(slope,sun), light, cloud*.72));
-          vec3 col = albedo*(.014+day*(.14+litNdl*1.12))+vec3(.002,.004,.010);
+          vec3 col = albedo*(.014+day*(.14+litNdl*1.24))+vec3(.002,.004,.010);
           // Iole’s iron fissures smoulder on its dark side only.
           float ember = smoothstep(.7,.95,tint.r) * (1.-day) * vein * smoothstep(.35,.82,detail);
-          col += vec3(.42,.065,.009)*ember;
-          col += air*(.025+day*.88)*rim*rim*rim;
-          col += mix(air,vec3(.80,.90,1.),.48)*day*(1.-smoothstep(0.,.11,mu))*.82;
+          col += vec3(.58,.095,.014)*ember;
+          col += air*(.036+day*.98)*rim*rim*rim;
+          col += mix(air,vec3(.82,.92,1.),.48)*day*(1.-smoothstep(0.,.11,mu))*.88;
           gl_FragColor=vec4(col,1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

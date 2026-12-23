@@ -93,3 +93,33 @@ test('mobile visual-fidelity + GPU shader, sky, compositor, and clock safeguards
   assert.ok(mainSrc.includes('maxSteps: touch.matches ? 4 : 12'), 'main.js must cap mobile catch-up ticks')
   assert.ok(camSrc.includes('Math.abs(nextFov - camera.fov) > 0.005'), 'camera.js must skip redundant updateProjectionMatrix calls')
 })
+
+test('deeper mobile GPU, companion world LOD, HUD memoization, and touch roll safeguards stay wired', () => {
+  const read = rel => fs.readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8')
+  const fieldSrc = read('src/field.js')
+  const planetsSrc = read('src/view/planets.js')
+  const hudSrc = read('src/hud.js')
+  const touchSrc = read('src/platform/touch.js')
+  const inputSrc = read('src/platform/input.js')
+  const sceneSrc = read('src/scene.js')
+
+  assert.ok(fieldSrc.includes('triW = max(triW - vec3(0.06), vec3(0.0))'), 'field.js must apply continuous dominant-axis triplanar pruning on mobile')
+  assert.ok(planetsSrc.includes('int steps = uDetail ? 4 : 3;'), 'planets.js ATMO_FRAG must use 3 steps on compat for smooth horizons')
+  assert.ok(planetsSrc.includes('handheld ? 44 : 64'), 'planets.js must halve companion world sphere vertices on handheld')
+  assert.ok(hudSrc.includes('lastCompassH') && hudSrc.includes('touch.matches ? 0.083 : 0.032') && hudSrc.includes('dom.center._tf'), 'hud.js must dirty-check compass, pace mobile radar, and memoize DOM transforms')
+  assert.ok(touchSrc.includes('translate3d(') && inputSrc.includes('smooth.roll = smoothTouchAxis'), 'touch deck must use GPU translate3d and smooth touch roll axis')
+  assert.ok(!sceneSrc.includes('solar-exchange.glb'), 'scene.js must not bundle the obsolete cartoon solar-exchange.glb')
+
+  const desktopView = createPlanets(null, {}, { handheld: false })
+  const mobileView = createPlanets(null, {}, { handheld: true })
+  try {
+    const dIole = desktopView.group.getObjectByName('Iole')
+    const mIole = mobileView.group.getObjectByName('Iole')
+    assert.equal(dIole.material.uniforms.uMobile.value, false)
+    assert.equal(mIole.material.uniforms.uMobile.value, true)
+    assert.ok(mIole.geometry.attributes.position.count < dIole.geometry.attributes.position.count * 0.55)
+  } finally {
+    desktopView.dispose()
+    mobileView.dispose()
+  }
+})

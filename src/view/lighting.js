@@ -133,8 +133,8 @@ function createProceduralEnvBuilder(renderer) {
         float planetRim = exp(-abs(pDot - 0.18) * 6.5);
         float cloudBand = 0.5 + 0.5 * sin(d.y * 14.0 + d.x * 5.0);
         vec3 bounce = mix(uPlanet, uCloud, cloudBand * 0.32) * (0.62 + 0.38 * planetDisc);
-        col += bounce * planetDisc * 1.15;
-        col += mix(uPlanet, uCloud, 0.55) * planetRim * 0.42;
+        col += bounce * planetDisc * 1.24;
+        col += mix(uPlanet, uCloud, 0.55) * planetRim * 0.48;
 
         // Vesper ice-ring specular ribbon across the sky hemisphere.
         if (uRingStrength > 0.01) {
@@ -146,7 +146,7 @@ function createProceduralEnvBuilder(renderer) {
 
         // Crisp solar specular lobe for metallic hull, titanium collar & canopy glint.
         float sDot = max(0.0, dot(d, uSunDir));
-        col += uSun * (pow(sDot, 48.0) * 3.8 + pow(sDot, 6.0) * 0.28);
+        col += uSun * (pow(sDot, 48.0) * 4.35 + pow(sDot, 6.0) * 0.32);
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -193,7 +193,7 @@ function createProceduralEnvBuilder(renderer) {
 export function createLightingRig(scene, renderer) {
   if (renderer) {
     renderer.toneMapping = THREE.ACESFilmicToneMapping
-    renderer.toneMappingExposure = 1.06
+    renderer.toneMappingExposure = 1.08
     renderer.outputColorSpace = THREE.SRGBColorSpace
   }
 

@@ -67,7 +67,7 @@ export function createInputController({
   const keys = new Set()
   const pointer = { id: null, x: 0, y: 0, yaw: 0, pitch: 0, look: false }
   const drag = { x: 0, y: 0 }
-  const smooth = { yaw: 0, pitch: 0 }
+  const smooth = { yaw: 0, pitch: 0, roll: 0 }
   const prevPadButtons = new Set()
   const stickKnob = stickEl?.querySelector('i')
   let deck, lastTouch = false
@@ -81,6 +81,7 @@ export function createInputController({
     pointer.pitch = 0
     smooth.yaw = 0
     smooth.pitch = 0
+    smooth.roll = 0
     pointer.look = false
     if (stickEl) stickEl.hidden = true
     if (stickKnob) stickKnob.style.transform = ''
@@ -136,18 +137,21 @@ export function createInputController({
     const steering = deck?.steer.active
     const rawTouchYaw = steering ? deck.steer.x : pointer.yaw
     const rawTouchPitch = steering ? deck.steer.y : pointer.pitch
+    const rawTouchRoll = -(deck?.drive.x ?? 0)
     if (lastTouch && dt > 0) {
       smooth.yaw = smoothTouchAxis(smooth.yaw, rawTouchYaw, dt)
       smooth.pitch = smoothTouchAxis(smooth.pitch, rawTouchPitch, dt)
+      smooth.roll = smoothTouchAxis(smooth.roll, rawTouchRoll, dt)
     } else {
       smooth.yaw = rawTouchYaw
       smooth.pitch = rawTouchPitch
+      smooth.roll = rawTouchRoll
     }
     return {
       touchFlight: lastTouch,
       yaw: clamp(held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') + smooth.yaw + pad.yaw, -1, 1),
       pitch: clamp(held('ArrowUp') - held('ArrowDown') + smooth.pitch + pad.pitch, -1, 1),
-      roll: clamp(held('KeyQ') - held('KeyE') + pad.roll - (deck?.drive.x ?? 0), -1, 1),
+      roll: clamp(held('KeyQ') - held('KeyE') + pad.roll + smooth.roll, -1, 1),
       thrust: clamp(held('KeyW') - held('KeyS') + pad.thrust + (deck?.drive.y ?? 0), -1, 1),
       strafeX: clamp(held('KeyO') - held('KeyU') + pad.strafeX, -1, 1),
       strafeY: clamp(held('KeyI') - held('KeyK') + pad.strafeY, -1, 1),
@@ -294,7 +298,7 @@ export function createInputController({
           pointer.pitch = -y / mag
         }
         if (stickKnob) {
-          stickKnob.style.transform = `translate(${pointer.yaw * 64}px,${-pointer.pitch * 64}px)`
+          stickKnob.style.transform = `translate3d(${pointer.yaw * 64}px,${-pointer.pitch * 64}px,0)`
         }
       }
     })

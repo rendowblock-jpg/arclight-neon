@@ -91,7 +91,7 @@ export function bindTouchDeck(root, { blocked, takeover, brakeCue, onSteerStart 
       takeover()
       if (!steer.active) return
     }
-    puck.style.transform = `translate(${steer.x * reach}px,${-steer.y * reach}px)`
+    puck.style.transform = `translate3d(${steer.x * reach}px,${-steer.y * reach}px,0)`
   }, () => {
     steer.x = steer.y = 0
     steer.active = false
@@ -129,7 +129,7 @@ export function bindTouchDeck(root, { blocked, takeover, brakeCue, onSteerStart 
         takeover()
         if (!drive.active) return
       }
-      knob.style.transform = vertical ? `translateY(${-value * travel}px)` : `translateX(${value * travel}px)`
+      knob.style.transform = vertical ? `translate3d(0,${-value * travel}px,0)` : `translate3d(${value * travel}px,0,0)`
     }, () => {
       drive[axis] = 0
       drive.active = --heldAxes > 0
