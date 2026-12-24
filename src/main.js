@@ -290,16 +290,37 @@ function holdAdaptiveScale(ms = 1200) {
   intervalRing.length = 0
 }
 
+let pendingTouchQuality = null
+let touchHotSince = 0
 function updateDynamicResolution(frameMs, now, touchActive = false) {
   if (showTelemetry) {
     intervalRing.push(frameMs)
     if (intervalRing.length > 90) intervalRing.shift()
   }
   if (!settings.state.autoScale || flight.jump > 0) return
+  if (touch.matches && !touchActive && pendingTouchQuality !== null) {
+    const deferred = pendingTouchQuality
+    pendingTouchQuality = null
+    touchHotSince = 0
+    if (deferred !== scene.quality) {
+      scene.quality = deferred
+      scene.resize()
+      holdAdaptiveScale(1800)
+      return
+    }
+  }
   const next = frameBudget.sample(frameMs, now, scene, touch.matches)
   if (next === scene.quality) return
   // Never reallocate the WebGL MSAA backing buffer upward mid-touch maneuver (eliminates steering/throttle hitches).
   if (touch.matches && touchActive && next > scene.quality) return
+  // Also defer downward resizes while thumbs are steering/throttling unless thermal pressure persists > 2.6s.
+  if (touch.matches && touchActive && next < scene.quality) {
+    if (!touchHotSince) touchHotSince = now
+    pendingTouchQuality = next
+    if (now - touchHotSince < 2600) return
+    pendingTouchQuality = null
+    touchHotSince = 0
+  }
   scene.quality = next
   scene.resize()
 }

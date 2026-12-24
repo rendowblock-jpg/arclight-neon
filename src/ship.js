@@ -1147,7 +1147,7 @@ function propulsion(craft) {
           p.y = .5 + .5*uv.y;
           vec3 jet = position;
           float chokeLen = 1.0 - 0.78 * choke;
-          jet.z += p.y * (1.96 + power * 2.4 + surge * 3.95) * chokeLen;
+          jet.z += p.y * (1.96 + power * 3.15 + surge * 5.45) * chokeLen;
           jet.x += driveScale.x * uv.x * (1.81 - .42 * p.y) * (1.0 - 0.22 * choke);
           mv = modelViewMatrix * vec4(jet, 1.);
         } else if (kind < 2.5) {
@@ -1194,11 +1194,11 @@ function propulsion(craft) {
           float plume = exp(-5.65*across*across) * stream;
           float core = (1.-smoothstep(.12,.65,abs(across)))*(1.-t);
           float md = (fract(t * 4.4 - clock * (2.6 + surge * 3.8)) - 0.32) * 5.8;
-          float diamonds = exp(-(md * md)) * exp(-9.5 * across * across) * smoothstep(0.03, 0.14, t) * (1.0 - t) * (0.12 * power + 0.52 * surge);
-          light = mix(vec3(.012,.185,1.), vec3(.22,.98,1.), clamp(core + diamonds * 0.7, 0.0, 1.0));
-          light = mix(light, vec3(.86,.99,1.0), diamonds * 0.65);
-          light *= (1.0 + core * (0.18 * power + 0.68 * surge));
-          alpha = (plume*.78+core*.21+diamonds*.34)*pow(max(1e-4,1.-t),1.51)*(.66+.44*power+.36*surge)*(1.0 - 0.80 * choke);
+          float diamonds = exp(-(md * md)) * exp(-9.5 * across * across) * smoothstep(0.03, 0.14, t) * (1.0 - t) * (0.18 * power + 0.72 * surge);
+          light = mix(vec3(.012,.185,1.), vec3(.26,.98,1.), clamp(core + diamonds * 0.78, 0.0, 1.0));
+          light = mix(light, vec3(.90,1.0,1.0), clamp(diamonds * 0.75 + core * surge * 0.42, 0.0, 1.0));
+          light *= (1.0 + core * (0.24 * power + 0.85 * surge));
+          alpha = (plume*.80+core*.24+diamonds*.42)*pow(max(1e-4,1.-t),1.42)*(.66+.48*power+.46*surge)*(1.0 - 0.80 * choke);
         } else if (channel < 2.5) {
           float r = dot(p,p);
           float halo = exp(-5.9*r);

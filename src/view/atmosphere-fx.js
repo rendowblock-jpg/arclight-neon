@@ -46,6 +46,7 @@ export function createAtmosphereFX(scene, options = {}) {
     uBox: { value: 92.0 },
     uScale: { value: 1.0 },
     uSpeed: { value: 0.0 },
+    uBoost: { value: 0.0 },
     uVel: { value: new T.Vector3() },
     uCamRight: { value: new T.Vector3(1, 0, 0) },
     uCamUp: { value: new T.Vector3(0, 1, 0) },
@@ -60,7 +61,7 @@ export function createAtmosphereFX(scene, options = {}) {
     toneMapped: false,
     vertexShader: `
       attribute vec2 aSeed;
-      uniform float uTime, uBox, uScale, uSpeed;
+      uniform float uTime, uBox, uScale, uSpeed, uBoost;
       uniform vec3 uVel, uCamRight, uCamUp;
       varying float vFade;
       varying float vTier;
@@ -100,15 +101,15 @@ export function createAtmosphereFX(scene, options = {}) {
         vec2 ndcDelta = (clip1.xy / max(0.001, abs(clip1.w))) - (clip0.xy / max(0.001, abs(clip0.w)));
         float ndcLen = length(ndcDelta);
         vStreakDir = ndcLen > 1e-4 ? vec2(ndcDelta.x, -ndcDelta.y) / ndcLen : vec2(0.0, 1.0);
-        float streakScale = tier < 0.5 ? 1.0 : (tier < 1.5 ? 0.55 : 0.0);
-        vStreakAmt = clamp(ndcLen * 24.0 * streakScale * smoothstep(18.0, 125.0, spd), 0.0, 1.0) * (mv.z < -0.5 ? 1.0 : 0.0);
+        float streakScale = tier < 0.5 ? (1.0 + 0.45 * uBoost) : (tier < 1.5 ? (0.62 + 0.30 * uBoost) : 0.0);
+        vStreakAmt = clamp(ndcLen * (28.0 + 18.0 * uBoost) * streakScale * smoothstep(18.0, 110.0, spd), 0.0, 1.0) * (mv.z < -0.5 ? 1.0 : 0.0);
 
         float baseSize = tier < 0.5
-          ? (1.8 + aSeed.y * 2.5 + uSpeed * 3.8 + vStreakAmt * 6.0) * (34.0 / max(7.0, dist))
+          ? (1.8 + aSeed.y * 2.5 + uSpeed * 4.4 + vStreakAmt * (8.5 + 6.5 * uBoost)) * (34.0 / max(7.0, dist))
           : (tier < 1.5
-            ? (1.7 + aSeed.y * 2.2 + vStreakAmt * 3.5) * (68.0 / max(18.0, dist))
+            ? (1.7 + aSeed.y * 2.2 + vStreakAmt * (4.6 + 3.2 * uBoost)) * (68.0 / max(18.0, dist))
             : (1.55 + aSeed.y * 2.15) * (240.0 / max(80.0, dist)));
-        gl_PointSize = clamp(baseSize * uScale, 1.35, tier < 0.5 ? 14.0 : (tier < 1.5 ? 9.5 : 5.2));
+        gl_PointSize = clamp(baseSize * uScale, 1.35, tier < 0.5 ? (14.5 + 8.5 * uBoost) : (tier < 1.5 ? (10.0 + 4.5 * uBoost) : 5.2));
         gl_Position = clip0;
       }
     `,
@@ -117,6 +118,7 @@ export function createAtmosphereFX(scene, options = {}) {
       uniform vec3 uAccentColor;
       uniform float uAtmoMix;
       uniform float uAlpha;
+      uniform float uBoost;
       varying float vFade;
       varying float vTier;
       varying float vTintMix;
@@ -128,10 +130,10 @@ export function createAtmosphereFX(scene, options = {}) {
         if (vStreakAmt > 0.04) {
           float along = dot(st, vStreakDir);
           float across = length(st - vStreakDir * along);
-          float pinch = mix(1.0, 4.6, vStreakAmt);
-          float d2 = (along * along) / (0.22 + 0.03 * vStreakAmt) + (across * across) * (pinch * pinch * 4.2);
+          float pinch = mix(1.0, 5.8 + 1.4 * uBoost, vStreakAmt);
+          float d2 = (along * along) / (0.23 + 0.02 * vStreakAmt) + (across * across) * (pinch * pinch * 4.2);
           if (d2 > 1.0) discard;
-          glow = exp(-d2 * 4.4);
+          glow = exp(-d2 * (4.0 - 0.8 * uBoost)) * (1.0 + 0.36 * uBoost * vStreakAmt);
         } else {
           float r2 = dot(st, st);
           if (r2 > 0.25) discard;
@@ -140,9 +142,10 @@ export function createAtmosphereFX(scene, options = {}) {
         }
         float spark = smoothstep(0.72, 0.98, vTintMix);
         vec3 nearCol = mix(uColor, uAccentColor, spark * (0.44 + 0.46 * uAtmoMix));
+        vec3 slipCol = mix(nearCol, vec3(0.62, 0.94, 1.0), vStreakAmt * uBoost * 0.65);
         vec3 col = vTier > 1.5
           ? mix(vec3(0.76, 0.86, 1.0), mix(vec3(1.0, 0.92, 0.78), uColor, 0.45), vTintMix)
-          : mix(nearCol, vec3(0.96, 0.98, 1.0), 0.26 * vTintMix + 0.18 * uAtmoMix);
+          : mix(slipCol, vec3(0.96, 0.98, 1.0), 0.26 * vTintMix + 0.18 * uAtmoMix + 0.16 * vStreakAmt * uBoost);
         gl_FragColor = vec4(col, glow * vFade * uAlpha);
       }
     `
@@ -393,7 +396,8 @@ export function createAtmosphereFX(scene, options = {}) {
     const baseAlpha = pose.warp > 0.05 ? 0.16 : (pose.speed > 5 ? 0.84 : 0.56)
     const speedNorm = Math.min(1, (pose.speed || 0) / 720)
     dustUniforms.uSpeed.value = reducedMotion ? 0 : Math.min(1, speedNorm * 0.85 + (pose.boost || 0) * 0.55)
-    dustUniforms.uAlpha.value = Math.min(0.96, baseAlpha + atmo * 0.24 + ringDens * 0.20 + (pose.boost || 0) * 0.14)
+    dustUniforms.uBoost.value = reducedMotion ? 0 : Math.min(1, (pose.boost || 0))
+    dustUniforms.uAlpha.value = Math.min(0.98, baseAlpha + atmo * 0.24 + ringDens * 0.20 + (pose.boost || 0) * 0.18)
     const refH = pixelHeight > 64 ? pixelHeight : (globalThis.innerHeight || 768) * Math.min(2, globalThis.devicePixelRatio || 1)
     dustUniforms.uScale.value = Math.min(1.85, Math.max(0.92, refH / 768)) * (1 + atmo * (reducedMotion ? 0.14 : 0.30))
 

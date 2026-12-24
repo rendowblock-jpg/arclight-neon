@@ -295,10 +295,10 @@ function createCanopyGlass() {
         vec3 blendedTint = mix(uSectorTint, uAirframeTint, 0.28);
         vec3 glassTint = mix(blendedTint, vec3(0.86, 0.95, 1.0), clamp(fresnel * 1.15 + sunGlint * 0.35, 0.0, 1.0));
         float archDarken = clamp(1.0 - uEclipse * 0.58, 0.25, 1.0);
-        float archSheen = (0.045 + 0.165 * fresnel + 0.085 * sunGlint) * max(sideRim, topRim * 0.68) * archDarken;
+        float archSheen = (0.062 + 0.215 * fresnel + 0.105 * sunGlint) * max(sideRim, topRim * 0.72) * archDarken;
         // Subtle twin specular curvature highlight ribbon hugging the inner canopy arch gasket.
         float lipD = (sideProx - 0.935) * 26.0;
-        float lipLine = exp(-(lipD * lipD)) * sideRim * (0.11 * archDarken + 0.11 * sunGlint);
+        float lipLine = exp(-(lipD * lipD)) * sideRim * (0.145 * archDarken + 0.145 * sunGlint);
         float topD = (yNorm - 0.036) * 24.0;
         float topBow = exp(-(topD * topD)) * topRim * (0.065 * archDarken + 0.075 * sunGlint);
         vec3 col = glassTint * (archSheen + lipLine + topBow);

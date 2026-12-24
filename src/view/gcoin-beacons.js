@@ -22,7 +22,7 @@ function mint(seal) {
   const bronze = metal(0xae5f1e,.32,.85,0x321102)
   const gold = metal(0xffbd46,.22,.87,0xa04c05)
   const light = metal(0xffe8ab,.19,.73,0xffc35f)
-  const ion = metal(0x68dcee,.25,.26,0x28d9ff)
+  const ion = metal(0x52c4db,.24,.32,0x1aa4c8)
   const add = (geometry,material,z=0) => {
     const m = new Mesh(geometry,material)
     m.position.z = z
@@ -67,11 +67,12 @@ function mint(seal) {
       block(s*.779,1.49,.27,.26,.093,.02,steel)
       for(let k=0;k<4;k++) block(s*(.26+k*.086),1.69,0,.11,.062,.23,steel)
     }
-    block(0,1.49,0,.72,.328,.59,steel)
-    block(0,1.48,.28,.59,.244,.14,graphite)
-    block(0,1.41,.36,.34,.077,.024,ion)
-    block(0,1.79,.01,.18,.43,.61,bronze)
-    block(0,1.80,.32,.085,.39,.04,gold)
+    block(0,1.49,0,.64,.28,.56,graphite)
+    block(0,1.49,.24,.56,.23,.12,steel)
+    block(0,1.47,.31,.46,.14,.06,graphite)
+    block(0,1.45,.345,.26,.042,.018,ion)
+    block(0,1.76,.01,.15,.40,.58,bronze)
+    block(0,1.77,.30,.068,.35,.036,gold)
   }
   const [layer] = collapseProtoByMaterialBucket(proto,{envMapIntensity:1.85})
   return layer
@@ -131,8 +132,9 @@ export function createGCoinBeaconField() {
   // in the ship's current local frame so each stream follows a banking wing.
   function sample(u,side,origin,mount,pod) {
     const h = 1-u
-    path.set(side*(pod[0]+u*h*(38+u*29)),pod[1]+u*h*19,pod[2]-h*10)
-      .applyQuaternion(mount.quaternion).add(mount.position).lerp(origin,h*h*h)
+    const arcLift = Math.sin(u * Math.PI)
+    path.set(side*(pod[0] + h*14 + arcLift*(24 + u*18)), pod[1] + arcLift*15, pod[2] - h*10)
+      .applyQuaternion(mount.quaternion).add(mount.position).lerp(origin, h*h*h)
     return path
   }
   function update(time,dt,pose,gc,mount,pod,camera,reduced=false) {

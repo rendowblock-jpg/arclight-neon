@@ -97,7 +97,7 @@ export function createCameraRig(camera) {
     const lagScale = env?.handheld ? 0.72 : 1
     const targetLagX = motion * lagScale * clamp(-rate.y * 2.15 - rcsX * 0.85, -2.8, 2.8)
     const targetLagY = motion * lagScale * clamp(rate.x * 1.45 - rcsY * 0.65 - brakeKinetic * 0.48, -2.1, 1.9)
-    const targetLagZ = motion * (boost * 3.4 + rig.accelKick * 2.2 - brakeKinetic * 3.9 + speedFactor * 0.9)
+    const targetLagZ = motion * (boost * 4.1 + rig.accelKick * 2.35 - brakeKinetic * 3.9 + speedFactor * 1.05)
 
     // Cockpit head-inertia: gentle seat-back on boost/accel, forward lean on brake/RCS, apex look-into-turn.
     const targetHeadX = motion * clamp(rate.y * 0.055 - rcsX * 0.032, -0.09, 0.09)
@@ -106,7 +106,7 @@ export function createCameraRig(camera) {
     const targetHeadYaw = motion * clamp(rate.y * 0.04, -0.055, 0.055)
     const targetHeadPitch = motion * clamp(rate.x * 0.03 - brakeKinetic * 0.018, -0.045, 0.045)
 
-    const targetFov = motion * (boost * 9.5 + warp * (20 - 13 * portrait) - brakeKinetic * 3.8)
+    const targetFov = motion * (boost * 10.8 + warp * (20 - 13 * portrait) - brakeKinetic * 3.8)
     if (!primed) {
       dynamicFov = targetFov
       primed = true

@@ -512,8 +512,8 @@ function createNacreTerrainMaterial(contact, axis) {
         vec4 gPitsFine = fineVis > 0.01 ? triPitsGrad(vLocalPos + gMeso.yzw * 3.2 + vec3(11.0, 7.0, -5.0), wTri, 0.36) : vec4(0.0);
 
         float slopeRock = smoothstep(10.0, 32.0, slopeDeg);
-        float flatPitMask = (1.0 - padMask * 0.85) * (1.0 - slopeRock * 0.82);
-        float naturalMask = 1.0 - padMask * 0.78;
+        float flatPitMask = (1.0 - padMask * 0.72) * (1.0 - slopeRock * 0.82);
+        float naturalMask = 1.0 - padMask * 0.48;
 
         // Frequency-balanced local 3D surface gradient: rich rocky strata, regolith ruts, pebbles + sparse pits!
         vec3 localGrad = gMacro.yzw * (19.0 * naturalMask)
@@ -559,9 +559,9 @@ function createNacreTerrainMaterial(contact, axis) {
         vec3 basinAnchorDir = normalize(vec3(${BASIN_ANCHOR.unitDir.x.toFixed(5)}, ${BASIN_ANCHOR.unitDir.y.toFixed(5)}, ${BASIN_ANCHOR.unitDir.z.toFixed(5)}));
         float angToRim = acos(clamp(dot(localUnit, rimAnchorDir), -1.0, 1.0));
         float angToBasin = acos(clamp(dot(localUnit, basinAnchorDir), -1.0, 1.0));
-        float rimMask = 1.0 - smoothstep(0.028, 0.068, angToRim + (macro - 0.5) * 0.016 + (meso - 0.5) * 0.008);
+        float rimMask = 1.0 - smoothstep(0.014, 0.094, angToRim + (macro - 0.5) * 0.028 + (meso - 0.5) * 0.014);
         float basinMask = 1.0 - smoothstep(0.058, 0.145, angToBasin + (macro - 0.5) * 0.020 + (meso - 0.5) * 0.008);
-        albedo = mix(albedo, vec3(0.39, 0.36, 0.35) * (0.80 + 0.30 * grit), rimMask * 0.44);
+        albedo = mix(albedo, vec3(0.31, 0.245, 0.235) * (0.76 + 0.42 * grit), rimMask * 0.22);
         albedo = mix(albedo, vec3(0.08, 0.09, 0.13) * (0.76 + 0.38 * grit), basinMask * 0.64);
         albedo *= regolithGain * hullOcclusion(vLocalPos);
 

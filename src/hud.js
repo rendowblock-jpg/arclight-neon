@@ -259,12 +259,18 @@ function drawTracker(pose, camera, pending, compact, local) {
     const r = Math.min((W * 0.5 - 46) / Math.max(0.001, Math.abs(Math.cos(theta))), (H * 0.5 - 102) / Math.max(0.001, Math.abs(Math.sin(theta))))
     let ex = W * 0.5 + r * Math.cos(theta)
     let ey = H * 0.5 + r * Math.sin(theta)
-    // Keep edge arrow clear of bottom-left speed/throttle cluster and bottom-right radar scope.
+    // Keep edge arrow clear of bottom-left speed/throttle cluster, bottom-right radar scope,
+    // and bottom-center context action pill ([Enter] Land Assist / Request Clearance).
+    const ctxVisible = dom.contextAction && !dom.contextAction.hidden
     if (compact) {
       ex = Math.max(46, Math.min(W - 46, ex))
-      ey = Math.min(deckTop - 24, Math.max(H > W ? 138 : 80, ey))
-    } else if (ex < 265 && ey > H - 210) ey = H - 210
-    if (!compact && ex > W - 225 && ey > H - 220) ey = H - 220
+      const ctxLift = ctxVisible && Math.abs(ex - W * 0.5) < 136 ? 58 : 0
+      ey = Math.min(deckTop - 24 - ctxLift, Math.max(H > W ? 138 : 80, ey))
+    } else {
+      if (ex < 265 && ey > H - 210) ey = H - 210
+      if (ex > W - 225 && ey > H - 220) ey = H - 220
+      if (ctxVisible && Math.abs(ex - W * 0.5) < 196 && ey > H - 156) ey = H - 156
+    }
     const edgeTf = `translate3d(${ex.toFixed(1)}px,${ey.toFixed(1)}px,0) translate(-50%,-50%)`
     if (dom.edge._tf !== edgeTf) { dom.edge._tf = edgeTf; dom.edge.style.transform = edgeTf }
     const arrowTf = `rotate(${theta.toFixed(3)}rad)`
@@ -726,6 +732,13 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
     if (lastBraking !== brakingNow) { lastBraking = brakingNow; thrustBar.classList.toggle('braking', brakingNow) }
     const thrustTf = `scaleX(${thrustDisplay.toFixed(3)})`
     if (thrustBar._tf !== thrustTf) { thrustBar._tf = thrustTf; thrustBar.style.transform = thrustTf }
+    if (dom.driveFill && touch.matches) {
+      const rev = throttle < -0.01
+      const fillMag = brakingNow ? 0 : Math.min(1, Math.abs(throttle))
+      const fillTf = `scaleY(${fillMag.toFixed(2)})`
+      if (dom.driveFill._rev !== rev) { dom.driveFill._rev = rev; dom.driveFill.classList.toggle('rev', rev) }
+      if (dom.driveFill._tf !== fillTf) { dom.driveFill._tf = fillTf; dom.driveFill.style.transform = fillTf }
+    }
     const powerTf = `scaleX(${charge.toFixed(3)})`
     if (labels.power._tf !== powerTf) { labels.power._tf = powerTf; labels.power.style.transform = powerTf }
     if (lastPilotOn !== auto) {
