@@ -123,3 +123,15 @@ test('deeper mobile GPU, companion world LOD, HUD memoization, and touch roll sa
     mobileView.dispose()
   }
 })
+
+test('zero-allocation hot loop, smooth touch throttle, and active-maneuver resize deferral stay wired', () => {
+  const read = rel => fs.readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8')
+  const inputSrc = read('src/platform/input.js')
+  const mainSrc = read('src/main.js')
+  const sceneSrc = read('src/scene.js')
+
+  assert.ok(inputSrc.includes('smooth.thrust = smoothTouchAxis') && inputSrc.includes('_controlsOut') && inputSrc.includes('isTouchActive'), 'input.js must smooth touch thrust, reuse _controlsOut, and expose isTouchActive')
+  assert.ok(mainSrc.includes('const _renderMission = {}') && mainSrc.includes('const _audioOpts =') && mainSrc.includes('function onSimTick'), 'main.js must avoid per-frame object/closure allocations in rAF')
+  assert.ok(mainSrc.includes('if (touch.matches && touchActive && next > scene.quality) return'), 'main.js must defer upward MSAA backbuffer resizes during active touch maneuvers')
+  assert.ok(sceneSrc.includes('_shipUpdateOpts') && sceneSrc.includes('_stationUpdateOpts'), 'scene.js must reuse update option scratch objects per frame')
+})

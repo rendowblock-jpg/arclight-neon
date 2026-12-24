@@ -191,7 +191,16 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
     state.resize()
   }
 
-  let lastWidth, lastHeight, lastRatio
+  let lastWidth, lastHeight, lastRatio, lastTier
+  const _stationUpdateOpts = { docking: false, approachGlow: 0.95, distance: 0 }
+  const _stationUpdateMap = {}
+  let _lastStationKey = null
+  const _shipUpdateOpts = {
+    planet: null, bodyReflection: null, lightState: null,
+    siphoning: false, siphonProgress: 0, unbankedG: 0, clawPreArm: false,
+    airbrake: 0, speed: 0, gear: 0, gearCompression: 0, rcs: null,
+    headlight: 0, hoverVentral: 0, dockAssist: 0, upgrades: null
+  }
   state.resize = () => {
     const w = innerWidth, h = innerHeight
     camera.aspect = w / h
@@ -202,14 +211,17 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
       touchDisplay.matches && !isSoftwareGl)
     _rigEnv.handheld = touchDisplay.matches
     // The two resize events from browser chrome often report the same
-    // dimensions. Resize the backing buffer exactly once per new size.
-    if (w !== lastWidth || h !== lastHeight || state.ratio !== lastRatio) {
-      renderer.setDrawingBufferSize(w,h,state.ratio)
+    // dimensions. Resize the backing buffer & FBOs exactly once per new size or tier.
+    if (w !== lastWidth || h !== lastHeight || state.ratio !== lastRatio || state.tier !== lastTier) {
+      if (w !== lastWidth || h !== lastHeight || state.ratio !== lastRatio) {
+        renderer.setDrawingBufferSize(w,h,state.ratio)
+      }
+      postfx.resize(w, h, state.ratio)
       lastWidth = w
       lastHeight = h
       lastRatio = state.ratio
+      lastTier = state.tier
     }
-    postfx.resize(w, h, state.ratio)
     planets.setDetail(state.tier !== 'compat')
   }
   state.resize()
@@ -282,13 +294,13 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
           : Boolean(deltas?.includes('activate-surface-guide') || deltas?.includes('record-basin-return'))
       const dockActive = mission?.docking?.stationId === activeStation.id &&
         (mission.docking.state === 'cleared' || mission.docking.state === 'approaching')
-      stations.update(time, dt, {
-        [activeStation.id]: {
-          docking: dockActive,
-          approachGlow: dockActive ? 1.48 : (sectorEnhanced ? 1.18 : 0.95),
-          distance: pos.distanceTo(frame.pos)
-        }
-      })
+      if (_lastStationKey && _lastStationKey !== activeStation.id) delete _stationUpdateMap[_lastStationKey]
+      _lastStationKey = activeStation.id
+      _stationUpdateOpts.docking = dockActive
+      _stationUpdateOpts.approachGlow = dockActive ? 1.48 : (sectorEnhanced ? 1.18 : 0.95)
+      _stationUpdateOpts.distance = pos.distanceTo(frame.pos)
+      _stationUpdateMap[activeStation.id] = _stationUpdateOpts
+      stations.update(time, dt, _stationUpdateMap)
     }
 
     // Update Silent Relay derelict vs repaired beacon state
@@ -337,24 +349,23 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
       _shipReflectionScratch,
       sector === NACRE_SECTOR_INDEX ? NACRE_REFLECTION_BODY : null
     )
-    ship.update(time, dt, clamp(Math.max(pose.throttle || 0, pose.assist ? speed/680 : 0)), Math.max(boost, warp), {
-      planet: PLANET_BODIES[sector][0],
-      bodyReflection,
-      lightState,
-      siphoning: mission?.gcoin?.siphoning,
-      siphonProgress: mission?.gcoin?.siphonProgress || 0,
-      unbankedG: mission?.gcoin?.unbankedG || 0,
-      clawPreArm: Boolean(ship.craft.jaw && mission?.gcoin && !mission.gcoin.siphoning && Number.isFinite(mission.gcoin.nearestBeaconDistM) && mission.gcoin.nearestBeaconDistM <= (480 + (ship.craft.reach || 0)) * 1.65),
-      airbrake: brakeOpenNow,
-      speed,
-      gear: mission?.nacre?.gearDeploy || 0,
-      gearCompression: gearCompNow,
-      rcs: pose.rcs,
-      headlight: hlIntensity,
-      hoverVentral,
-      dockAssist,
-      upgrades: mission?.gcoin?.upgrades
-    })
+    _shipUpdateOpts.planet = PLANET_BODIES[sector][0]
+    _shipUpdateOpts.bodyReflection = bodyReflection
+    _shipUpdateOpts.lightState = lightState
+    _shipUpdateOpts.siphoning = mission?.gcoin?.siphoning
+    _shipUpdateOpts.siphonProgress = mission?.gcoin?.siphonProgress || 0
+    _shipUpdateOpts.unbankedG = mission?.gcoin?.unbankedG || 0
+    _shipUpdateOpts.clawPreArm = Boolean(ship.craft.jaw && mission?.gcoin && !mission.gcoin.siphoning && Number.isFinite(mission.gcoin.nearestBeaconDistM) && mission.gcoin.nearestBeaconDistM <= (480 + (ship.craft.reach || 0)) * 1.65)
+    _shipUpdateOpts.airbrake = brakeOpenNow
+    _shipUpdateOpts.speed = speed
+    _shipUpdateOpts.gear = mission?.nacre?.gearDeploy || 0
+    _shipUpdateOpts.gearCompression = gearCompNow
+    _shipUpdateOpts.rcs = pose.rcs
+    _shipUpdateOpts.headlight = hlIntensity
+    _shipUpdateOpts.hoverVentral = hoverVentral
+    _shipUpdateOpts.dockAssist = dockAssist
+    _shipUpdateOpts.upgrades = mission?.gcoin?.upgrades
+    ship.update(time, dt, clamp(Math.max(pose.throttle || 0, pose.assist ? speed/680 : 0)), Math.max(boost, warp), _shipUpdateOpts)
     for (let i = 0; i < sectorGates.length; i++) {
       const g = sectorGates[i]
       const distance = _tmpPos.subVectors(pos,g.pos).length()

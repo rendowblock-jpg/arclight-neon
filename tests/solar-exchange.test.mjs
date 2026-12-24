@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector3 } from 'three'
@@ -54,4 +55,19 @@ test('Solar Exchange is an Astra-grade PBR megastructure + volumetric FX in 2 dr
   } finally {
     ex.dispose()
   }
+})
+
+test('Solar Exchange Mk.III uses dense gap-free aerospace hull, restrained aerospace lighting, and triplanar pruning', () => {
+  const ex = createSolarExchange(null)
+  try {
+    const hull = ex.group.getObjectByName('solar_exchange_hull')
+    const fx = ex.group.getObjectByName('solar_exchange_fx')
+    assert.ok(hull.geometry.attributes.position.count > 10000, `expected dense aerospace hull (>10k verts), got ${hull.geometry.attributes.position.count}`)
+    assert.ok(fx.geometry.attributes.position.count <= 160, `expected restrained aerospace FX (<=160 verts, no neon disco spam), got ${fx.geometry.attributes.position.count}`)
+  } finally {
+    ex.dispose()
+  }
+  const stSrc = fs.readFileSync(new URL('../src/view/stations.js', import.meta.url), 'utf8')
+  assert.ok(stSrc.includes('if (stTriW.x > 0.001)'), 'makeHullMaterial must prune zero-weight triplanar texture fetches')
+  assert.ok(stSrc.includes('if (abs(stWinHeightM) > 1e-5)'), 'makeHullMaterial must skip screen-space dFdx/dFdy bevels on flat armor')
 })

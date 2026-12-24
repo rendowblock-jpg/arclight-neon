@@ -406,7 +406,8 @@ export class Flight {
         desiredVel.addScaledVector(right, strafeX * RCS_MAX * craft.lateral)
         desiredVel.addScaledVector(up, strafeY * RCS_MAX * craft.lateral)
       }
-      this.vel.lerp(desiredVel, 1 - Math.exp(-dt * (braking ? 6 : this.auto ? 4 : 2.7 * craft.acceleration)))
+      const trackRate = braking ? 6 : this.auto ? 4 : (keys.touchFlight ? 3.15 : 2.7) * craft.acceleration
+      this.vel.lerp(desiredVel, 1 - Math.exp(-dt * trackRate))
       if (!matchVel && !desiredSpeed && !strafeX && !strafeY && this.vel.lengthSq() < 0.1) {
         this.vel.set(0, 0, 0)
       }
