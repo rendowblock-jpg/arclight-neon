@@ -25,7 +25,7 @@ const SECTOR_PRESETS = {
     envRing: 0x000000,
     envRingStrength: 0.0,
     envPlanetDir: [-0.63, -0.68, -0.38],
-    envIntensity: 0.68
+    envIntensity: 0.80
   },
   vesper: {
     id: 'vesper',
@@ -71,7 +71,7 @@ const SECTOR_PRESETS = {
     envRing: 0x000000,
     envRingStrength: 0.0,
     envPlanetDir: [0.62, -0.49, -0.73],
-    envIntensity: 0.62
+    envIntensity: 0.68
   }
 }
 
@@ -144,9 +144,9 @@ function createProceduralEnvBuilder(renderer) {
           col += uRing * ringPlane * ringMod * uRingStrength * 0.85;
         }
 
-        // Crisp solar specular lobe for metallic hull, titanium collar & canopy glint.
+        // Crisp solar specular lobe for metallic hull, titanium collar, solar wing & canopy glint.
         float sDot = max(0.0, dot(d, uSunDir));
-        col += uSun * (pow(sDot, 48.0) * 4.35 + pow(sDot, 6.0) * 0.32);
+        col += uSun * (pow(sDot, 64.0) * 5.10 + pow(sDot, 8.0) * 0.36);
 
         gl_FragColor = vec4(col, 1.0);
       }

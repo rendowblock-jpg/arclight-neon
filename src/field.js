@@ -766,7 +766,7 @@ function createAsteroidMaterial(handheld = false) {
                          + uZenithColor * (0.092 + 0.135 * zenithWrap) * fillLift;
 
         vec3 lit = albedo * (sunRadiance * sunDiff + bounceLight) * totalAO;
-        lit += specTint * sunRadiance * (specLobe * specStrength * 0.38 + microGlint * 0.48) * (0.48 + 0.52 * totalAO);
+        lit += specTint * sunRadiance * (specLobe * specStrength * 0.44 + microGlint * 0.52) * (0.48 + 0.52 * totalAO);
 
         // Grazing planetshine & solar rim catch for crisp mid-range silhouette & regolith relief against deep space
         float fres = pow(max(1.0 - ndv, 1e-4), 2.9);

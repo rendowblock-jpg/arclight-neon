@@ -926,7 +926,7 @@ void main() {
     float lowOrbitC = (1.0 - smoothstep(1050.0, 9200.0, camAltC)) * nearGround;
     vec4 hills = reliefSample(lDir * 330.0);
     float ridge = hills.r;
-    vec4 facets = reliefSample(OCT_ROT * lDir * 1180.0 + ridge * 0.64);
+    vec4 facets = (!uMobile || nearGround > 0.01) ? reliefSample(OCT_ROT * lDir * 1180.0 + ridge * 0.64) : vec4(noise3(OCT_ROT * lDir * 1180.0 + ridge * 0.64), 0.0, 0.0, 0.0);
     float fine = facets.r;
     // The same filtered 6 m signal supplies rock detail and city lights (gated to low orbit on mobile).
     vec4 parcels = (!uMobile || nearGround > 0.01) ? reliefSample(lDir * 4220.0 + fine * 0.9) : vec4(0.5, 0.0, 0.0, 0.0);
@@ -983,11 +983,11 @@ void main() {
                + vec3(0.054,0.182,0.38) * waterFres * (0.35 + 0.65 * day) * (0.40 + 0.60 * lowOrbitC);
     vec3 color = mix(land, ocean, sea);
     float ndhWater = max(0.0, dot(slope, sunHalf(uSunDir, V)));
-    float glint = (safePow(ndhWater, 124.0) * 1.24 + safePow(ndhWater, 18.0) * 0.18) * sea;
+    float glint = (safePow(ndhWater, 148.0) * 1.46 + safePow(ndhWater, 20.0) * 0.22) * sea;
     float termBand = (light - 0.06) / 0.14;
     float termGlow = exp(-(termBand * termBand)) * smoothstep(-0.04, 0.14, light);
-    color = (color * (0.36 + 2.92 * max(dot(slope,uSunDir),0.0)) + glint) * (0.024 + 0.98 * day) * (1.0 - 0.62 * cloudCover);
-    color += vec3(0.20,0.095,0.055) * termGlow * max(dot(slope,uSunDir), 0.0) * (1.0 - 0.60 * cloudCover) * 0.50;
+    color = (color * (0.34 + 3.04 * max(dot(slope,uSunDir),0.0)) + glint) * (0.022 + 0.98 * day) * (1.0 - 0.68 * cloudCover);
+    color += vec3(0.24,0.112,0.062) * termGlow * max(dot(slope,uSunDir), 0.0) * (1.0 - 0.58 * cloudCover) * 0.56;
     // Skip nocturnal city-mask & 9400x 3D noise completely on sunlit hemisphere (day >= 0.98).
     if (!uMobile || day < 0.98) {
       float cities = texture2D(uLights, loc).r * (1.0 - smoothstep(0.42, 0.72, sea));
@@ -1240,10 +1240,10 @@ void main() {
     float day = smoothstep(-0.055,0.30,light);
     float termC = (light - 0.02) / 0.16;
     float termGlowC = exp(-(termC * termC));
-    vec3 lit = mix(vec3(0.18,0.30,0.54),vec3(1.06,1.09,1.14),smoothstep(-0.26,0.32,relief));
-    lit *= 0.44 + 1.16 * max(0.0,dot(crest,uSunDir));
+    vec3 lit = mix(vec3(0.15,0.28,0.52),vec3(1.10,1.12,1.16),smoothstep(-0.24,0.30,relief));
+    lit *= 0.42 + 1.22 * max(0.0,dot(crest,uSunDir));
     float rim = smoothstep(0.04,0.52,density) * (1.0 - smoothstep(0.52,0.91,density));
-    lit += vec3(1.0,0.88,0.70) * rim * (0.16 * cloudClose + safePow(-dot(V,uSunDir), 7.0) * 0.92);
+    lit += vec3(1.0,0.90,0.74) * rim * (0.20 * cloudClose + safePow(-dot(V,uSunDir), 7.0) * 1.04);
     lit += vec3(0.98,0.64,0.38) * termGlowC * (0.42 + 0.58 * max(0.0, relief)) * 0.30;
     float cloudPath = 1.0 - exp(-camDist * 0.000072);
     lit = mix(lit,vec3(0.16,0.48,0.94),clamp(0.58*(1.0-ndv)*(1.0-ndv) + cloudPath * 0.34, 0.0, 0.85));
@@ -1340,8 +1340,8 @@ void main() {
   if (!uDetail) {
     vec4 slab = reliefSample(lDir * 44.0);
     vec4 bed = reliefSample(lDir * 135.0);
-    vec4 grit = reliefSample(OCT_ROT * lDir * 468.0 + bed.r);
-    vec4 fines = reliefSample(lDir * 1350.0 + grit.r * 1.8);
+    vec4 grit = (!uMobile || closeFactor > 0.01) ? reliefSample(OCT_ROT * lDir * 468.0 + bed.r) : vec4(bed.r, 0.0, 0.0, 0.0);
+    vec4 fines = (!uMobile || closeFactor > 0.01) ? reliefSample(lDir * 1350.0 + grit.r * 1.8) : vec4(slab.r, 0.0, 0.0, 0.0);
     float h = slab.r * .32 + bed.r * .31 + grit.r * .21 + fines.r * .16;
     vec3 gradient = slab.gba * .64 + bed.gba * .53 + grit.gba * OCT_ROT * .42 + fines.gba * .33;
     vec3 Np = reliefNormal(N,gradient*closeFactor,dot(N,V));
@@ -1485,12 +1485,12 @@ void main() {
     float litDay = safePow(max(0.0, ndl * 0.85 + 0.15), 1.30);
     float softTerm = smoothstep(-0.22, 0.24, ndl);
     float ringGlow = (1.0 - smoothstep(0.12, 0.58, abs(lDir.y))) * (1.0 - ringShadow * 0.4);
-    vec3 lit = bands * (0.036 + 1.78 * litDay * ringShadow * softTerm) + vec3(0.022, 0.013, 0.008) * (0.7 + 0.72 * ringGlow);
-    float limb = exp(-ndv * 5.0);
+    vec3 lit = bands * (0.034 + 1.86 * litDay * ringShadow * softTerm) + vec3(0.024, 0.014, 0.009) * (0.7 + 0.78 * ringGlow);
+    float limb = exp(-ndv * 4.8);
     float forwardGlow = safePow(-dot(V,uSunDir), 8.0);
     float vPath = (1.0 - exp(-camDist * 0.000048)) * closeFactor * (0.20 + 0.80 * softTerm);
-    lit = mix(lit, vec3(0.80, 0.46, 0.19), vPath * 0.32);
-    lit += vec3(1.28, 0.68, 0.24) * limb * (0.18 + 0.84 * softTerm) * (1.04 + forwardGlow);
+    lit = mix(lit, vec3(0.84, 0.49, 0.20), vPath * 0.34);
+    lit += vec3(1.34, 0.72, 0.26) * limb * (0.18 + 0.86 * softTerm) * (1.06 + forwardGlow);
     gl_FragColor = vec4(max(lit, vec3(0.0)), 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -1823,8 +1823,8 @@ void main() {
     float emberPulse = 0.72 + 0.28 * sin(uTime * 0.65 + cMacro * 14.0 + cFine * 8.0);
     float nightRift = 1.0 - smoothstep(-0.18, 0.34, ndlGeom);
     vec3 magmaEmber = vec3(1.15, 0.26, 0.06) * riftCrack * emberPulse * (0.22 + 0.78 * nightRift) * (0.30 + 0.70 * lowOrbit);
-    vec3 lit = albedo * canyonShade * (0.030 + 1.60 * mix(sunFactor, reliefLit, mix(0.46, 0.86, lowOrbit)))
-             + vec3(0.28, 0.125, 0.062) * scarpRim
+    vec3 lit = albedo * canyonShade * (0.028 + 1.68 * mix(sunFactor, reliefLit, mix(0.48, 0.88, lowOrbit)))
+             + vec3(0.32, 0.145, 0.072) * scarpRim
              + magmaEmber
              + vec3(0.013, 0.0055, 0.024);
     float uPath = (1.0 - exp(-camDist * 0.000092)) * (0.26 + 0.74 * lowOrbit);

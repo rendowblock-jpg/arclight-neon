@@ -121,8 +121,9 @@ export function bindTouchDeck(root, { blocked, takeover, brakeCue, onSteerStart 
         drive.active = true
       }
       const delta = pos - origin
-      const t = Math.min(1, Math.max(0, (Math.abs(delta) - 3) / (travel - 3)))
-      const value = Math.sign(delta) * t * (.5 + .5 * t)
+      const dead = Math.min(5, travel * .14)
+      const t = Math.min(1, Math.max(0, (Math.abs(delta) - dead) / Math.max(1, travel - dead)))
+      const value = Math.sign(delta) * t * (.35 + .65 * t)
       drive[axis] = value
       if (value && !claimed) {
         claimed = true

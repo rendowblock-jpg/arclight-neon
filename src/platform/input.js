@@ -67,7 +67,13 @@ export function createInputController({
   const keys = new Set()
   const pointer = { id: null, x: 0, y: 0, yaw: 0, pitch: 0, look: false }
   const drag = { x: 0, y: 0 }
-  const smooth = { yaw: 0, pitch: 0, roll: 0 }
+  const smooth = { yaw: 0, pitch: 0, roll: 0, thrust: 0 }
+  const _padOut = { yaw: 0, pitch: 0, roll: 0, thrust: 0, strafeX: 0, strafeY: 0, boost: 0, brake: 0 }
+  const _controlsOut = {
+    touchFlight: false,
+    yaw: 0, pitch: 0, roll: 0, thrust: 0,
+    strafeX: 0, strafeY: 0, boost: 0, brake: 0, matchVel: 0, thrusterTier: 0
+  }
   const prevPadButtons = new Set()
   const stickKnob = stickEl?.querySelector('i')
   let deck, lastTouch = false
@@ -82,13 +88,16 @@ export function createInputController({
     smooth.yaw = 0
     smooth.pitch = 0
     smooth.roll = 0
+    smooth.thrust = 0
     pointer.look = false
     if (stickEl) stickEl.hidden = true
     if (stickKnob) stickKnob.style.transform = ''
   }
 
   function pollGamepad(inMenu = false) {
-    const out = { yaw: 0, pitch: 0, roll: 0, thrust: 0, strafeX: 0, strafeY: 0, boost: 0, brake: 0 }
+    const out = _padOut
+    out.yaw = 0; out.pitch = 0; out.roll = 0; out.thrust = 0
+    out.strafeX = 0; out.strafeY = 0; out.boost = 0; out.brake = 0
     if (typeof navigator === 'undefined' || !navigator.getGamepads) return out
     const pads = navigator.getGamepads()
     let pad = null
@@ -138,27 +147,29 @@ export function createInputController({
     const rawTouchYaw = steering ? deck.steer.x : pointer.yaw
     const rawTouchPitch = steering ? deck.steer.y : pointer.pitch
     const rawTouchRoll = -(deck?.drive.x ?? 0)
+    const rawTouchThrust = deck?.drive.y ?? 0
     if (lastTouch && dt > 0) {
       smooth.yaw = smoothTouchAxis(smooth.yaw, rawTouchYaw, dt)
       smooth.pitch = smoothTouchAxis(smooth.pitch, rawTouchPitch, dt)
       smooth.roll = smoothTouchAxis(smooth.roll, rawTouchRoll, dt)
+      smooth.thrust = smoothTouchAxis(smooth.thrust, rawTouchThrust, dt)
     } else {
       smooth.yaw = rawTouchYaw
       smooth.pitch = rawTouchPitch
       smooth.roll = rawTouchRoll
+      smooth.thrust = rawTouchThrust
     }
-    return {
-      touchFlight: lastTouch,
-      yaw: clamp(held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') + smooth.yaw + pad.yaw, -1, 1),
-      pitch: clamp(held('ArrowUp') - held('ArrowDown') + smooth.pitch + pad.pitch, -1, 1),
-      roll: clamp(held('KeyQ') - held('KeyE') + pad.roll + smooth.roll, -1, 1),
-      thrust: clamp(held('KeyW') - held('KeyS') + pad.thrust + (deck?.drive.y ?? 0), -1, 1),
-      strafeX: clamp(held('KeyO') - held('KeyU') + pad.strafeX, -1, 1),
-      strafeY: clamp(held('KeyI') - held('KeyK') + pad.strafeY, -1, 1),
-      boost: held('ShiftLeft', 'ShiftRight') || Number(deck?.holds.boost ?? false) || pad.boost,
-      brake: held('Space') || Number(deck?.holds.brake ?? false) || pad.brake,
-      matchVel: held('KeyB')
-    }
+    _controlsOut.touchFlight = lastTouch
+    _controlsOut.yaw = clamp(held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') + smooth.yaw + pad.yaw, -1, 1)
+    _controlsOut.pitch = clamp(held('ArrowUp') - held('ArrowDown') + smooth.pitch + pad.pitch, -1, 1)
+    _controlsOut.roll = clamp(held('KeyQ') - held('KeyE') + pad.roll + smooth.roll, -1, 1)
+    _controlsOut.thrust = clamp(held('KeyW') - held('KeyS') + pad.thrust + smooth.thrust, -1, 1)
+    _controlsOut.strafeX = clamp(held('KeyO') - held('KeyU') + pad.strafeX, -1, 1)
+    _controlsOut.strafeY = clamp(held('KeyI') - held('KeyK') + pad.strafeY, -1, 1)
+    _controlsOut.boost = held('ShiftLeft', 'ShiftRight') || Number(deck?.holds.boost ?? false) || pad.boost
+    _controlsOut.brake = held('Space') || Number(deck?.holds.brake ?? false) || pad.brake
+    _controlsOut.matchVel = held('KeyB')
+    return _controlsOut
   }
 
   function bind() {
@@ -333,6 +344,7 @@ export function createInputController({
     bind,
     release,
     sampleControls,
-    isLooking: () => pointer.look
+    isLooking: () => pointer.look,
+    isTouchActive: () => Boolean((deck && deck.activeCount() > 0) || (lastTouch && pointer.id !== null))
   }
 }

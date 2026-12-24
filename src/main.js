@@ -290,7 +290,7 @@ function holdAdaptiveScale(ms = 1200) {
   intervalRing.length = 0
 }
 
-function updateDynamicResolution(frameMs, now) {
+function updateDynamicResolution(frameMs, now, touchActive = false) {
   if (showTelemetry) {
     intervalRing.push(frameMs)
     if (intervalRing.length > 90) intervalRing.shift()
@@ -298,8 +298,35 @@ function updateDynamicResolution(frameMs, now) {
   if (!settings.state.autoScale || flight.jump > 0) return
   const next = frameBudget.sample(frameMs, now, scene, touch.matches)
   if (next === scene.quality) return
+  // Never reallocate the WebGL MSAA backing buffer upward mid-touch maneuver (eliminates steering/throttle hitches).
+  if (touch.matches && touchActive && next > scene.quality) return
   scene.quality = next
   scene.resize()
+}
+
+// Persistent zero-allocation scratch records for the 60-120 Hz render loop.
+const _renderMission = {}
+const _audioOpts = {
+  cockpit: false, craft: null, thrusterTier: 0, sector: 0,
+  echoSignal: 0, echoPan: 0, proximity: 0, airbrake: 0, speedMps: 0,
+  depleted: false, atmoIntensity: 0, echoActive: false, docked: false,
+  landed: false, nacreAglM: undefined, nacreDust: 0, nacreInWell: false,
+  nacreGearDeploy: 0, rcs: null
+}
+function onSimTick(simDt, simT, cmd) {
+  missionSnapshot = mission.tick(simDt, flight, cmd, DEFAULT_ROCK_CATALOG, simT, Boolean(tour))
+  const activeSt = getStationForSector(flight.sector)
+  gcoinSnapshot = gcoin.tick(
+    simDt,
+    simT,
+    flight.sector,
+    flight.pos,
+    flight.speed,
+    activeSt?.pos || null,
+    missionSnapshot?.docking?.state === 'docked',
+    onGCoinEvent,
+    flight.craft
+  )
 }
 
 function updateTelemetryOverlay(now) {
@@ -1094,33 +1121,17 @@ function frame(now) {
     return
   }
 
-  if (frameMs > 0) updateDynamicResolution(frameMs, now)
+  const touchActive = inputCtrl.isTouchActive()
+  if (frameMs > 0) updateDynamicResolution(frameMs, now, touchActive)
 
-  const input = inputCtrl.sampleControls(elapsed)
+  const stepDt = touch.matches ? Math.min(0.05, elapsed) : elapsed
+  const input = inputCtrl.sampleControls(stepDt)
   input.thrusterTier = gcoin.state.upgrades.thruster_overdrive || 0
   const wasAuto = flight.auto
   const wasWarp = flight.jump > 0
   arrivedWaypointThisFrame = false
 
-  const stepInfo = clock.advance(
-    elapsed,
-    input,
-    (simDt, simT, cmd) => {
-      missionSnapshot = mission.tick(simDt, flight, cmd, DEFAULT_ROCK_CATALOG, simT, Boolean(tour))
-      const activeSt = getStationForSector(flight.sector)
-      gcoinSnapshot = gcoin.tick(
-        simDt,
-        simT,
-        flight.sector,
-        flight.pos,
-        flight.speed,
-        activeSt?.pos || null,
-        missionSnapshot?.docking?.state === 'docked',
-        onGCoinEvent,
-        flight.craft
-      )
-    }
-  )
+  const stepInfo = clock.advance(stepDt, input, onSimTick)
   if (!missionSnapshot) {
     missionSnapshot = mission.tick(0, flight, input, DEFAULT_ROCK_CATALOG, stepInfo.simTime, Boolean(tour))
   }
@@ -1146,39 +1157,37 @@ function frame(now) {
   }
 
   const pose = stepInfo.pose
-  const renderMission = {
-    ...missionSnapshot,
-    headlight: mission.headlight,
-    echoRender: mission.toEchoRenderSnapshot(pose, stepInfo.simTime),
-    gcoin: gcoinSnapshot
-  }
+  const renderMission = Object.assign(_renderMission, missionSnapshot)
+  renderMission.headlight = mission.headlight
+  renderMission.echoRender = mission.toEchoRenderSnapshot(pose, stepInfo.simTime)
+  renderMission.gcoin = gcoinSnapshot
 
-  scene.draw(stepInfo.simTime, elapsed, pose, renderMission)
+  const visualDt = Math.min(0.05, elapsed)
+  scene.draw(stepInfo.simTime, visualDt, pose, renderMission)
   hud.draw(stepInfo.simTime, pose, renderMission)
 
   try {
     const proximity = pose.nearestRockDist < 85 ? clamp(1 - pose.nearestRockDist / 85) * clamp(pose.speed / 450) : 0
-    audio.update(elapsed, clamp(pose.speed / 1650), pose.boost, pose.warp, false, {
-      cockpit: scene.view === 2,
-      craft: flight.craft,
-      thrusterTier: gcoin.state.upgrades.thruster_overdrive || 0,
-      sector: pose.sector,
-      echoSignal: missionSnapshot?.echo?.active ? (missionSnapshot.echo.homingStrength || 0) : 0,
-      echoPan: missionSnapshot?.echo?.stereoPan || 0,
-      proximity,
-      airbrake: pose.airbrake || 0,
-      speedMps: pose.speed || 0,
-      depleted: Boolean(pose.depleted),
-      atmoIntensity: missionSnapshot?.planet?.atmoIntensity || 0,
-      echoActive: Boolean(missionSnapshot?.echo?.active),
-      docked: missionSnapshot?.docking?.state === 'docked',
-      landed: Boolean(missionSnapshot?.nacre?.landed),
-      nacreAglM: missionSnapshot?.nacre?.aglM,
-      nacreDust: missionSnapshot?.nacre?.dustIntensity || 0,
-      nacreInWell: Boolean(missionSnapshot?.nacre?.inGravityWell),
-      nacreGearDeploy: missionSnapshot?.nacre?.gearDeploy || 0,
-      rcs: pose.rcs
-    })
+    _audioOpts.cockpit = scene.view === 2
+    _audioOpts.craft = flight.craft
+    _audioOpts.thrusterTier = gcoin.state.upgrades.thruster_overdrive || 0
+    _audioOpts.sector = pose.sector
+    _audioOpts.echoSignal = missionSnapshot?.echo?.active ? (missionSnapshot.echo.homingStrength || 0) : 0
+    _audioOpts.echoPan = missionSnapshot?.echo?.stereoPan || 0
+    _audioOpts.proximity = proximity
+    _audioOpts.airbrake = pose.airbrake || 0
+    _audioOpts.speedMps = pose.speed || 0
+    _audioOpts.depleted = Boolean(pose.depleted)
+    _audioOpts.atmoIntensity = missionSnapshot?.planet?.atmoIntensity || 0
+    _audioOpts.echoActive = Boolean(missionSnapshot?.echo?.active)
+    _audioOpts.docked = missionSnapshot?.docking?.state === 'docked'
+    _audioOpts.landed = Boolean(missionSnapshot?.nacre?.landed)
+    _audioOpts.nacreAglM = missionSnapshot?.nacre?.aglM
+    _audioOpts.nacreDust = missionSnapshot?.nacre?.dustIntensity || 0
+    _audioOpts.nacreInWell = Boolean(missionSnapshot?.nacre?.inGravityWell)
+    _audioOpts.nacreGearDeploy = missionSnapshot?.nacre?.gearDeploy || 0
+    _audioOpts.rcs = pose.rcs
+    audio.update(visualDt, clamp(pose.speed / 1650), pose.boost, pose.warp, false, _audioOpts)
   } catch (err) {
     if (!frame._audioErrLogged) {
       frame._audioErrLogged = true

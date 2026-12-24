@@ -606,13 +606,13 @@ vec3 stPerturbNormal(vec3 viewPos, vec3 surfNorm, float h) {
 function makeHullMaterial(roughness = 0.48, metalness = 0.54, opts = {}) {
   const enableWindows = opts.windows !== false
   const panelScale = Number.isFinite(opts.panelScale) ? opts.panelScale : 1.0
-  const cacheKey = `arclight-station-hull-v6-${enableWindows ? 1 : 0}-${panelScale.toFixed(2)}`
+  const cacheKey = `arclight-station-hull-v7-${enableWindows ? 1 : 0}-${panelScale.toFixed(2)}`
   const spinAngles = new THREE.Vector4(0, 0, 0, 0)
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness,
     metalness,
-    envMapIntensity: 1.08
+    envMapIntensity: 1.24
   })
   mat.userData.spinAngles = spinAngles
   mat.customProgramCacheKey = () => cacheKey
@@ -713,17 +713,26 @@ function makeHullMaterial(roughness = 0.48, metalness = 0.54, opts = {}) {
         vec2 stUvY = vHullObjPos.xz * stTexScale;
         vec2 stUvZ = vHullObjPos.xy * stTexScale;
 
-        vec3 stAlbX = texture2D(uHullAlbedo, stUvX).rgb;
-        vec3 stAlbY = texture2D(uHullAlbedo, stUvY).rgb;
-        vec3 stAlbZ = texture2D(uHullAlbedo, stUvZ).rgb;
-        vec3 stTexLin = stAlbX * stTriW.x + stAlbY * stTriW.y + stAlbZ * stTriW.z;
+        // Dominant-axis triplanar pruning cuts station & satellite fragment texture bandwidth 50-66% with zero seam.
+        vec3 stTexLin = vec3(0.0);
+        vec3 stNrmX = vec3(0.5, 0.5, 0.72);
+        vec3 stNrmY = vec3(0.5, 0.5, 0.72);
+        vec3 stNrmZ = vec3(0.5, 0.5, 0.72);
+        if (stTriW.x > 0.001) {
+          stTexLin += texture2D(uHullAlbedo, stUvX).rgb * stTriW.x;
+          stNrmX = texture2D(uHullNrm, stUvX).rgb;
+        }
+        if (stTriW.y > 0.001) {
+          stTexLin += texture2D(uHullAlbedo, stUvY).rgb * stTriW.y;
+          stNrmY = texture2D(uHullNrm, stUvY).rgb;
+        }
+        if (stTriW.z > 0.001) {
+          stTexLin += texture2D(uHullAlbedo, stUvZ).rgb * stTriW.z;
+          stNrmZ = texture2D(uHullNrm, stUvZ).rgb;
+        }
         // Perceptual normalization around 0.62 midtone keeps pearl, titanium, carbon, bronze & hazard-orange faithful.
         vec3 stTexCol = sqrt(max(stTexLin, vec3(1e-4)));
-        vec3 stAlbedoDetail = mix(vec3(1.0), clamp(stTexCol / 0.62, vec3(0.24), vec3(1.36)), 0.58);
-
-        vec3 stNrmX = texture2D(uHullNrm, stUvX).rgb;
-        vec3 stNrmY = texture2D(uHullNrm, stUvY).rgb;
-        vec3 stNrmZ = texture2D(uHullNrm, stUvZ).rgb;
+        vec3 stAlbedoDetail = mix(vec3(1.0), clamp(stTexCol / 0.62, vec3(0.24), vec3(1.36)), 0.62);
         float stAoRaw = stNrmX.b * stTriW.x + stNrmY.b * stTriW.y + stNrmZ.b * stTriW.z;
         float stSeamAO = mix(0.46, 1.0, smoothstep(0.20, 0.74, stAoRaw));
         float stSeamGrime = 1.0 - smoothstep(0.24, 0.72, stAoRaw);
@@ -802,7 +811,7 @@ function makeHullMaterial(roughness = 0.48, metalness = 0.54, opts = {}) {
         float stDLen = length(stDeltaV);
         if (stDLen > 0.72) stDeltaV *= 0.72 / stDLen;
         normal = normalize(normal + stDeltaV);
-        normal = stPerturbNormal(-vViewPosition, normal, stWinHeightM);
+        if (abs(stWinHeightM) > 1e-5) normal = stPerturbNormal(-vViewPosition, normal, stWinHeightM);
       `)
       .replace('#include <emissivemap_fragment>', /* glsl */ `
         #include <emissivemap_fragment>
@@ -2087,34 +2096,34 @@ export function createTrafficPool(maxCount = 4) {
 
 // Astra-grade non-berthing orbital solar collector & power-relay arrays (strictly 2 draw calls:
 // 1. Triplanar PBR bolted hull armor + illuminated habitable micro-window strips + 3-slot GPU vertex spin
-// 2. Additive volumetric FX: twin telemetry beams, holographic chevrons, induction rabbit rings & nav strobes).
+// 2. Restrained orbital FX: 8 crisp aviation/navigation strobes, docking-collar markers & 1 subtle nadir telemetry cone).
 const SOLAR_EXCHANGE_SECTORS = Object.freeze([
   Object.freeze({
     pos: [840, -80, -1500],
     rot: [0.44, -0.42, 0.24],
-    tint: 0x86efff,
-    fxIntensity: 1.48,
-    rotorRate: 0.135,
-    tenderRate: -0.38,
-    gimbalRate: -0.24
+    tint: 0x8ad8ff,
+    fxIntensity: 0.64,
+    rotorRate: 0.105,
+    tenderRate: -0.26,
+    gimbalRate: -0.19
   }),
   Object.freeze({
     pos: [-1190, -235, -2090],
     rot: [0.32, 0.68, -0.46],
-    tint: 0xffba54,
-    fxIntensity: 1.56,
-    rotorRate: 0.165,
-    tenderRate: -0.44,
-    gimbalRate: 0.29
+    tint: 0xffbe6b,
+    fxIntensity: 0.68,
+    rotorRate: 0.125,
+    tenderRate: -0.30,
+    gimbalRate: 0.22
   }),
   Object.freeze({
     pos: [940, 110, -1670],
     rot: [-0.42, -0.74, 0.38],
-    tint: 0xe684ff,
-    fxIntensity: 1.52,
-    rotorRate: 0.115,
-    tenderRate: -0.34,
-    gimbalRate: -0.32
+    tint: 0xc8a4ff,
+    fxIntensity: 0.66,
+    rotorRate: 0.095,
+    tenderRate: -0.24,
+    gimbalRate: -0.24
   })
 ])
 
@@ -2125,236 +2134,300 @@ export function createSolarExchange(_glbUrl = null) {
   const gimbal = createBatch()
   const fx = createApproachFxBatch()
 
-  const C_SOLAR_CELL = 0x102344
+  const C_SOLAR_CELL = 0x112440
+  const C_RADIATOR = 0xdbe3ec
+  const C_NAV_RED = 0xff4c36
+  const C_NAV_WARM = 0xffe4b8
+  const C_TELEM_ICE = 0xe8f6ff
 
-  // 1. Central armored pressurized reactor hub & open industrial lattice truss spine (spinSlot 0).
-  spine.cylinder(0, 0, 0, 19, 19, 34, 16, C_CARBON, 'y', true, 0.96, 0)
-  spine.cylinder(0, 0, 0, 22.5, 22.5, 18, 16, C_PEARL, 'y', true, 1.0, 1)
-  spine.cylinder(0, 13.5, 0, 23.6, 21.0, 5.5, 16, C_IRON, 'y', true, 0.94, 0)
-  spine.cylinder(0, -13.5, 0, 21.0, 23.6, 5.5, 16, C_IRON, 'y', true, 0.94, 0)
-  spine.cylinder(0, 17.5, 0, 20.5, 20.5, 2.2, 16, C_ORANGE, 'y', true, 1.0, 0)
-  spine.cylinder(0, -17.5, 0, 20.5, 20.5, 2.2, 16, C_ORANGE, 'y', true, 1.0, 0)
+  // -------------------------------------------------------------------------
+  // 1. CONTINUOUS ARMORED PRESSURE CORE & CENTRAL REACTOR HUB (spinSlot 0)
+  // Every bulkhead, collar, conduit, truss, radiator, and rotary alpha-joint
+  // shares a physical load path with zero floating or disconnected parts.
+  // -------------------------------------------------------------------------
+  // Continuous pressurized transfer spine running uninterrupted from nadir dish (-112) to zenith dish (+116)
+  spine.cylinder(0, 2, 0, 10.6, 10.6, 228, 16, C_CARBON, 'y', true, 0.94, 0)
+  // Heavy octagonal central reactor hull & double-flanged bearing bulkhead
+  spine.cylinder(0, 0, 0, 20.5, 20.5, 36, 16, C_IRON, 'y', true, 0.94, 0)
+  spine.cylinder(0, 0, 0, 22.8, 22.8, 18, 16, C_PEARL, 'y', true, 1.0, 1)
+  spine.cylinder(0, 14.5, 0, 23.4, 20.8, 5.4, 16, C_TITAN, 'y', true, 0.96, 0)
+  spine.cylinder(0, -14.5, 0, 20.8, 23.4, 5.4, 16, C_TITAN, 'y', true, 0.96, 0)
+  spine.cylinder(0, 19.2, 0, 20.6, 15.8, 4.4, 16, C_CARBON, 'y', true, 0.92, 0)
+  spine.cylinder(0, -19.2, 0, 15.8, 20.6, 4.4, 16, C_CARBON, 'y', true, 0.92, 0)
+  spine.cylinder(0, 17.2, 0, 21.8, 21.8, 1.4, 16, C_ORANGE, 'y', true, 1.0, 0)
+  spine.cylinder(0, -17.2, 0, 21.8, 21.8, 1.4, 16, C_ORANGE, 'y', true, 1.0, 0)
 
-  // Four radial armored reactor buttresses & thermal fins on the central hub
+  // 4 external pressurized cryo-propellant manifold tanks & armored structural buttresses on the hub
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25
     const c = Math.cos(a), s = Math.sin(a)
-    spine.box(c * 23.5, 0, s * 23.5, 6.2, 22, 6.2, C_TITAN, 0.92, 0)
-    spine.beam([c * 18, -16, s * 18], [c * 28, 0, s * 28], 1.15, C_GOLD_FOIL, 4)
-    spine.beam([c * 18, 16, s * 18], [c * 28, 0, s * 28], 1.15, C_GOLD_FOIL, 4)
+    spine.box(c * 21.6, 0, s * 21.6, 6.4, 24, 6.4, C_TITAN, 0.92, 0)
+    // Spherical/pill pressure vessel seated inside each buttress cradle
+    spine.cylinder(c * 24.4, 0, s * 24.4, 3.4, 3.4, 14, 10, C_CHALK, 'y', true, 0.96, 0)
+    spine.cylinder(c * 24.4, 8.2, s * 24.4, 3.4, 1.2, 2.6, 10, C_GOLD_FOIL, 'y', true, 0.98, 0)
+    spine.cylinder(c * 24.4, -8.2, s * 24.4, 1.2, 3.4, 2.6, 10, C_GOLD_FOIL, 'y', true, 0.98, 0)
+    // Heavy upper & lower structural load straps locking each tank into the hub collars
+    spine.beam([c * 19.5, 13.5, s * 19.5], [c * 25.0, 7.2, s * 25.0], 1.15, C_IRON, 4)
+    spine.beam([c * 19.5, -13.5, s * 19.5], [c * 25.0, -7.2, s * 25.0], 1.15, C_IRON, 4)
+    // Continuous external high-pressure coolant conduit pipes running full height of spine
+    spine.beam([c * 12.0, -108, s * 12.0], [c * 12.0, 112, s * 12.0], 0.85, C_GOLD_FOIL, 6)
   }
 
-  // Open cross-braced structural lattice truss columns rising North (+Y) & South (-Y)
+  // Twin armored +Z / -Z utility docking airlocks & alignment collars anchored directly to central hub
+  for (const sz of [-1, 1]) {
+    spine.cylinder(0, 0, sz * 23.5, 7.8, 6.6, 9.5, 12, C_TITAN, 'z', true, 0.95, 0)
+    spine.cylinder(0, 0, sz * 29.0, 6.4, 5.4, 2.6, 12, C_IRON, 'z', true, 0.92, 0)
+    spine.ring(0, 0, sz * 30.8, 4.2, 5.9, 1.0, 12, C_ORANGE, 'z', 1.0, 0)
+    for (const sx of [-1, 1]) {
+      spine.beam([sx * 8.2, 8.8, sz * 18.5], [sx * 5.2, 4.6, sz * 29.0], 0.72, C_IRON, 4)
+      spine.beam([sx * 8.2, -8.8, sz * 18.5], [sx * 5.2, -4.6, sz * 29.0], 0.72, C_IRON, 4)
+    }
+    // Restrained docking collar alignment marker (small warm-amber beacon)
+    fx.strobe(0, 7.4, sz * 31.2, 2.6, C_NAV_WARM, sz > 0 ? 0.15 : 0.65, 2)
+  }
+
+  // External steel space-frame truss cage & bolted collar rings wrapping the continuous core
   for (const side of [-1, 1]) {
-    const y0 = side * 18
-    const y1 = side * 112
-    const rTruss = 11.5
+    const y0 = side * 20
+    const y1 = side * 110
+    const rTruss = 13.6
     const corners = [
       [rTruss, rTruss], [-rTruss, rTruss], [-rTruss, -rTruss], [rTruss, -rTruss]
     ]
     for (const [cx, cz] of corners) {
-      spine.beam([cx, y0, cz], [cx, y1, cz], 1.1, C_TITAN, 4)
+      spine.beam([cx, y0, cz], [cx, y1, cz], 1.05, C_TITAN, 4)
     }
-    const bays = 4
+    const bays = 5
     for (let b = 0; b < bays; b++) {
       const ya = y0 + (y1 - y0) * (b / bays)
       const yb = y0 + (y1 - y0) * ((b + 1) / bays)
+      // Solid collar ring tying the external steel cage directly into the pressure core at every bay
+      spine.cylinder(0, yb, 0, 14.2, 14.2, 2.2, 12, C_IRON, 'y', true, 0.92, 0)
       for (let i = 0; i < 4; i++) {
         const pA = corners[i]
         const pB = corners[(i + 1) % 4]
         spine.beam([pA[0], yb, pA[1]], [pB[0], yb, pB[1]], 0.72, C_IRON, 4)
-        spine.beam([pA[0], ya, pA[1]], [pB[0], yb, pB[1]], 0.48, C_CARBON, 4)
+        spine.beam([pA[0], ya, pA[1]], [pB[0], yb, pB[1]], 0.46, C_CARBON, 4)
       }
     }
 
-    // Upper & lower pressurized habitation / power conversion drums (hab=1 -> Astra lit micro-windows!)
+    // Upper (+62) & Lower (-62) pressurized power-conversion & habitation drums with tapered pressure bulkheads
     const yHub = side * 62
-    spine.cylinder(0, yHub, 0, 28, 28, 28, 16, C_CHALK, 'y', true, 1.0, 1)
-    spine.cylinder(0, yHub + side * 16.5, 0, 30.5, 29.2, 5.5, 16, C_ORANGE, 'y', true, 1.0, 0)
-    spine.cylinder(0, yHub - side * 16.5, 0, 29.5, 29.5, 4.5, 16, C_IRON, 'y', true, 0.92, 0)
-    spine.cylinder(0, yHub + side * 24, 0, 22, 18.5, 12, 16, C_CARBON, 'y', true, 0.92, 0)
-    spine.cylinder(0, yHub + side * 34, 0, 14, 9.5, 11, 12, C_PEARL, 'y', true, 0.96, 1)
+    // Lower/inner conical bulkhead transition sealing core (r=13.6) flush into drum (r=28)
+    spine.cylinder(0, yHub - side * 19.5, 0, side > 0 ? 15.2 : 28.0, side > 0 ? 28.0 : 15.2, 9.0, 16, C_IRON, 'y', true, 0.92, 0)
+    // Main habitable armored conversion drum (hab=1 -> subtle warm recessed micro-windows)
+    spine.cylinder(0, yHub, 0, 28.2, 28.2, 30.0, 20, C_CHALK, 'y', true, 1.0, 1)
+    // Heavy upper & lower structural clamping bands
+    spine.cylinder(0, yHub + side * 15.8, 0, 29.8, 29.2, 4.2, 20, C_TITAN, 'y', true, 0.96, 0)
+    spine.cylinder(0, yHub + side * 13.0, 0, 29.2, 29.2, 1.5, 20, C_ORANGE, 'y', true, 1.0, 0)
+    spine.cylinder(0, yHub - side * 15.8, 0, 29.4, 29.4, 3.8, 20, C_CARBON, 'y', true, 0.92, 0)
+    // Tapered outer avionics bulkhead & stepped instrumentation deck sealing back to core
+    spine.cylinder(0, yHub + side * 23.0, 0, side > 0 ? 25.0 : 17.5, side > 0 ? 17.5 : 25.0, 10.5, 16, C_CARBON, 'y', true, 0.92, 0)
+    spine.cylinder(0, yHub + side * 32.5, 0, side > 0 ? 17.2 : 12.2, side > 0 ? 12.2 : 17.2, 9.5, 16, C_PEARL, 'y', true, 0.96, 1)
 
-    // Twin articulated photovoltaic wing arrays built on open structural lattice booms
-    for (const wing of [-1, 1]) {
-      // Structural twin-chord truss boom with diagonal bracing
-      spine.beam([wing * 26, yHub + 3.4, 0], [wing * 182, yHub + 2.2, 0], 1.35, C_TITAN, 4)
-      spine.beam([wing * 26, yHub - 3.4, 0], [wing * 182, yHub - 2.2, 0], 1.35, C_TITAN, 4)
-      spine.beam([wing * 26, yHub, 0], [wing * 182, yHub, 0], 1.55, C_GOLD_FOIL, 6)
-      for (let s = 0; s < 6; s++) {
-        const xa = wing * (36 + s * 24)
-        const xb = wing * (58 + s * 24)
-        spine.beam([xa, yHub - 3.0, 0], [xb, yHub + 2.6, 0], 0.55, C_IRON, 4)
-        spine.beam([xa, yHub + 3.0, 0], [xb, yHub - 2.6, 0], 0.55, C_IRON, 4)
-      }
-      // 6 chamfered multi-bay sapphire photovoltaic arrays per arm
-      for (let j = 0; j < 6; j++) {
-        const x = wing * (52 + j * 22.5)
-        for (const row of [-1, 1]) {
-          const py = yHub + row * 18.5
-          // Titanium outer structural frame
-          spine.box(x, py, 0, 20.6, 28.5, 1.8, C_ALLOY, 0.95, 0)
-          // Deep aerospace silicon solar cell substrate
-          spine.box(x, py, 0, 18.6, 26.2, 2.25, C_SOLAR_CELL, 1.0, 0)
-          // Central gold power busbar + horizontal collector ribs
-          spine.box(x, py, 0, 0.85, 26.6, 2.55, C_GOLD_FOIL, 1.0, 0)
-          spine.box(x, py + 7.5, 0, 19.0, 0.65, 2.45, C_TITAN, 0.92, 0)
-          spine.box(x, py - 7.5, 0, 19.0, 0.65, 2.45, C_TITAN, 0.92, 0)
-          // Vertical tie-strut connecting panel bay to lattice boom
-          spine.beam([x, yHub + row * 3.0, 0], [x, py - row * 12.5, 0], 0.72, C_IRON, 4)
+    // Deployable ceramic-white thermal rejection radiator wings along +/-Z (authentic ISS/Astra detail)
+    for (const sz of [-1, 1]) {
+      // Heavy radiator manifold mount collar bolted to drum face
+      spine.box(0, yHub, sz * 29.2, 8.8, 12.0, 6.2, C_IRON, 0.94, 0)
+      spine.beam([0, yHub, sz * 28.0], [0, yHub, sz * 82.0], 1.25, C_TITAN, 6)
+      spine.beam([0, yHub + 10.5, sz * 26.5], [0, yHub + 1.5, sz * 46.0], 0.72, C_IRON, 4)
+      spine.beam([0, yHub - 10.5, sz * 26.5], [0, yHub - 1.5, sz * 46.0], 0.72, C_IRON, 4)
+      // 3 corrugated white-ceramic ammonia thermal radiator leaves per boom
+      for (let r = 0; r < 3; r++) {
+        const zPan = sz * (42 + r * 17.5)
+        for (const sx of [-1, 1]) {
+          spine.box(sx * 11.2, yHub, zPan, 18.8, 1.15, 14.5, C_RADIATOR, 0.98, 0)
+          spine.box(sx * 11.2, yHub, zPan, 19.2, 1.45, 0.75, C_TITAN, 0.92, 0)
+          spine.beam([0, yHub, zPan], [sx * 2.4, yHub, zPan], 0.62, C_CARBON, 4)
         }
       }
-      // Armored wingtip beacon pod & thermal louver cap
-      spine.box(wing * 183, yHub, 0, 6.2, 10.5, 5.2, C_CHALK, 0.96, 0)
-      spine.box(wing * 186.5, yHub, 0, 2.4, 7.2, 3.6, C_ORANGE, 1.0, 0)
-      fx.strobe(wing * 188, yHub, 0, 6.2, wing > 0 ? C_CYAN : C_AMBER, (wing > 0 ? 0.12 : 0.62) + (side > 0 ? 0.0 : 0.25), 2)
     }
 
-    // Sequential induction-ring rabbit pulses around upper/lower habitation collars
-    for (let k = 0; k < 10; k++) {
-      const ang = (k / 10) * Math.PI * 2
-      const rCol = 25.5
-      fx.strobe(Math.cos(ang) * rCol, yHub + side * 22, Math.sin(ang) * rCol, 2.5, k % 2 ? C_CYAN : C_AMBER, k / 10, 0)
+    // Twin heavy articulated photovoltaic wing arrays anchored via real rotary alpha-joint yokes
+    for (const wing of [-1, 1]) {
+      // Heavy cylindrical rotary alpha-joint gearbox & bolted flange sleeve recessed into drum side
+      spine.cylinder(wing * 29.5, yHub, 0, 8.4, 7.6, 10.5, 12, C_IRON, 'x', true, 0.94, 0)
+      spine.cylinder(wing * 36.2, yHub, 0, 6.4, 5.2, 6.2, 12, C_GOLD_FOIL, 'x', true, 0.98, 0)
+      spine.box(wing * 41.2, yHub, 0, 5.4, 9.2, 8.2, C_TITAN, 0.95, 0)
+      // Diagonal structural gusset struts tying the alpha-joint yoke firmly to upper/lower drum bulkheads
+      spine.beam([wing * 26.0, yHub + 13.5, 5.0], [wing * 41.0, yHub + 3.8, 3.0], 0.92, C_IRON, 4)
+      spine.beam([wing * 26.0, yHub + 13.5, -5.0], [wing * 41.0, yHub + 3.8, -3.0], 0.92, C_IRON, 4)
+      spine.beam([wing * 26.0, yHub - 13.5, 5.0], [wing * 41.0, yHub - 3.8, 3.0], 0.92, C_IRON, 4)
+      spine.beam([wing * 26.0, yHub - 13.5, -5.0], [wing * 41.0, yHub - 3.8, -3.0], 0.92, C_IRON, 4)
+
+      // 3D triangular box-truss boom (upper, lower, front & aft stabilizer chords + rigid diagonals)
+      spine.beam([wing * 39, yHub + 3.4, 0], [wing * 176, yHub + 2.0, 0], 1.25, C_TITAN, 4)
+      spine.beam([wing * 39, yHub - 3.4, 0], [wing * 176, yHub - 2.0, 0], 1.25, C_TITAN, 4)
+      spine.beam([wing * 39, yHub, 3.0], [wing * 176, yHub, 1.8], 0.95, C_IRON, 4)
+      spine.beam([wing * 39, yHub, -3.0], [wing * 176, yHub, -1.8], 0.95, C_IRON, 4)
+      spine.beam([wing * 39, yHub, 0], [wing * 176, yHub, 0], 1.35, C_GOLD_FOIL, 6)
+      for (let s = 0; s < 6; s++) {
+        const xa = wing * (42 + s * 22)
+        const xb = wing * (64 + s * 22)
+        // Cross bulkheads + X-diagonals locking boom chords into rigid truss bays
+        spine.beam([xa, yHub - 3.0, 0], [xa, yHub + 3.0, 0], 0.65, C_CARBON, 4)
+        spine.beam([xa, yHub - 3.0, 0], [xb, yHub + 2.4, 0], 0.52, C_IRON, 4)
+        spine.beam([xa, yHub + 3.0, 0], [xb, yHub - 2.4, 0], 0.52, C_IRON, 4)
+      }
+
+      // 6 solidly clamped multi-bay photovoltaic wings per arm (anchored by twin hinge brackets — zero gaps!)
+      for (let j = 0; j < 6; j++) {
+        const x = wing * (55 + j * 20.8)
+        // Clamp collar block around the boom at each bay station
+        spine.box(x, yHub, 0, 4.4, 7.6, 5.8, C_CARBON, 0.94, 0)
+        for (const row of [-1, 1]) {
+          const py = yHub + row * 17.8
+          // Twin rigid hinge-bracket struts tying panel frame directly into the boom clamp block
+          spine.beam([x - 5.2, yHub + row * 2.8, 0], [x - 5.2, py - row * 11.5, 0], 0.72, C_TITAN, 4)
+          spine.beam([x + 5.2, yHub + row * 2.8, 0], [x + 5.2, py - row * 11.5, 0], 0.72, C_TITAN, 4)
+          // Heavy titanium perimeter frame
+          spine.box(x, py, 0, 19.4, 27.6, 1.5, C_ALLOY, 0.96, 0)
+          // Deep dark-sapphire silicon photovoltaic cells
+          spine.box(x, py, 0, 17.6, 25.4, 1.95, C_SOLAR_CELL, 1.0, 0)
+          // Fine gold power-collection busbar & horizontal structural stiffener ribs
+          spine.box(x, py, 0, 0.68, 25.8, 2.22, C_GOLD_FOIL, 1.0, 0)
+          spine.box(x, py + 7.4, 0, 18.0, 0.55, 2.15, C_TITAN, 0.92, 0)
+          spine.box(x, py - 7.4, 0, 18.0, 0.55, 2.15, C_TITAN, 0.92, 0)
+        }
+      }
+      // Armored wingtip stabilizer cap & single crisp aviation anti-collision strobe (red port / warm starboard)
+      spine.box(wing * 178, yHub, 0, 6.2, 9.4, 5.0, C_CHALK, 0.96, 0)
+      spine.box(wing * 181.6, yHub, 0, 2.2, 6.4, 3.4, C_ORANGE, 1.0, 0)
+      fx.strobe(wing * 184, yHub, 0, 3.4, wing < 0 ? C_NAV_RED : C_NAV_WARM, (wing > 0 ? 0.08 : 0.58) + (side > 0 ? 0.0 : 0.25), 2)
     }
   }
 
-  // Zenith high-gain telemetry dish (+Y) & tall deep-space comms mast
-  spine.dish(0, 114, 0, 16, 4.6, 16, 4, C_PEARL, C_GOLD_FOIL, 1, 0.55)
-  spine.cylinder(0, 134, 0, 2.6, 1.0, 38, 8, C_ALLOY, 'y', true, 0.96, 0)
+  // Zenith high-gain parabolic comms dish (+Y) seated flush on stepped pedestal collar
+  spine.cylinder(0, 114, 0, 13.8, 9.6, 8.0, 16, C_TITAN, 'y', true, 0.95, 0)
+  spine.dish(0, 117.5, 0, 17.5, 4.8, 18, 4, C_PEARL, C_GOLD_FOIL, 1, 0.65)
+  spine.cylinder(0, 135, 0, 2.4, 1.0, 34, 10, C_ALLOY, 'y', true, 0.96, 0)
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2
-    spine.beam([Math.cos(a) * 11, 117, Math.sin(a) * 11], [0, 132, 0], 0.52, C_TITAN, 4)
+    spine.beam([Math.cos(a) * 12.5, 120.5, Math.sin(a) * 12.5], [0, 136, 0], 0.58, C_TITAN, 4)
+    // Rear backing ribs bracing dish underside to the pedestal collar
+    spine.beam([Math.cos(a + Math.PI / 3) * 9.5, 113, Math.sin(a + Math.PI / 3) * 9.5], [Math.cos(a + Math.PI / 3) * 16.5, 121.5, Math.sin(a + Math.PI / 3) * 16.5], 0.55, C_IRON, 4)
   }
-  spine.beam([-13, 144, 0], [13, 144, 0], 0.55, C_ORANGE, 4)
-  spine.beam([0, 150, -9], [0, 150, 9], 0.48, C_ALLOY, 4)
-  fx.strobe(0, 156, 0, 7.2, C_RED, 0.08, 2)
+  spine.beam([-12, 144, 0], [12, 144, 0], 0.52, C_ORANGE, 4)
+  spine.beam([0, 149, -8], [0, 149, 8], 0.46, C_ALLOY, 4)
+  // Single crisp aviation red zenith mast beacon
+  fx.strobe(0, 154, 0, 3.8, C_NAV_RED, 0.12, 2)
 
-  // Nadir parabolic solar power-beaming concentrator dish (-Y) & emitter spire
-  spine.dish(0, -108, 0, 22, 6.8, 18, 4, C_ALLOY, C_ORANGE, -1, 0.6)
+  // Nadir parabolic power-beaming concentrator dish (-Y) seated flush on heavy armored gimbal collar
+  spine.cylinder(0, -108, 0, 10.6, 14.8, 9.0, 16, C_IRON, 'y', true, 0.94, 0)
+  spine.dish(0, -112, 0, 22.5, 6.8, 20, 4, C_ALLOY, C_ORANGE, -1, 0.72)
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + Math.PI / 3
-    spine.beam([Math.cos(a) * 15, -112, Math.sin(a) * 15], [0, -124, 0], 0.65, C_GOLD_FOIL, 4)
+    spine.beam([Math.cos(a) * 15.8, -116, Math.sin(a) * 15.8], [0, -129, 0], 0.70, C_GOLD_FOIL, 4)
+    spine.beam([Math.cos(a + Math.PI / 3) * 11.0, -108, Math.sin(a + Math.PI / 3) * 11.0], [Math.cos(a + Math.PI / 3) * 20.5, -117.5, Math.sin(a + Math.PI / 3) * 20.5], 0.60, C_CARBON, 4)
   }
-  spine.cylinder(0, -124, 0, 2.8, 1.4, 8, 8, C_BRONZE, 'y', true, 0.96, 0)
-  fx.strobe(0, -129, 0, 6.8, C_CYAN, 0.45, 2)
+  spine.cylinder(0, -128.5, 0, 3.0, 1.5, 8.5, 10, C_BRONZE, 'y', true, 0.96, 0)
+  // Single subtle nadir emitter status beacon
+  fx.strobe(0, -133.5, 0, 3.2, C_TELEM_ICE, 0.45, 2)
 
-  // 2. Heavy Counter-Rotating Centrifuge Collector & Habitat Ring (spinSlot 1, r = 84..102 m).
-  rotor.ring(0, 0, 0, 84, 100, 6.2, 48, C_PEARL, 'y', 1.0, 1)
-  rotor.ring(0, 0, 0, 79.5, 84, 3.6, 48, C_CARBON, 'y', 0.92, 0)
-  rotor.ring(0, 6.8, 0, 95, 101.5, 1.6, 48, C_GOLD_FOIL, 'y', 1.0, 0)
-  rotor.ring(0, -6.8, 0, 95, 101.5, 1.6, 48, C_ORANGE, 'y', 1.0, 0)
-  rotor.ring(0, 0, 0, 23, 27, 7.2, 20, C_IRON, 'y', 0.94, 0)
+  // -------------------------------------------------------------------------
+  // 2. HEAVY COUNTER-ROTATING CENTRIFUGE HABITAT RING (spinSlot 1, r=82..98 m)
+  // Sealed bearing hub collar + 6 heavy enclosed box-girder spokes + rim clamps
+  // -------------------------------------------------------------------------
+  // Heavy double-flanged rotary bearing collar tightly fitted around the central hub (r=22.5..28.5 m)
+  rotor.ring(0, 0, 0, 22.6, 28.5, 7.6, 24, C_IRON, 'y', 0.94, 0)
+  rotor.ring(0, 8.2, 0, 23.0, 27.6, 1.4, 24, C_GOLD_FOIL, 'y', 1.0, 0)
+  rotor.ring(0, -8.2, 0, 23.0, 27.6, 1.4, 24, C_GOLD_FOIL, 'y', 1.0, 0)
 
-  // 8 open structural truss spokes connecting hub collar to centrifuge ring (Astra Meridian style!)
-  for (let j = 0; j < 8; j++) {
-    const a = (j / 8) * Math.PI * 2
+  // Main pressurized centrifuge habitat torus + armored inner keel + thermal trim bands
+  rotor.ring(0, 0, 0, 82.0, 96.8, 6.4, 48, C_PEARL, 'y', 1.0, 1)
+  rotor.ring(0, 0, 0, 77.6, 82.2, 4.2, 48, C_CARBON, 'y', 0.92, 0)
+  rotor.ring(0, 6.8, 0, 91.0, 97.6, 1.4, 48, C_TITAN, 'y', 0.96, 0)
+  rotor.ring(0, -6.8, 0, 91.0, 97.6, 1.4, 48, C_TITAN, 'y', 0.96, 0)
+  rotor.ring(0, 0, 0, 96.6, 98.2, 1.8, 48, C_GOLD_FOIL, 'y', 1.0, 0)
+
+  // 6 heavy enclosed transit spokes with bolted hub sleeves, box-truss chords & rim clamp fairings
+  for (let j = 0; j < 6; j++) {
+    const a = (j / 6) * Math.PI * 2
     const c = Math.cos(a), s = Math.sin(a)
-    rotor.beam([c * 25, 0, s * 25], [c * 84, 0, s * 84], 1.55, C_TITAN, 6)
-    rotor.beam([c * 25, 6.5, s * 25], [c * 84, 3.2, s * 84], 0.72, C_IRON, 4)
-    rotor.beam([c * 25, -6.5, s * 25], [c * 84, -3.2, s * 84], 0.72, C_IRON, 4)
+    const tx = -s, tz = c // tangent vector for side truss rails
+    // Primary pressurized transit tube running continuously from bearing collar (26.5) into inner keel (79.5)
+    rotor.beam([c * 26.5, 0, s * 26.5], [c * 79.5, 0, s * 79.5], 2.45, C_CHALK, 8)
+    // Upper & lower tapered box-girder steel truss chords anchoring hub collar to centrifuge flanks
+    rotor.beam([c * 27.0, 6.8, s * 27.0], [c * 79.0, 3.6, s * 79.0], 0.95, C_TITAN, 4)
+    rotor.beam([c * 27.0, -6.8, s * 27.0], [c * 79.0, -3.6, s * 79.0], 0.95, C_TITAN, 4)
+    // Side stabilizer rails framing the transit tube into a solid 3D girder
+    rotor.beam([c * 27.5 + tx * 3.0, 0, s * 27.5 + tz * 3.0], [c * 79.0 + tx * 2.4, 0, s * 79.0 + tz * 2.4], 0.65, C_IRON, 4)
+    rotor.beam([c * 27.5 - tx * 3.0, 0, s * 27.5 - tz * 3.0], [c * 79.0 - tx * 2.4, 0, s * 79.0 - tz * 2.4], 0.65, C_IRON, 4)
+    // Heavy bolted root sleeve & rim bulkhead clamp fairing (eliminates spoke-to-ring seam!)
+    rotor.box(c * 31.0, 0, s * 31.0, 7.6, 11.2, 7.6, C_CARBON, 0.94, 0)
+    rotor.box(c * 79.2, 0, s * 79.2, 9.2, 12.6, 9.2, C_IRON, 0.94, 0)
+    // External observatory / ballast / logistics module seated seamlessly on the outer rim
     if (j % 2 === 0) {
-      // 4 External pressurized observatory & capacitor pods with habitable lit micro-windows
-      rotor.box(c * 104, 0, s * 104, 16, 13.5, 16, C_CHALK, 0.98, 1)
-      rotor.box(c * 112.5, 0, s * 112.5, 4.2, 8.2, 5.4, C_ORANGE, 1.0, 0)
-      rotor.cylinder(c * 104, 9.2, s * 104, 4.2, 2.8, 5.2, 8, C_TITAN, 'y', true, 0.94, 0)
+      rotor.box(c * 100.2, 0, s * 100.2, 14.5, 13.8, 15.2, C_CHALK, 0.98, 1)
+      rotor.box(c * 107.8, 0, s * 107.8, 3.4, 8.6, 5.2, C_ORANGE, 1.0, 0)
+      rotor.cylinder(c * 100.2, 9.0, s * 100.2, 4.4, 3.0, 4.8, 10, C_TITAN, 'y', true, 0.95, 0)
+      rotor.cylinder(c * 100.2, -9.0, s * 100.2, 3.0, 4.4, 4.8, 10, C_IRON, 'y', true, 0.92, 0)
     } else {
-      // 4 Mid-ring capacitor fin assemblies
-      rotor.box(c * 101, 0, s * 101, 9.5, 16.5, 8.5, C_IRON, 0.94, 0)
-      rotor.box(c * 105.5, 0, s * 105.5, 2.6, 14.0, 3.2, C_GOLD_FOIL, 1.0, 0)
+      rotor.box(c * 98.8, 0, s * 98.8, 9.8, 15.8, 9.4, C_TITAN, 0.94, 0)
+      rotor.box(c * 103.8, 0, s * 103.8, 2.4, 12.6, 3.8, C_GOLD_FOIL, 1.0, 0)
     }
   }
 
-  // 3. Counter-Rotating Inner Sensor & Induction Gimbal Rings (spinSlot 4, r = 46..53 m).
+  // -------------------------------------------------------------------------
+  // 3. COUNTER-ROTATING INNER MAGNETIC FLYWHEEL RINGS (spinSlot 4, r=44..52 m)
+  // Seated on dedicated core bearing collars with braced radial trusses.
+  // -------------------------------------------------------------------------
   for (const sy of [-1, 1]) {
-    gimbal.ring(0, sy * 27, 0, 46, 53, 2.2, 32, C_ALLOY, 'y', 0.96, 0)
-    gimbal.ring(0, sy * 27, 0, 53, 55.2, 1.1, 32, C_GOLD_FOIL, 'y', 1.0, 0)
+    const yG = sy * 27
+    gimbal.ring(0, yG, 0, 14.2, 19.2, 3.8, 20, C_IRON, 'y', 0.94, 0)
+    gimbal.ring(0, yG, 0, 44.5, 51.6, 2.6, 36, C_ALLOY, 'y', 0.96, 0)
+    gimbal.ring(0, yG, 0, 51.6, 53.6, 1.2, 36, C_GOLD_FOIL, 'y', 1.0, 0)
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25
       const c = Math.cos(a), s = Math.sin(a)
-      gimbal.beam([c * 18, sy * 22, s * 18], [c * 48, sy * 27, s * 48], 0.95, C_IRON, 4)
-      gimbal.box(c * 54, sy * 27, s * 54, 7.2, 5.5, 7.2, C_CARBON, 0.92, 0)
+      gimbal.beam([c * 17.5, yG, s * 17.5], [c * 46.5, yG, s * 46.5], 1.25, C_TITAN, 4)
+      gimbal.beam([c * 17.5, yG + sy * 3.2, s * 17.5], [c * 46.0, yG, s * 46.0], 0.62, C_IRON, 4)
+      gimbal.beam([c * 17.5, yG - sy * 3.2, s * 17.5], [c * 46.0, yG, s * 46.0], 0.62, C_IRON, 4)
+      gimbal.box(c * 52.8, yG, s * 52.8, 7.6, 6.2, 7.6, C_CARBON, 0.92, 0)
+      gimbal.box(c * 56.6, yG, s * 56.6, 2.2, 3.6, 3.6, C_ORANGE, 1.0, 0)
     }
   }
 
-  // 4. Orbiting Multi-Part Industrial Service Tenders (spinSlot 2).
+  // -------------------------------------------------------------------------
+  // 4. ORBITING INDUSTRIAL UTILITY TUGS (spinSlot 2, realistic multi-part hulls)
+  // Tapered command bow, armored cargo chassis, radiator wings & twin thruster bells.
+  // -------------------------------------------------------------------------
   for (const side of [-1, 1]) {
-    const x = side * 158
-    const y = side * 16
+    const x = side * 144
+    const y = side * 14
     const dir = -side
-    // Stepped fuselage + armored nose + cargo collar + cockpit + twin engine nacelles
-    tenders.box(x, y, 0, 9.5, 7.2, 26, C_PEARL, 0.98, 0)
-    tenders.box(x, y, dir * 14, 7.2, 5.4, 6.5, C_CHALK, 0.95, 0)
-    tenders.box(x, y + 3.8, dir * 5.5, 6.2, 3.4, 7.2, C_CARBON, 0.90, 0)
-    tenders.box(x, y, -dir * 4.5, 11.4, 8.2, 5.5, C_ORANGE, 1.0, 0)
+    // Armored central spine + pressurized logistics hull
+    tenders.box(x, y, 0, 8.8, 6.6, 22, C_PEARL, 0.98, 0)
+    // Tapered nose cone & armored flight deck canopy
+    tenders.cylinder(x, y, dir * 13.5, 3.8, 2.0, 6.0, 8, C_CHALK, 'z', true, 0.96, 0)
+    tenders.box(x, y + 3.4, dir * 6.5, 5.4, 2.8, 6.8, C_CARBON, 0.90, 0)
+    // Hazard collar & dorsal docking clamp
+    tenders.box(x, y, -dir * 3.5, 10.2, 7.4, 4.6, C_ORANGE, 1.0, 0)
+    // Twin pylon-mounted main engine pods + nozzle bells + thermal fins
     for (const sx of [-1, 1]) {
-      tenders.box(x + sx * 7.8, y - 0.6, -dir * 6, 4.4, 4.2, 14.5, C_TITAN, 0.94, 0)
-      tenders.beam([x + sx * 4.2, y, -dir * 4], [x + sx * 7.2, y - 0.5, -dir * 5], 0.85, C_IRON, 4)
+      tenders.beam([x + sx * 3.8, y, -dir * 2.5], [x + sx * 7.6, y - 0.5, -dir * 4.5], 0.95, C_IRON, 4)
+      tenders.cylinder(x + sx * 8.0, y - 0.5, -dir * 6.5, 2.3, 2.1, 12.5, 10, C_TITAN, 'z', true, 0.94, 0)
+      tenders.cylinder(x + sx * 8.0, y - 0.5, -dir * 14.0, 1.6, 2.4, 3.2, 10, C_BRONZE, 'z', true, 0.94, 0)
+      tenders.box(x + sx * 10.6, y - 0.5, -dir * 5.0, 3.2, 0.55, 8.5, C_RADIATOR, 0.96, 0)
     }
   }
 
-  // 5. Astra Volumetric Solar Effects (Draw Call #2: core conduit, twin beams, holographic chevrons, induction rings & strobes).
-  // Luminous internal plasma core conduit shining through the open cross-braced lattice spine (kind 3)
-  for (const sy of [-1, 1]) {
-    fx.quad(
-      [[-11.5, sy * 16, 0], [11.5, sy * 16, 0], [10.5, sy * 116, 0], [-10.5, sy * 116, 0]],
-      0xf0f8ff, sy > 0 ? 0.12 : 0.62, 3
-    )
-    fx.quad(
-      [[0, sy * 16, -11.5], [0, sy * 16, 11.5], [0, sy * 116, 10.5], [0, sy * 116, -10.5]],
-      0xf0f8ff, sy > 0 ? 0.12 : 0.62, 3
-    )
-  }
-  // Twin wide conical volumetric solar-power / deep-space telemetry beams projecting north & south (kind 3)
+  // -------------------------------------------------------------------------
+  // 5. RESTRAINED AEROSPACE TELEMETRY & NAVIGATION FX (Draw Call #2)
+  // Zero neon ring spam or blinding internal plasma beams — strictly realistic
+  // orbital anti-collision beacons + 1 subtle nadir power-beaming dish cone.
+  // -------------------------------------------------------------------------
   fx.quad(
-    [[-7.5, -120, 0], [7.5, -120, 0], [38, -305, 0], [-38, -305, 0]],
-    0xf0f8ff, 0.22, 3
+    [[-5.2, -131, 0], [5.2, -131, 0], [26, -275, 0], [-26, -275, 0]],
+    C_TELEM_ICE, 0.22, 3
   )
   fx.quad(
-    [[0, -120, -7.5], [0, -120, 7.5], [0, -305, 38], [0, -305, -38]],
-    0xf0f8ff, 0.22, 3
+    [[0, -131, -5.2], [0, -131, 5.2], [0, -275, 26], [0, -275, -26]],
+    C_TELEM_ICE, 0.22, 3
   )
-  fx.quad(
-    [[-6.5, 122, 0], [6.5, 122, 0], [32, 290, 0], [-32, 290, 0]],
-    0xf0f8ff, 0.68, 3
-  )
-  fx.quad(
-    [[0, 122, -6.5], [0, 122, 6.5], [0, 290, 32], [0, 290, -32]],
-    0xf0f8ff, 0.68, 3
-  )
-
-  // Holographic collector corridor alignment V-chevrons flanking +Z & -Z approaches (kind 1)
-  for (const sz of [1, -1]) {
-    for (let i = 0; i < 4; i++) {
-      const z = sz * (124 + i * 24)
-      const w = 24.0 + i * 3.8
-      const h = 10.5 + i * 1.4
-      fx.chevron(0, 0, z, w, h, 1.75, i === 0 ? 0xffe8c2 : 0xf0f8ff, i / 4)
-    }
-  }
-
-  // Sequential induction-ring rabbit pulses around the central reactor core & outer centrifuge ring (kind 0)
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2
-    const c = Math.cos(a), s = Math.sin(a)
-    fx.strobe(c * 24.5, 11.5, s * 24.5, 3.8, i % 3 === 0 ? 0xffe8c2 : 0xf0f8ff, i / 12, 0)
-    fx.strobe(c * 24.5, -11.5, s * 24.5, 3.8, i % 3 === 0 ? 0xffe8c2 : 0xf0f8ff, ((i + 6) % 12) / 12, 0)
-    fx.strobe(c * 55.5, 27, s * 55.5, 4.2, 0xf0f8ff, i / 12, 0)
-    fx.strobe(c * 55.5, -27, s * 55.5, 4.2, 0xf0f8ff, ((i + 6) % 12) / 12, 0)
-  }
-  for (let i = 0; i < 24; i++) {
-    const a = (i / 24) * Math.PI * 2
-    const c = Math.cos(a), s = Math.sin(a)
-    fx.strobe(c * 104, 6.5, s * 104, 5.4, i % 4 === 0 ? 0xffe8c2 : 0xf0f8ff, i / 24, 0)
-    fx.strobe(c * 104, -6.5, s * 104, 5.4, i % 4 === 0 ? 0xffe8c2 : 0xf0f8ff, ((i + 12) % 24) / 24, 0)
-  }
-
-  // Perimeter guide & spire beacons flanking the centrifuge plane and tips (kind 2)
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2
-    fx.strobe(Math.cos(a) * 110, 0, Math.sin(a) * 110, 7.6, i % 2 ? 0xffe8c2 : 0xf0f8ff, i * 0.25, 2)
-  }
-  fx.strobe(0, 146, 0, 8.2, 0xf0f8ff, 0.1, 2)
-  fx.strobe(0, -142, 0, 8.2, 0xf0f8ff, 0.6, 2)
+  // 2 subtle perimeter navigation clearance beacons on the centrifuge plane (+/-X)
+  fx.strobe(111, 0, 0, 3.6, C_NAV_WARM, 0.0, 2)
+  fx.strobe(-111, 0, 0, 3.6, C_NAV_RED, 0.5, 2)
 
   const geo = mergeStationHullBatches([
     { batch: spine, spinSlot: 0 },
@@ -2362,7 +2435,7 @@ export function createSolarExchange(_glbUrl = null) {
     { batch: tenders, spinSlot: 2 },
     { batch: gimbal, spinSlot: 4 }
   ])
-  const mat = makeHullMaterial(0.42, 0.58, { windows: true, panelScale: 0.95 })
+  const mat = makeHullMaterial(0.40, 0.62, { windows: true, panelScale: 0.95 })
   const hullMesh = new THREE.Mesh(geo, mat)
   hullMesh.name = 'solar_exchange_hull'
 
