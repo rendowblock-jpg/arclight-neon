@@ -29,3 +29,29 @@ test('companion worlds and collectors stay off the six primary flight paths', ()
     mesh.material.dispose()
   }
 })
+
+test('Solar Exchange is an Astra-grade PBR megastructure + volumetric FX in 2 draws with per-sector variation', () => {
+  const ex = createSolarExchange()
+  try {
+    assert.equal(ex.group.children.length, 2)
+    assert.equal(ex.isHeroLoaded(), true)
+    const hull = ex.group.children.find(c => c.name === 'solar_exchange_hull')
+    const fx = ex.group.children.find(c => c.name === 'solar_exchange_fx')
+    assert.ok(hull && hull.geometry.getAttribute('aHabitable') && hull.geometry.getAttribute('aSpinSlot'), 'hull must include Astra micro-window habitable + GPU-spin part attributes')
+    assert.ok(hull.geometry.getAttribute('position').count > 4000, 'hull must have rich industrial lattice/dish/array detail')
+    assert.ok(fx && fx.material.uniforms.uTime && fx.material.uniforms.uTint, 'fx mesh must carry volumetric shader uniforms uTime + uTint')
+
+    const colors = []
+    const positions = []
+    for (let s = 0; s < 3; s++) {
+      ex.update(s, 12.5)
+      colors.push(fx.material.uniforms.uTint.value.getHex())
+      positions.push(ex.group.position.toArray().join(','))
+    }
+    assert.equal(new Set(colors).size, 3, 'each Jump sector must have a distinct Solar Exchange FX signature tint')
+    assert.equal(new Set(positions).size, 3, 'each Jump sector must place Solar Exchange at its own orbital coordinates')
+    assert.ok(fx.material.uniforms.uTime.value === 12.5)
+  } finally {
+    ex.dispose()
+  }
+})

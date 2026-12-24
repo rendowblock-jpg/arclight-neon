@@ -252,8 +252,9 @@ function drawTracker(pose, camera, pending, compact, local) {
   const y = H * 0.5 * (1 - v.y)
   const deckTop = H > W ? H - 250 : H - 145
   const show = !away && x > 26 && x < W - 26 && y > 72 && y < (compact ? deckTop : H - 90)
-  dom.tracker.hidden = !show || distance < 400
-  dom.edge.hidden = show
+  const hideTracker = !show || distance < 400
+  if (dom.tracker.hidden !== hideTracker) dom.tracker.hidden = hideTracker
+  if (dom.edge.hidden !== show) dom.edge.hidden = show
   if (!show) {
     const r = Math.min((W * 0.5 - 46) / Math.max(0.001, Math.abs(Math.cos(theta))), (H * 0.5 - 102) / Math.max(0.001, Math.abs(Math.sin(theta))))
     let ex = W * 0.5 + r * Math.cos(theta)
@@ -264,8 +265,10 @@ function drawTracker(pose, camera, pending, compact, local) {
       ey = Math.min(deckTop - 24, Math.max(H > W ? 138 : 80, ey))
     } else if (ex < 265 && ey > H - 210) ey = H - 210
     if (!compact && ex > W - 225 && ey > H - 220) ey = H - 220
-    dom.edge.style.transform = `translate3d(${ex.toFixed(1)}px,${ey.toFixed(1)}px,0) translate(-50%,-50%)`
-    labels.arrow.style.transform = 'rotate(' + theta + 'rad)'
+    const edgeTf = `translate3d(${ex.toFixed(1)}px,${ey.toFixed(1)}px,0) translate(-50%,-50%)`
+    if (dom.edge._tf !== edgeTf) { dom.edge._tf = edgeTf; dom.edge.style.transform = edgeTf }
+    const arrowTf = `rotate(${theta.toFixed(3)}rad)`
+    if (labels.arrow._tf !== arrowTf) { labels.arrow._tf = arrowTf; labels.arrow.style.transform = arrowTf }
     text(labels.edge, distanceText(distance))
     return
   }
@@ -276,7 +279,8 @@ function drawTracker(pose, camera, pending, compact, local) {
   const dy = compact && y + 66 > deckTop ? -32 : y > H * 0.68 ? -38 : y < 160 ? 44 : -34
   const center = distance < 2700
   const rx = Math.round(x), ry = Math.round(y), rLen = Math.round(length)
-  dom.tracker.style.transform = 'translate3d(' + rx + 'px,' + ry + 'px,0)'
+  const trackerTf = 'translate3d(' + rx + 'px,' + ry + 'px,0)'
+  if (dom.tracker._tf !== trackerTf) { dom.tracker._tf = trackerTf; dom.tracker.style.transform = trackerTf }
   const tagHidden = center || (compact && (H < 315 || ry + dy < 65 || ry + dy > deckTop - 20)) || (W < 475 && rx < W * 0.32)
   dom.tag.hidden = tagHidden
   if (!tagHidden) {
@@ -310,7 +314,8 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
   const touch = window.matchMedia('(pointer: coarse)')
   let lastHint = '', lastTouch = false
   let lastBank = -1, lastCargo = -1, lastMultiplier = -1, lastSectorBonus = ''
-  let tape, radar, until = 0, last = 0, lastApproachHtml = ''
+  let tape, radar, until = 0, last = 0, lastRadar = 0, lastCompassH = NaN, lastCompassB = NaN, lastApproachHtml = ''
+  let lastNoticeOp = -1, lastHudOp = -1, lastHudInert = null, lastCockpit = null, lastEchoOn = null, lastPilotOn = null, lastBraking = null, lastDrift = null
   const safeRectEls = [
     '#scanner', '#instruments', '#steerPad', '#drivePad', '#rollPad',
     '[data-hold="ShiftLeft"]', '[data-hold="Space"]',
@@ -360,6 +365,8 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
   const resize = () => {
     tape = prepare(dom.tape, false)
     radar = prepare(dom.radar, true)
+    lastCompassH = NaN
+    lastCompassB = NaN
     safeDirty = true
     stationMetricDirty = true
   }
@@ -368,16 +375,19 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
   function notice(msg, durationMs = 2400) {
     text(dom.notice, msg)
     until = performance.now() + Math.max(1200, durationMs)
-    dom.notice.style.opacity = 1
+    if (lastNoticeOp !== 1) { lastNoticeOp = 1; dom.notice.style.opacity = 1 }
   }
 
   function draw(now, pose = flight, mission = null) {
     const { warp, jump, q, auto, assist, speed, throttle, boost, charge, nav } = pose
-    if (performance.now() > until) dom.notice.style.opacity = 0
-    dom.transit.style.opacity = 0
-    dom.hud.style.opacity = jump ? 0 : 1
-    dom.hud.inert = Boolean(jump) || document.body.classList.contains('touring') || scene.photoMode
-    document.body.classList.toggle('cockpit-view', scene.view === 2)
+    if (performance.now() > until && lastNoticeOp !== 0) { lastNoticeOp = 0; dom.notice.style.opacity = 0 }
+    if (dom.transit._op !== 0) { dom.transit._op = 0; dom.transit.style.opacity = 0 }
+    const nextHudOp = jump ? 0 : 1
+    if (lastHudOp !== nextHudOp) { lastHudOp = nextHudOp; dom.hud.style.opacity = nextHudOp }
+    const nextInert = Boolean(jump) || document.body.classList.contains('touring') || scene.photoMode
+    if (lastHudInert !== nextInert) { lastHudInert = nextInert; dom.hud.inert = nextInert }
+    const nextCockpit = scene.view === 2
+    if (lastCockpit !== nextCockpit) { lastCockpit = nextCockpit; document.body.classList.toggle('cockpit-view', nextCockpit) }
     const pending = mission?.pendingAutopilot || null
     const warpDestLabel = pending ? `${nav.sectorName} → ${pending.name}` : nav.sectorName
     text(dom.warpTitle, jump > DURATION * .71 ? warpDestLabel : '')
@@ -393,11 +403,19 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
 
     const W = innerWidth, H = innerHeight
     text(dom.degrees, String(Math.round(nav.headingDeg) % 360).padStart(3, '0') + '°')
-    const hud2dStep = touch.matches ? 0.05 : 0.032
-    if (now - last > hud2dStep || now < last || !last) {
-      drawCompass(tape, nav.headingDeg, nav.bearingDeg)
-      drawRadar(radar, pose, graph, mission, now)
+    const compassStep = touch.matches ? 0.05 : 0.032
+    if (now - last > compassStep || now < last || !last) {
+      if (Number.isNaN(lastCompassH) || Math.abs(nav.headingDeg - lastCompassH) >= 0.15 || Math.abs(nav.bearingDeg - lastCompassB) >= 0.15) {
+        drawCompass(tape, nav.headingDeg, nav.bearingDeg)
+        lastCompassH = nav.headingDeg
+        lastCompassB = nav.bearingDeg
+      }
       last = now
+    }
+    const radarStep = touch.matches ? 0.083 : 0.032
+    if (now - lastRadar > radarStep || now < lastRadar || !lastRadar) {
+      drawRadar(radar, pose, graph, mission, now)
+      lastRadar = now
     }
     const surface = mission?.nacre
     const local = surface?.landed || surface?.landingAssist || (surface?.inGravityWell && surface.aglM < 350)
@@ -407,9 +425,11 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
     // Boresight reticle
     forward.set(0, 0, -1).applyQuaternion(q)
     v.copy(forward).multiplyScalar(Math.max(1400, nav.rangeM)).add(pose.pos).project(scene.camera)
-    // GPU-composited translate3d prevents per-frame layout reflows on mobile browsers.
-    dom.center.style.transform = `translate3d(${(v.x * W * 0.5).toFixed(1)}px,${(-v.y * H * 0.5).toFixed(1)}px,0) translate(-50%,-50%)`
-    dom.center.style.opacity = scene.orbitX || scene.orbitY ? '0' : '1'
+    // GPU-composited translate3d with string memoization eliminates idle DOM writes on mobile.
+    const centerTf = `translate3d(${(v.x * W * 0.5).toFixed(1)}px,${(-v.y * H * 0.5).toFixed(1)}px,0) translate(-50%,-50%)`
+    if (dom.center._tf !== centerTf) { dom.center._tf = centerTf; dom.center.style.transform = centerTf }
+    const centerOp = scene.orbitX || scene.orbitY ? '0' : '1'
+    if (dom.center._op !== centerOp) { dom.center._op = centerOp; dom.center.style.opacity = centerOp }
 
     // Prograde velocity vector marker
     if (dom.prograde) {
@@ -419,19 +439,24 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
         if (velDir.dot(forward) < 0.999) {
           v.copy(velDir).multiplyScalar(Math.max(1400, nav.rangeM)).add(pose.pos).project(scene.camera)
           if (v.z < 1 && Math.abs(v.x) < 0.96 && Math.abs(v.y) < 0.92) {
-            dom.prograde.style.transform = `translate3d(${(v.x * W * 0.5).toFixed(1)}px,${(-v.y * H * 0.5).toFixed(1)}px,0) translate(-50%,-50%)`
+            const progTf = `translate3d(${(v.x * W * 0.5).toFixed(1)}px,${(-v.y * H * 0.5).toFixed(1)}px,0) translate(-50%,-50%)`
+            if (dom.prograde._tf !== progTf) { dom.prograde._tf = progTf; dom.prograde.style.transform = progTf }
             showPrograde = true
           }
         }
       }
-      dom.prograde.hidden = !showPrograde
+      if (dom.prograde.hidden !== !showPrograde) dom.prograde.hidden = !showPrograde
     }
 
     // Echo cyberspace telemetry bar + 3D spatial signal marker (hide scan prompt during docked Meridian Finale playback)
     const echo = mission?.echo
     const showEchoBar = !mission?.finaleActive && Boolean(echo?.active || echo?.surfaceReceiverReady || (echo?.selectedState === 'located' && (echo.rangeM ?? Infinity) <= 360))
-    document.body.classList.toggle('echo-active', Boolean(echo?.active))
-    if (labels.echoBtn) labels.echoBtn.classList.toggle('on', Boolean(echo?.active))
+    const nextEchoOn = Boolean(echo?.active)
+    if (lastEchoOn !== nextEchoOn) {
+      lastEchoOn = nextEchoOn
+      document.body.classList.toggle('echo-active', nextEchoOn)
+      if (labels.echoBtn) labels.echoBtn.classList.toggle('on', nextEchoOn)
+    }
     if (dom.echoBar) {
       dom.echoBar.hidden = !showEchoBar
       if (showEchoBar) {
@@ -586,7 +611,8 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
           if (dom.stationMarker.getAttribute('aria-label') !== aria) {
             dom.stationMarker.setAttribute('aria-label', aria)
           }
-          dom.stationMarker.style.transform = `translate3d(${Math.round(placed.x)}px,${Math.round(placed.y)}px,0)`
+          const stTf = `translate3d(${Math.round(placed.x)}px,${Math.round(placed.y)}px,0)`
+          if (dom.stationMarker._tf !== stTf) { dom.stationMarker._tf = stTf; dom.stationMarker.style.transform = stTf }
         }
       } else {
         dom.stationMarker.hidden = true
@@ -689,19 +715,25 @@ export function createHUD(flight, scene, graph = WORLD_GRAPH) {
                   : 'Manual flight'
     text(dom.status, statusText)
     if (dom.assistBadge) {
-      text(dom.assistBadge, assist === false ? 'DRIFT' : 'CPL')
-      dom.assistBadge.classList.toggle('drift', assist === false)
+      const isDrift = assist === false
+      text(dom.assistBadge, isDrift ? 'DRIFT' : 'CPL')
+      if (lastDrift !== isDrift) { lastDrift = isDrift; dom.assistBadge.classList.toggle('drift', isDrift) }
     }
     const thrustBar = labels.thrust
     const thrustDisplay = brakingNow ? Math.min(1, pose.airbrake || 0) : Math.abs(throttle)
     text(dom.throttle, brakingNow ? 'BRK' : (Math.round(throttle * 100) + '%'))
     text(dom.charge, Math.round(charge * 100) + '%')
-    thrustBar.classList.toggle('braking', brakingNow)
-    thrustBar.style.transform = 'scaleX(' + thrustDisplay + ')'
-    labels.power.style.transform = 'scaleX(' + charge + ')'
-    labels.pilot.classList.toggle('on', auto)
-    labels.pilot.setAttribute('aria-pressed', String(auto))
-    text(labels.pilot.lastElementChild, auto ? 'Disengage' : 'Autopilot')
+    if (lastBraking !== brakingNow) { lastBraking = brakingNow; thrustBar.classList.toggle('braking', brakingNow) }
+    const thrustTf = `scaleX(${thrustDisplay.toFixed(3)})`
+    if (thrustBar._tf !== thrustTf) { thrustBar._tf = thrustTf; thrustBar.style.transform = thrustTf }
+    const powerTf = `scaleX(${charge.toFixed(3)})`
+    if (labels.power._tf !== powerTf) { labels.power._tf = powerTf; labels.power.style.transform = powerTf }
+    if (lastPilotOn !== auto) {
+      lastPilotOn = auto
+      labels.pilot.classList.toggle('on', auto)
+      labels.pilot.setAttribute('aria-pressed', String(auto))
+      text(labels.pilot.lastElementChild, auto ? 'Disengage' : 'Autopilot')
+    }
     const gc = mission?.gcoin
     if (gc) {
       const nextBonus = gc.sectorHazard?.badge || ''

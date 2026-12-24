@@ -12,7 +12,6 @@ import { createCameraRig } from './view/camera.js'
 import { createLightingRig } from './view/lighting.js'
 import { createPostPipeline, classifyGpuRenderer } from './view/postfx.js'
 import { createStationSet, createRelayBeacon, createTrafficPool, createSolarExchange } from './view/stations.js'
-import solarExchangeGlbUrl from '../assets/models/solar-exchange.glb'
 import { createGCoinBeaconField } from './view/gcoin-beacons.js'
 import { createEchoLayer } from './view/echo-fx.js'
 import { createNacreWorld } from './view/nacre-mesh.js'
@@ -105,7 +104,7 @@ export async function createScene(canvas, flight, graph = WORLD_GRAPH, options =
   const gcoinBeacons = createGCoinBeaconField()
   scene.add(gcoinBeacons.group)
 
-  const exchange = createSolarExchange(solarExchangeGlbUrl)
+  const exchange = createSolarExchange()
   scene.add(exchange.group)
   const trafficPool = createTrafficPool(4)
   const orbitalPair = createOrbitalPair()

@@ -1,5 +1,4 @@
 import * as THREE from 'three'
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { getPBRTexturesSync } from './pbr-textures.js'
 
 // Shared aerospace palette aligned with Arclight 07 & Orbital Transit Gates.
@@ -376,7 +375,8 @@ function createApproachFxBatch() {
       toneMapped: false,
       uniforms: {
         uTime: { value: 0 },
-        uIntensity: { value: 1.0 }
+        uIntensity: { value: 1.0 },
+        uTint: { value: new THREE.Color(1, 1, 1) }
       },
       vertexShader: `
         attribute vec3 color;
@@ -394,6 +394,7 @@ function createApproachFxBatch() {
       fragmentShader: `
         uniform float uTime;
         uniform float uIntensity;
+        uniform vec3 uTint;
         varying vec3 vColor;
         varying vec2 vUv;
         varying vec2 vMeta;
@@ -453,7 +454,7 @@ function createApproachFxBatch() {
           }
 
           if (alpha < 0.004) discard;
-          gl_FragColor = vec4(col * alpha, alpha);
+          gl_FragColor = vec4(col * uTint * alpha, alpha);
         }
       `
     })
@@ -2084,123 +2085,326 @@ export function createTrafficPool(maxCount = 4) {
   }
 }
 
-// Non-berthing solar collectors. The transport loop and rotor reuse the
-// station hull shader, keeping the moving structures in the same draw.
-export function createSolarExchange(glbUrl = null) {
-  const spine=createBatch(), rotor=createBatch(), tenders=createBatch(), lamps=createBatch()
-  spine.cylinder(0,0,0,15,15,172,16,C_IRON)
-  for(const side of [-1,1]){
-    spine.cylinder(0,side*61,0,29,29,31,16,C_CHALK)
-    spine.cylinder(0,side*79,0,31,31,6,16,C_ORANGE)
-    spine.cylinder(0,side*90,0,22,22,13,16,C_CARBON)
-    lamps.ring(0,side*88,0,22,23,1.4,24,C_CYAN)
-    spine.cylinder(0,side*103,0,8,8,24,10,C_PEARL)
-    spine.cylinder(0,side*124,0,1.6,1.6,22,6,C_ALLOY)
-    lamps.box(0,side*136,0,4,4,4,C_RED)
-    // Twin photovoltaic wings with sub-panel gaps and a central gold bus.
-    for(const wing of [-1,1]){
-      const y=side*61
-      spine.beam([0,y,0],[wing*167,y,0],3,C_GOLD_FOIL)
-      for(let j=0; j<6; j++){
-        const x=wing*(49+j*21)
-        for(const row of [-1,1]){
-          spine.box(x,y+row*16,0,20,27,2,C_ALLOY)
-          spine.box(x,y+row*16,0,18.8,25,2.4,0x234075)
-          spine.box(x,y+row*16,0,.7,25,2.7,C_GOLD_FOIL)
+// Astra-grade non-berthing orbital solar collector & power-relay arrays (strictly 2 draw calls:
+// 1. Triplanar PBR bolted hull armor + illuminated habitable micro-window strips + 3-slot GPU vertex spin
+// 2. Additive volumetric FX: twin telemetry beams, holographic chevrons, induction rabbit rings & nav strobes).
+const SOLAR_EXCHANGE_SECTORS = Object.freeze([
+  Object.freeze({
+    pos: [840, -80, -1500],
+    rot: [0.44, -0.42, 0.24],
+    tint: 0x86efff,
+    fxIntensity: 1.48,
+    rotorRate: 0.135,
+    tenderRate: -0.38,
+    gimbalRate: -0.24
+  }),
+  Object.freeze({
+    pos: [-1190, -235, -2090],
+    rot: [0.32, 0.68, -0.46],
+    tint: 0xffba54,
+    fxIntensity: 1.56,
+    rotorRate: 0.165,
+    tenderRate: -0.44,
+    gimbalRate: 0.29
+  }),
+  Object.freeze({
+    pos: [940, 110, -1670],
+    rot: [-0.42, -0.74, 0.38],
+    tint: 0xe684ff,
+    fxIntensity: 1.52,
+    rotorRate: 0.115,
+    tenderRate: -0.34,
+    gimbalRate: -0.32
+  })
+])
+
+export function createSolarExchange(_glbUrl = null) {
+  const spine = createBatch()
+  const rotor = createBatch()
+  const tenders = createBatch()
+  const gimbal = createBatch()
+  const fx = createApproachFxBatch()
+
+  const C_SOLAR_CELL = 0x102344
+
+  // 1. Central armored pressurized reactor hub & open industrial lattice truss spine (spinSlot 0).
+  spine.cylinder(0, 0, 0, 19, 19, 34, 16, C_CARBON, 'y', true, 0.96, 0)
+  spine.cylinder(0, 0, 0, 22.5, 22.5, 18, 16, C_PEARL, 'y', true, 1.0, 1)
+  spine.cylinder(0, 13.5, 0, 23.6, 21.0, 5.5, 16, C_IRON, 'y', true, 0.94, 0)
+  spine.cylinder(0, -13.5, 0, 21.0, 23.6, 5.5, 16, C_IRON, 'y', true, 0.94, 0)
+  spine.cylinder(0, 17.5, 0, 20.5, 20.5, 2.2, 16, C_ORANGE, 'y', true, 1.0, 0)
+  spine.cylinder(0, -17.5, 0, 20.5, 20.5, 2.2, 16, C_ORANGE, 'y', true, 1.0, 0)
+
+  // Four radial armored reactor buttresses & thermal fins on the central hub
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25
+    const c = Math.cos(a), s = Math.sin(a)
+    spine.box(c * 23.5, 0, s * 23.5, 6.2, 22, 6.2, C_TITAN, 0.92, 0)
+    spine.beam([c * 18, -16, s * 18], [c * 28, 0, s * 28], 1.15, C_GOLD_FOIL, 4)
+    spine.beam([c * 18, 16, s * 18], [c * 28, 0, s * 28], 1.15, C_GOLD_FOIL, 4)
+  }
+
+  // Open cross-braced structural lattice truss columns rising North (+Y) & South (-Y)
+  for (const side of [-1, 1]) {
+    const y0 = side * 18
+    const y1 = side * 112
+    const rTruss = 11.5
+    const corners = [
+      [rTruss, rTruss], [-rTruss, rTruss], [-rTruss, -rTruss], [rTruss, -rTruss]
+    ]
+    for (const [cx, cz] of corners) {
+      spine.beam([cx, y0, cz], [cx, y1, cz], 1.1, C_TITAN, 4)
+    }
+    const bays = 4
+    for (let b = 0; b < bays; b++) {
+      const ya = y0 + (y1 - y0) * (b / bays)
+      const yb = y0 + (y1 - y0) * ((b + 1) / bays)
+      for (let i = 0; i < 4; i++) {
+        const pA = corners[i]
+        const pB = corners[(i + 1) % 4]
+        spine.beam([pA[0], yb, pA[1]], [pB[0], yb, pB[1]], 0.72, C_IRON, 4)
+        spine.beam([pA[0], ya, pA[1]], [pB[0], yb, pB[1]], 0.48, C_CARBON, 4)
+      }
+    }
+
+    // Upper & lower pressurized habitation / power conversion drums (hab=1 -> Astra lit micro-windows!)
+    const yHub = side * 62
+    spine.cylinder(0, yHub, 0, 28, 28, 28, 16, C_CHALK, 'y', true, 1.0, 1)
+    spine.cylinder(0, yHub + side * 16.5, 0, 30.5, 29.2, 5.5, 16, C_ORANGE, 'y', true, 1.0, 0)
+    spine.cylinder(0, yHub - side * 16.5, 0, 29.5, 29.5, 4.5, 16, C_IRON, 'y', true, 0.92, 0)
+    spine.cylinder(0, yHub + side * 24, 0, 22, 18.5, 12, 16, C_CARBON, 'y', true, 0.92, 0)
+    spine.cylinder(0, yHub + side * 34, 0, 14, 9.5, 11, 12, C_PEARL, 'y', true, 0.96, 1)
+
+    // Twin articulated photovoltaic wing arrays built on open structural lattice booms
+    for (const wing of [-1, 1]) {
+      // Structural twin-chord truss boom with diagonal bracing
+      spine.beam([wing * 26, yHub + 3.4, 0], [wing * 182, yHub + 2.2, 0], 1.35, C_TITAN, 4)
+      spine.beam([wing * 26, yHub - 3.4, 0], [wing * 182, yHub - 2.2, 0], 1.35, C_TITAN, 4)
+      spine.beam([wing * 26, yHub, 0], [wing * 182, yHub, 0], 1.55, C_GOLD_FOIL, 6)
+      for (let s = 0; s < 6; s++) {
+        const xa = wing * (36 + s * 24)
+        const xb = wing * (58 + s * 24)
+        spine.beam([xa, yHub - 3.0, 0], [xb, yHub + 2.6, 0], 0.55, C_IRON, 4)
+        spine.beam([xa, yHub + 3.0, 0], [xb, yHub - 2.6, 0], 0.55, C_IRON, 4)
+      }
+      // 6 chamfered multi-bay sapphire photovoltaic arrays per arm
+      for (let j = 0; j < 6; j++) {
+        const x = wing * (52 + j * 22.5)
+        for (const row of [-1, 1]) {
+          const py = yHub + row * 18.5
+          // Titanium outer structural frame
+          spine.box(x, py, 0, 20.6, 28.5, 1.8, C_ALLOY, 0.95, 0)
+          // Deep aerospace silicon solar cell substrate
+          spine.box(x, py, 0, 18.6, 26.2, 2.25, C_SOLAR_CELL, 1.0, 0)
+          // Central gold power busbar + horizontal collector ribs
+          spine.box(x, py, 0, 0.85, 26.6, 2.55, C_GOLD_FOIL, 1.0, 0)
+          spine.box(x, py + 7.5, 0, 19.0, 0.65, 2.45, C_TITAN, 0.92, 0)
+          spine.box(x, py - 7.5, 0, 19.0, 0.65, 2.45, C_TITAN, 0.92, 0)
+          // Vertical tie-strut connecting panel bay to lattice boom
+          spine.beam([x, yHub + row * 3.0, 0], [x, py - row * 12.5, 0], 0.72, C_IRON, 4)
         }
       }
-      lamps.box(wing*167,y,0,4,3,4,C_AMBER)
+      // Armored wingtip beacon pod & thermal louver cap
+      spine.box(wing * 183, yHub, 0, 6.2, 10.5, 5.2, C_CHALK, 0.96, 0)
+      spine.box(wing * 186.5, yHub, 0, 2.4, 7.2, 3.6, C_ORANGE, 1.0, 0)
+      fx.strobe(wing * 188, yHub, 0, 6.2, wing > 0 ? C_CYAN : C_AMBER, (wing > 0 ? 0.12 : 0.62) + (side > 0 ? 0.0 : 0.25), 2)
+    }
+
+    // Sequential induction-ring rabbit pulses around upper/lower habitation collars
+    for (let k = 0; k < 10; k++) {
+      const ang = (k / 10) * Math.PI * 2
+      const rCol = 25.5
+      fx.strobe(Math.cos(ang) * rCol, yHub + side * 22, Math.sin(ang) * rCol, 2.5, k % 2 ? C_CYAN : C_AMBER, k / 10, 0)
     }
   }
-  rotor.ring(0,0,0,83,97,10,48,C_PEARL)
-  rotor.ring(0,0,0,96,99,4,48,C_CARBON)
-  rotor.ring(0,-9,0,96,99,1.7,48,C_ORANGE)
-  for(let j=0;j<12;j++){
-    const a=j*Math.PI/6, x=Math.cos(a), z=Math.sin(a)
-    rotor.beam([x*14,0,z*14],[x*88,0,z*88],2.3,C_TITAN)
-    rotor.beam([x*80,-10,z*80],[x*80,10,z*80],5.2,j%3?C_CHALK:C_ORANGE,6)
-    rotor.beam([x*89,-12,z*89],[x*89,12,z*89],6,C_CHALK,6)
+
+  // Zenith high-gain telemetry dish (+Y) & tall deep-space comms mast
+  spine.dish(0, 114, 0, 16, 4.6, 16, 4, C_PEARL, C_GOLD_FOIL, 1, 0.55)
+  spine.cylinder(0, 134, 0, 2.6, 1.0, 38, 8, C_ALLOY, 'y', true, 0.96, 0)
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2
+    spine.beam([Math.cos(a) * 11, 117, Math.sin(a) * 11], [0, 132, 0], 0.52, C_TITAN, 4)
   }
-  for(const side of [-1,1]){
-    const x=side*192, y=side*14
-    tenders.box(x,y,0,12,9,30,C_PEARL)
-    tenders.box(x,y,-side*7,24,4,13,C_ORANGE)
-    tenders.box(x,y+4,side*8,9,5,7,C_CARBON)
-    tenders.box(x,y,-side*16,9,6,3,C_CYAN,4)
+  spine.beam([-13, 144, 0], [13, 144, 0], 0.55, C_ORANGE, 4)
+  spine.beam([0, 150, -9], [0, 150, 9], 0.48, C_ALLOY, 4)
+  fx.strobe(0, 156, 0, 7.2, C_RED, 0.08, 2)
+
+  // Nadir parabolic solar power-beaming concentrator dish (-Y) & emitter spire
+  spine.dish(0, -108, 0, 22, 6.8, 18, 4, C_ALLOY, C_ORANGE, -1, 0.6)
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + Math.PI / 3
+    spine.beam([Math.cos(a) * 15, -112, Math.sin(a) * 15], [0, -124, 0], 0.65, C_GOLD_FOIL, 4)
   }
-  const geo=mergeStationHullBatches([{batch:spine},{batch:rotor,spinSlot:1},{batch:tenders,spinSlot:2}])
-  const mat=makeHullMaterial(.46,.52)
-  const hullMesh=new THREE.Mesh(geo,mat)
-  const lampMesh=new THREE.Mesh(lamps.toGeometry(),makeEmissiveMaterial(2))
-  const group=new THREE.Group()
-  group.name='Solar exchange'
-  group.add(hullMesh,lampMesh)
-  let heroLoaded=false
-  let glbRotor=null
-  const ready=(async () => {
-    if (!glbUrl || typeof fetch !== 'function') return false
-    try {
-      const loader = new GLTFLoader()
-      const gltf = await loader.loadAsync(glbUrl)
-      let srcHull = null
-      let srcRotor = null
-      gltf.scene.traverse(obj => {
-        if (!obj.isMesh) return
-        if (/rotor/i.test(obj.name)) srcRotor = obj
-        else if (!srcHull) srcHull = obj
-      })
-      if (!srcHull || !srcRotor) return false
-      const scale = 128
-      for (const [dst, src] of [[hullMesh, srcHull], [lampMesh, srcRotor]]) {
-        const prevGeo = dst.geometry
-        const prevMat = dst.material
-        const g = src.geometry.clone()
-        g.scale(scale, scale, scale)
-        g.computeBoundingSphere()
-        const m = src.material.clone()
-        m.vertexColors = Boolean(g.attributes.color)
-        m.color?.setHex?.(0xffffff)
-        m.emissive?.setHex?.(0x000000)
-        m.emissiveIntensity = 0
-        m.metalness = src === srcHull ? 0.66 : 0.56
-        m.roughness = src === srcHull ? 0.32 : 0.36
-        m.envMapIntensity = 1.35
-        m.onBeforeCompile = shader => {
-          shader.fragmentShader = shader.fragmentShader.replace(
-            '#include <emissivemap_fragment>',
-            `#include <emissivemap_fragment>
-            #ifdef USE_COLOR
-              float isCyanBeacon = step(0.76, vColor.b) * step(0.70, vColor.g) * (1.0 - step(0.42, vColor.r));
-              float isAmberWin = step(0.90, vColor.r) * step(0.58, vColor.g) * (1.0 - step(0.82, vColor.g)) * (1.0 - step(0.38, vColor.b));
-              totalEmissiveRadiance += vec3(0.32, 0.92, 1.35) * isCyanBeacon * 1.4 + vec3(1.35, 0.78, 0.24) * isAmberWin * 1.35;
-            #endif`
-          )
-        }
-        dst.geometry = g
-        dst.material = m
-        prevGeo?.dispose?.()
-        prevMat?.dispose?.()
-      }
-      glbRotor = lampMesh
-      heroLoaded = true
-      return true
-    } catch {
-      return false
-    }
-  })()
-  const positions=[[840,-80,-1500],[-1190,-235,-2090],[940,110,-1670]]
-  let active=-1
-  function update(sector,time){
-    if(active!==sector){
-      group.position.fromArray(positions[sector] || positions[0])
-      group.rotation.set(.48+sector*.15,sector === 1 ? .46 : -.42,sector===1?-.35:.31)
-      active=sector
-    }
-    if (glbRotor) {
-      glbRotor.rotation.y = .135 * time
+  spine.cylinder(0, -124, 0, 2.8, 1.4, 8, 8, C_BRONZE, 'y', true, 0.96, 0)
+  fx.strobe(0, -129, 0, 6.8, C_CYAN, 0.45, 2)
+
+  // 2. Heavy Counter-Rotating Centrifuge Collector & Habitat Ring (spinSlot 1, r = 84..102 m).
+  rotor.ring(0, 0, 0, 84, 100, 6.2, 48, C_PEARL, 'y', 1.0, 1)
+  rotor.ring(0, 0, 0, 79.5, 84, 3.6, 48, C_CARBON, 'y', 0.92, 0)
+  rotor.ring(0, 6.8, 0, 95, 101.5, 1.6, 48, C_GOLD_FOIL, 'y', 1.0, 0)
+  rotor.ring(0, -6.8, 0, 95, 101.5, 1.6, 48, C_ORANGE, 'y', 1.0, 0)
+  rotor.ring(0, 0, 0, 23, 27, 7.2, 20, C_IRON, 'y', 0.94, 0)
+
+  // 8 open structural truss spokes connecting hub collar to centrifuge ring (Astra Meridian style!)
+  for (let j = 0; j < 8; j++) {
+    const a = (j / 8) * Math.PI * 2
+    const c = Math.cos(a), s = Math.sin(a)
+    rotor.beam([c * 25, 0, s * 25], [c * 84, 0, s * 84], 1.55, C_TITAN, 6)
+    rotor.beam([c * 25, 6.5, s * 25], [c * 84, 3.2, s * 84], 0.72, C_IRON, 4)
+    rotor.beam([c * 25, -6.5, s * 25], [c * 84, -3.2, s * 84], 0.72, C_IRON, 4)
+    if (j % 2 === 0) {
+      // 4 External pressurized observatory & capacitor pods with habitable lit micro-windows
+      rotor.box(c * 104, 0, s * 104, 16, 13.5, 16, C_CHALK, 0.98, 1)
+      rotor.box(c * 112.5, 0, s * 112.5, 4.2, 8.2, 5.4, C_ORANGE, 1.0, 0)
+      rotor.cylinder(c * 104, 9.2, s * 104, 4.2, 2.8, 5.2, 8, C_TITAN, 'y', true, 0.94, 0)
     } else {
-      mat.userData.spinAngles.set(.135*time,-.41*time,0,0)
+      // 4 Mid-ring capacitor fin assemblies
+      rotor.box(c * 101, 0, s * 101, 9.5, 16.5, 8.5, C_IRON, 0.94, 0)
+      rotor.box(c * 105.5, 0, s * 105.5, 2.6, 14.0, 3.2, C_GOLD_FOIL, 1.0, 0)
     }
   }
-  return {group,update,ready,isHeroLoaded:()=>heroLoaded}
+
+  // 3. Counter-Rotating Inner Sensor & Induction Gimbal Rings (spinSlot 4, r = 46..53 m).
+  for (const sy of [-1, 1]) {
+    gimbal.ring(0, sy * 27, 0, 46, 53, 2.2, 32, C_ALLOY, 'y', 0.96, 0)
+    gimbal.ring(0, sy * 27, 0, 53, 55.2, 1.1, 32, C_GOLD_FOIL, 'y', 1.0, 0)
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25
+      const c = Math.cos(a), s = Math.sin(a)
+      gimbal.beam([c * 18, sy * 22, s * 18], [c * 48, sy * 27, s * 48], 0.95, C_IRON, 4)
+      gimbal.box(c * 54, sy * 27, s * 54, 7.2, 5.5, 7.2, C_CARBON, 0.92, 0)
+    }
+  }
+
+  // 4. Orbiting Multi-Part Industrial Service Tenders (spinSlot 2).
+  for (const side of [-1, 1]) {
+    const x = side * 158
+    const y = side * 16
+    const dir = -side
+    // Stepped fuselage + armored nose + cargo collar + cockpit + twin engine nacelles
+    tenders.box(x, y, 0, 9.5, 7.2, 26, C_PEARL, 0.98, 0)
+    tenders.box(x, y, dir * 14, 7.2, 5.4, 6.5, C_CHALK, 0.95, 0)
+    tenders.box(x, y + 3.8, dir * 5.5, 6.2, 3.4, 7.2, C_CARBON, 0.90, 0)
+    tenders.box(x, y, -dir * 4.5, 11.4, 8.2, 5.5, C_ORANGE, 1.0, 0)
+    for (const sx of [-1, 1]) {
+      tenders.box(x + sx * 7.8, y - 0.6, -dir * 6, 4.4, 4.2, 14.5, C_TITAN, 0.94, 0)
+      tenders.beam([x + sx * 4.2, y, -dir * 4], [x + sx * 7.2, y - 0.5, -dir * 5], 0.85, C_IRON, 4)
+    }
+  }
+
+  // 5. Astra Volumetric Solar Effects (Draw Call #2: core conduit, twin beams, holographic chevrons, induction rings & strobes).
+  // Luminous internal plasma core conduit shining through the open cross-braced lattice spine (kind 3)
+  for (const sy of [-1, 1]) {
+    fx.quad(
+      [[-11.5, sy * 16, 0], [11.5, sy * 16, 0], [10.5, sy * 116, 0], [-10.5, sy * 116, 0]],
+      0xf0f8ff, sy > 0 ? 0.12 : 0.62, 3
+    )
+    fx.quad(
+      [[0, sy * 16, -11.5], [0, sy * 16, 11.5], [0, sy * 116, 10.5], [0, sy * 116, -10.5]],
+      0xf0f8ff, sy > 0 ? 0.12 : 0.62, 3
+    )
+  }
+  // Twin wide conical volumetric solar-power / deep-space telemetry beams projecting north & south (kind 3)
+  fx.quad(
+    [[-7.5, -120, 0], [7.5, -120, 0], [38, -305, 0], [-38, -305, 0]],
+    0xf0f8ff, 0.22, 3
+  )
+  fx.quad(
+    [[0, -120, -7.5], [0, -120, 7.5], [0, -305, 38], [0, -305, -38]],
+    0xf0f8ff, 0.22, 3
+  )
+  fx.quad(
+    [[-6.5, 122, 0], [6.5, 122, 0], [32, 290, 0], [-32, 290, 0]],
+    0xf0f8ff, 0.68, 3
+  )
+  fx.quad(
+    [[0, 122, -6.5], [0, 122, 6.5], [0, 290, 32], [0, 290, -32]],
+    0xf0f8ff, 0.68, 3
+  )
+
+  // Holographic collector corridor alignment V-chevrons flanking +Z & -Z approaches (kind 1)
+  for (const sz of [1, -1]) {
+    for (let i = 0; i < 4; i++) {
+      const z = sz * (124 + i * 24)
+      const w = 24.0 + i * 3.8
+      const h = 10.5 + i * 1.4
+      fx.chevron(0, 0, z, w, h, 1.75, i === 0 ? 0xffe8c2 : 0xf0f8ff, i / 4)
+    }
+  }
+
+  // Sequential induction-ring rabbit pulses around the central reactor core & outer centrifuge ring (kind 0)
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2
+    const c = Math.cos(a), s = Math.sin(a)
+    fx.strobe(c * 24.5, 11.5, s * 24.5, 3.8, i % 3 === 0 ? 0xffe8c2 : 0xf0f8ff, i / 12, 0)
+    fx.strobe(c * 24.5, -11.5, s * 24.5, 3.8, i % 3 === 0 ? 0xffe8c2 : 0xf0f8ff, ((i + 6) % 12) / 12, 0)
+    fx.strobe(c * 55.5, 27, s * 55.5, 4.2, 0xf0f8ff, i / 12, 0)
+    fx.strobe(c * 55.5, -27, s * 55.5, 4.2, 0xf0f8ff, ((i + 6) % 12) / 12, 0)
+  }
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2
+    const c = Math.cos(a), s = Math.sin(a)
+    fx.strobe(c * 104, 6.5, s * 104, 5.4, i % 4 === 0 ? 0xffe8c2 : 0xf0f8ff, i / 24, 0)
+    fx.strobe(c * 104, -6.5, s * 104, 5.4, i % 4 === 0 ? 0xffe8c2 : 0xf0f8ff, ((i + 12) % 24) / 24, 0)
+  }
+
+  // Perimeter guide & spire beacons flanking the centrifuge plane and tips (kind 2)
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2
+    fx.strobe(Math.cos(a) * 110, 0, Math.sin(a) * 110, 7.6, i % 2 ? 0xffe8c2 : 0xf0f8ff, i * 0.25, 2)
+  }
+  fx.strobe(0, 146, 0, 8.2, 0xf0f8ff, 0.1, 2)
+  fx.strobe(0, -142, 0, 8.2, 0xf0f8ff, 0.6, 2)
+
+  const geo = mergeStationHullBatches([
+    { batch: spine, spinSlot: 0 },
+    { batch: rotor, spinSlot: 1 },
+    { batch: tenders, spinSlot: 2 },
+    { batch: gimbal, spinSlot: 4 }
+  ])
+  const mat = makeHullMaterial(0.42, 0.58, { windows: true, panelScale: 0.95 })
+  const hullMesh = new THREE.Mesh(geo, mat)
+  hullMesh.name = 'solar_exchange_hull'
+
+  const fxMesh = fx.finish()
+  fxMesh.name = 'solar_exchange_fx'
+
+  const group = new THREE.Group()
+  group.name = 'Solar exchange'
+  group.add(hullMesh, fxMesh)
+
+  let active = -1
+  let cfg = SOLAR_EXCHANGE_SECTORS[0]
+  function update(sector, time) {
+    if (active !== sector) {
+      cfg = SOLAR_EXCHANGE_SECTORS[sector] || SOLAR_EXCHANGE_SECTORS[0]
+      group.position.fromArray(cfg.pos)
+      group.rotation.fromArray(cfg.rot)
+      fxMesh.material.uniforms.uTint.value.setHex(cfg.tint)
+      fxMesh.material.uniforms.uIntensity.value = cfg.fxIntensity
+      active = sector
+    }
+    mat.userData.spinAngles.set(
+      cfg.rotorRate * time,
+      cfg.tenderRate * time,
+      0,
+      cfg.gimbalRate * time
+    )
+    fxMesh.material.uniforms.uTime.value = time
+  }
+
+  function dispose() {
+    hullMesh.geometry.dispose()
+    hullMesh.material.dispose()
+    fxMesh.geometry.dispose()
+    fxMesh.material.dispose()
+  }
+
+  return {
+    group,
+    update,
+    dispose,
+    ready: Promise.resolve(true),
+    isHeroLoaded: () => true
+  }
 }

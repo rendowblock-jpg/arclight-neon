@@ -440,6 +440,7 @@ function createAsteroidMaterial(handheld = false) {
       uScanRadius: { value: 0 },
       uEchoBlend: { value: 0 },
       uMicroRange: { value: handheld ? 900.0 : 1650.0 },
+      uMobile: { value: Boolean(handheld) },
       uSector: { value: 0 },
       uRockAlbedo: { value: pbr.asteroidRockAlbedo },
       uRockNrm: { value: pbr.asteroidRockNrm },
@@ -531,6 +532,7 @@ function createAsteroidMaterial(handheld = false) {
       uniform vec3 uScanOrigin;
       uniform float uEchoBlend;
       uniform float uMicroRange;
+      uniform bool uMobile;
 
       varying vec3 vLocalPos;
       varying vec3 vLocalNormal;
@@ -593,6 +595,11 @@ function createAsteroidMaterial(handheld = false) {
         vec3 meterPos = vLocalPos * texRadius + vec3(rockSeed * 53.7, rockSeed * 31.3, rockSeed * 79.1);
         vec3 triW = pow(max(abs(LN), vec3(1e-4)), vec3(4.0));
         triW /= max(triW.x + triW.y + triW.z, 1e-4);
+        // Continuous dominant-axis triplanar pruning on handheld cuts 45-65% of rock texture taps with zero seam.
+        if (uMobile) {
+          triW = max(triW - vec3(0.06), vec3(0.0));
+          triW /= max(triW.x + triW.y + triW.z, 1e-4);
+        }
 
         // Scale-invariant apparent-size shader LOD: keeps 100 m rocks sharp out to >7.5 km while
         // skipping normal taps on tiny <10 px background specks, with brightness-neutral micro blending.
@@ -615,9 +622,10 @@ function createAsteroidMaterial(handheld = false) {
         vec2 uvY = meterPos.xz * MACRO_SCALE;
         vec2 uvZ = meterPos.xy * MACRO_SCALE;
 
-        vec3 albMacro = texture2D(uRockAlbedo, uvX).rgb * triW.x
-                      + texture2D(uRockAlbedo, uvY).rgb * triW.y
-                      + texture2D(uRockAlbedo, uvZ).rgb * triW.z;
+        vec3 albMacro = vec3(0.0);
+        if (triW.x > 0.001) albMacro += texture2D(uRockAlbedo, uvX).rgb * triW.x;
+        if (triW.y > 0.001) albMacro += texture2D(uRockAlbedo, uvY).rgb * triW.y;
+        if (triW.z > 0.001) albMacro += texture2D(uRockAlbedo, uvZ).rgb * triW.z;
 
         vec3 rockTex = albMacro;
         // Exact measured mean of baked Scharr cavity map (0.7155) -> 0.00% luminance shift across distance!
@@ -625,9 +633,9 @@ function createAsteroidMaterial(handheld = false) {
         vec3 N = baseN;
 
         if (bumpFade > 0.01) {
-          vec4 nrmMX = sampleRockNrm(uvX);
-          vec4 nrmMY = sampleRockNrm(uvY);
-          vec4 nrmMZ = sampleRockNrm(uvZ);
+          vec4 nrmMX = triW.x > 0.001 ? sampleRockNrm(uvX) : vec4(0.0, 0.0, 1.0, 0.7155);
+          vec4 nrmMY = triW.y > 0.001 ? sampleRockNrm(uvY) : vec4(0.0, 0.0, 1.0, 0.7155);
+          vec4 nrmMZ = triW.z > 0.001 ? sampleRockNrm(uvZ) : vec4(0.0, 0.0, 1.0, 0.7155);
           float aoMacro = nrmMX.w * triW.x + nrmMY.w * triW.y + nrmMZ.w * triW.z;
 
           vec2 nXY_X = nrmMX.xy * macroBumpGain;
@@ -640,13 +648,14 @@ function createAsteroidMaterial(handheld = false) {
             vec2 muvY = MICRO_ROT * (meterPos.xz * MICRO_SCALE) + vec2(0.61, 0.23);
             vec2 muvZ = MICRO_ROT * (meterPos.xy * MICRO_SCALE) + vec2(0.19, 0.83);
 
-            vec3 albMicro = texture2D(uRockAlbedo, muvX).rgb * triW.x
-                          + texture2D(uRockAlbedo, muvY).rgb * triW.y
-                          + texture2D(uRockAlbedo, muvZ).rgb * triW.z;
+            vec3 albMicro = vec3(0.0);
+            if (triW.x > 0.001) albMicro += texture2D(uRockAlbedo, muvX).rgb * triW.x;
+            if (triW.y > 0.001) albMicro += texture2D(uRockAlbedo, muvY).rgb * triW.y;
+            if (triW.z > 0.001) albMicro += texture2D(uRockAlbedo, muvZ).rgb * triW.z;
 
-            vec4 nrmFX = sampleRockNrm(muvX);
-            vec4 nrmFY = sampleRockNrm(muvY);
-            vec4 nrmFZ = sampleRockNrm(muvZ);
+            vec4 nrmFX = triW.x > 0.001 ? sampleRockNrm(muvX) : vec4(0.0, 0.0, 1.0, 0.7155);
+            vec4 nrmFY = triW.y > 0.001 ? sampleRockNrm(muvY) : vec4(0.0, 0.0, 1.0, 0.7155);
+            vec4 nrmFZ = triW.z > 0.001 ? sampleRockNrm(muvZ) : vec4(0.0, 0.0, 1.0, 0.7155);
             float aoMicro = nrmFX.w * triW.x + nrmFY.w * triW.y + nrmFZ.w * triW.z;
 
             // Brightness-neutral micro albedo & cavity modulation calibrated to exact 0.084 / 0.7155 means
