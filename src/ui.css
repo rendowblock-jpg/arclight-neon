@@ -703,7 +703,7 @@ a{color:#c9def4}
 @media (pointer:coarse){
   #hud{--dial:clamp(94px,min(14vw,calc(var(--vvh,100dvh) * .36)),122px);--deck:var(--base);--actions:clamp(202px,30vw,268px)}
   #hud #touch{
-    --lever:clamp(54px,7.6vw,64px);--key:clamp(46px,6.7vw,60px);--row:calc((var(--dial) - 6px) / 2);
+    --lever:clamp(58px,8.2vw,68px);--key:clamp(48px,7vw,62px);--row:calc((var(--dial) - 6px) / 2);
     --grip:max(var(--starboard),18px);--aux:calc(var(--grip) + var(--lever) + 6px);
     display:block;position:absolute;inset:0;width:auto;max-width:none;pointer-events:none;margin:0;transform:none;
     -webkit-touch-callout:none
@@ -722,7 +722,12 @@ a{color:#c9def4}
   }
   #hud .thumb>*{pointer-events:none;position:absolute}
   #hud #steerPad>svg{width:100%;height:100%}
-  #hud #drivePad{right:var(--grip);width:var(--lever);--ink:#ffc47a;border-color:#ffc47ab8}
+  #hud #drivePad{right:var(--grip);width:var(--lever);--ink:#ffc47a;border-color:#ffc47ab8;overflow:hidden}
+  #hud #drivePad .thrFill{inset:auto 3px 3px 3px;height:calc(100% - 6px);border-radius:10px;
+    background:linear-gradient(to top,#ffb65448,#ffcf7a26 65%,transparent);
+    transform-origin:bottom center;transform:scaleY(0);will-change:transform}
+  #hud #drivePad .thrFill.rev{top:3px;bottom:auto;transform-origin:top center;
+    background:linear-gradient(to bottom,#59dcff44,#59dcff1c 65%,transparent)}
   #hud #drivePad:before{
     content:"";position:absolute;inset:24% 7%;opacity:.44;
     background:repeating-linear-gradient(currentColor 0 1px,transparent 1px 12%) left center/4px 100% no-repeat,
@@ -743,7 +748,7 @@ a{color:#c9def4}
     box-shadow:0 3px 8px #000b,inset 0 2px 4px #ffffff35}
   #hud #steerPad i{width:40%;height:40%;border-radius:50%}
   #hud #drivePad i{width:68%;height:30%}
-  #hud .thumb.engaged{border-color:currentColor}
+  #hud .thumb.engaged{border-color:currentColor;box-shadow:0 0 14px color-mix(in srgb,currentColor 34%,transparent),inset 0 1px 6px #d8f6ff45}
   #hud #rollPad.engaged>svg,#hud #drivePad.engaged>span{opacity:.45}
   #hud .thumb.engaged i{box-shadow:0 0 14px currentColor,inset 0 1px 5px #fff7}
   #hud :is(#touch,#actions) svg{display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
@@ -755,7 +760,7 @@ a{color:#c9def4}
   #hud #touch button{position:absolute;bottom:var(--deck);height:var(--row);width:var(--key);
     right:var(--aux);border-color:currentColor}
   #hud #touch [data-hold=ShiftLeft]{right:calc(var(--aux) + var(--key) + 6px)}
-  #hud #touch button.engaged{background:#ecfaff;color:#07223a;box-shadow:0 0 14px #8ae8ffaa}
+  #hud #touch button.engaged{background:#ecfaff;color:#07223a;box-shadow:0 0 14px #8ae8ffaa;transform:scale(.95)}
 }
 @media (pointer:coarse) and (orientation:landscape){
   #hud #scanner{left:calc(var(--port) + var(--dial) + 32px);bottom:calc(var(--base) + 78px);width:clamp(51px,18dvh,72px)}

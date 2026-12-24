@@ -948,8 +948,10 @@ void main() {
     }
     float seaRaw = smoothstep(0.001, 0.048, base.b - base.r) * (1.0 - smoothstep(0.008, 0.042, base.r));
     float coastPerturb = (midCoast - 0.5) * 0.34 + (ridge - 0.5) * 0.18;
-    float coast = seaRaw + coastPerturb + (fine - 0.5) * 0.11 * nearGround;
-    float sea = smoothstep(0.18 + 0.20 * nearGround, 0.82 - 0.20 * nearGround, coast);
+    float coast = seaRaw + coastPerturb + (fine - 0.5) * 0.14 * nearGround + (blocks - 0.5) * 0.06 * nearGround;
+    float sea = smoothstep(0.18 + 0.25 * nearGround, 0.82 - 0.25 * nearGround, coast);
+    float shoal = smoothstep(0.22, 0.52, coast) * (1.0 - smoothstep(0.56, 0.88, coast)) * nearGround;
+    float surfLine = smoothstep(0.39, 0.49, sea) * (1.0 - smoothstep(0.51, 0.64, sea)) * nearGround;
     float limb = clamp(1.0 - dot(N, V), 0.0, 1.0);
     float light = dot(N, uSunDir);
     float day = smoothstep(-0.09, 0.24, light);
@@ -966,21 +968,22 @@ void main() {
     vec3 ground = hills.gba * (0.68 + 0.55 * peaks)
                 + (facets.gba * OCT_ROT) * 0.58 + parcels.gba * 0.28;
     vec4 swell = (!uMobile || (sea > 0.02 && nearGround > 0.01)) ? reliefSample(lDir * 1640.0 + vec3(0.09,-0.04,0.06) * uTime) : vec4(0.5, 0.0, 0.0, 0.0);
-    vec3 slope = reliefNormal(N, mix(ground,swell.gba * 0.16,sea) * nearGround, 1.0 - limb);
+    vec3 slope = reliefNormal(N, mix(ground * 1.18, swell.gba * 0.34, sea) * nearGround, 1.0 - limb);
     float lush = smoothstep(0.0,0.065,base.g - base.r * 0.72);
     float frost = smoothstep(0.59,0.85,abs(lDir.y) + 0.16 * peaks - 0.14 * fine);
     vec3 land = base * vec3(0.66,0.80,0.84);
-    vec3 canopy = mix(vec3(0.088,0.086,0.072),vec3(0.022,0.074,0.042),lush);
-    vec3 highlands = mix(vec3(0.11,0.095,0.088),vec3(0.65,0.78,0.86),frost);
-    land = mix(land, mix(canopy,highlands,peaks), nearGround * (0.24 + 0.42 * peaks));
+    vec3 canopy = mix(vec3(0.094,0.084,0.064),vec3(0.020,0.076,0.040),lush) * (0.76 + 0.48 * rock);
+    vec3 highlands = mix(vec3(0.105,0.092,0.086),vec3(0.68,0.80,0.88),frost) * (0.78 + 0.44 * fine);
+    land = mix(land, mix(canopy,highlands,peaks), nearGround * (0.42 + 0.40 * peaks));
+    land = mix(land, vec3(0.24, 0.21, 0.16) * (0.82 + 0.36 * blocks), shoal * (1.0 - sea) * 0.55);
     land *= 0.42 + 1.18 * rock;
     float shelf = 4.0 * sea * (1.0 - sea);
     float reef = smoothstep(0.35,0.57,coast) * (1.0 - smoothstep(0.57,0.94,coast));
     float waterFres = safePow(1.0 - clamp(dot(slope, V), 0.0, 1.0), 4.0);
-    vec3 ocean = vec3(0.002,0.028,0.118) * (0.80 + 0.20 * swell.r + 0.18 * macro)
-               + vec3(0.010,0.195,0.190) * reef * (0.28 + 0.72 * nearGround)
-               + vec3(0.20,0.28,0.30) * shelf * (0.04 + 0.48 * nearGround * blocks)
-               + vec3(0.054,0.182,0.38) * waterFres * (0.35 + 0.65 * day) * (0.40 + 0.60 * lowOrbitC);
+    vec3 ocean = vec3(0.002,0.028,0.118) * (0.78 + 0.24 * swell.r + 0.18 * macro)
+               + vec3(0.014,0.215,0.215) * max(reef, shoal * 0.82) * (0.32 + 0.76 * nearGround)
+               + vec3(0.26,0.34,0.36) * max(shelf * (0.04 + 0.48 * nearGround * blocks), surfLine * (0.28 + 0.56 * fine))
+               + vec3(0.058,0.195,0.40) * waterFres * (0.35 + 0.65 * day) * (0.42 + 0.58 * lowOrbitC);
     vec3 color = mix(land, ocean, sea);
     float ndhWater = max(0.0, dot(slope, sunHalf(uSunDir, V)));
     float glint = (safePow(ndhWater, 148.0) * 1.46 + safePow(ndhWater, 20.0) * 0.22) * sea;
@@ -1475,15 +1478,21 @@ void main() {
     vec3 atmTex = texture2D(uSaturn, guv).rgb;
     float gasStreakTex = (!uMobile || eqMask >= 0.04) ? texture2D(uWeather, vec2(guv.x * 2.0, guv.y * 5.2)).r : eddy * 0.65;
     float gasStreak = mix(eddy * 0.65, gasStreakTex, eqMask);
-    float plume = smoothstep(0.62, 0.92, filament * 0.62 + gasStreak * 0.38) * eqMask;
-    vec3 bands = atmTex * vec3(0.74, 0.48, 0.30) * (0.82 + 0.34 * eddy)
-               + vec3(0.096, 0.062, 0.030) * gasStreak * (0.68 + 0.62 * filament)
-               + vec3(0.15, 0.10, 0.056) * plume * (0.35 + 0.65 * closeFactor);
+    float plume = smoothstep(0.56, 0.88, filament * 0.62 + gasStreak * 0.38) * eqMask;
+    float beltContrast = sin(lat * 42.0 + (eddy - 0.5) * 2.8) * 0.5 + 0.5;
+    vec3 deepBelt = vec3(0.46, 0.22, 0.11);
+    vec3 ivoryCrest = vec3(0.94, 0.72, 0.46);
+    vec3 bandTint = mix(deepBelt, ivoryCrest, smoothstep(0.18, 0.86, beltContrast * 0.58 + eddy * 0.42));
+    vec3 bands = atmTex * mix(vec3(0.74, 0.48, 0.30), bandTint, 0.28 + 0.34 * closeFactor) * (0.78 + 0.42 * eddy)
+               + vec3(0.11, 0.068, 0.032) * gasStreak * (0.62 + 0.72 * filament)
+               + vec3(0.19, 0.135, 0.078) * plume * (0.42 + 0.58 * closeFactor);
     bands = lowerDeck(bands,lDir,camDist);
     float ringShadow = ringTransmission(N,uSunDir,uRingAxis);
-    float ndl = dot(N, uSunDir);
+    float ndlGeom = dot(N, uSunDir);
+    float cloudSlope = (filament - eddy) * (0.14 + 0.24 * closeFactor);
+    float ndl = clamp(ndlGeom + cloudSlope * smoothstep(-0.15, 0.35, ndlGeom), -1.0, 1.0);
     float litDay = safePow(max(0.0, ndl * 0.85 + 0.15), 1.30);
-    float softTerm = smoothstep(-0.22, 0.24, ndl);
+    float softTerm = smoothstep(-0.22, 0.24, ndlGeom);
     float ringGlow = (1.0 - smoothstep(0.12, 0.58, abs(lDir.y))) * (1.0 - ringShadow * 0.4);
     vec3 lit = bands * (0.034 + 1.86 * litDay * ringShadow * softTerm) + vec3(0.024, 0.014, 0.009) * (0.7 + 0.78 * ringGlow);
     float limb = exp(-ndv * 4.8);
@@ -1581,11 +1590,11 @@ void main() {
   float iceClumps;
   float iceSparkle = 0.0;
   if (!uDetail) {
-    microBands = 0.86 + 0.14 * sin(rNorm * 1450.0);
+    microBands = 0.78 + 0.15 * sin(rNorm * 1450.0) + 0.09 * sin(rNorm * 3200.0 + 1.1);
     iceClumps = 0.5 + 0.5 * sin(rNorm * 210.0 + (vLocalPos.x - vLocalPos.y) * 0.0004 + uTime * 0.04);
     if (closeFactor > 0.04) {
       float sp = noise3(vec3(vLocalPos.x, vLocalPos.y, rWorld) * 0.0045 + vec3(uTime * 0.05));
-      iceSparkle = safePow(sp, 9.0) * closeFactor * 2.4;
+      iceSparkle = safePow(sp, 7.5) * closeFactor * 3.1;
     }
   } else {
     float theta = atan(vLocalPos.y, vLocalPos.x + 1e-5);
@@ -1770,7 +1779,7 @@ void main() {
   // Altitude + distance-aware low-orbit geology blend (razor-sharp iron canyons & mesas below 9 km!).
   float camAlt = max(0.0, length(cameraPosition - uCenter) - 24000.0);
   float closeFactor = 1.0 - smoothstep(2400.0, 28000.0, camDist);
-  float lowOrbit = (1.0 - smoothstep(1100.0, 9000.0, camAlt)) * (1.0 - smoothstep(1200.0, 13000.0, camDist));
+  float lowOrbit = (1.0 - smoothstep(1100.0, 9500.0, camAlt)) * (1.0 - smoothstep(1200.0, 17500.0, camDist));
   float ultraClose = (1.0 - smoothstep(950.0, 5000.0, camAlt)) * (1.0 - smoothstep(950.0, 6200.0, camDist));
 
   // Seam-free Mars/Umbra UV framing (strictly clamped V prevents any polar wrap stripe across the disk!).
@@ -1800,31 +1809,44 @@ void main() {
     vec3 ramp = fault.gba * (0.5 - smoothstep(0.35,0.65,cMacro)) + terrace.gba * 0.72;
     ramp *= 0.70 + 1.04 * ledge;
     ramp += (rock.gba * 0.54 + grit.gba * 0.36 * ultraClose) * OCT_ROT;
-    vec3 Np = reliefNormal(N,ramp*(0.20+0.86*lowOrbit),ndv);
+    vec3 Np = reliefNormal(N, ramp * (0.26 + 1.18 * lowOrbit), ndv);
     float dustVa = 0.18 + 0.64 * abs(fract(baseUv.y * 1.45 + 0.12 - uTime * 0.00003) * 2.0 - 1.0);
     float veil = texture2D(uWeather, vec2(baseUv.x * 2.0 + uTime * 0.00008, dustVa)).r;
     float veilSoft = smoothstep(0.30, 0.90, veil * (0.76 + 0.42 * cMacro));
-    float trenchAO = 1.0 - smoothstep(0.12, 0.44, shelfHeight);
-    vec3 desertCol = marsTex * vec3(0.64, 0.24, 0.14) * (0.60 + 0.58 * canyons) * (0.76 + 0.44 * cFine);
-    desertCol *= 1.0 + lowOrbit * ((scarp - 1.0) * 0.23 + (strata - 0.5) * 0.44 - gully * 0.18
-                                 + (grit.r - 0.5) * 0.47 * ultraClose);
-    desertCol = mix(desertCol,vec3(.036,.020,.026),lowOrbit*trenchAO*.78);
-    desertCol += vec3(0.115,0.062,0.032) * lowOrbit * (smoothstep(0.60,0.78,shelfHeight) + ledge*.48);
+    float trenchAO = 1.0 - smoothstep(0.12, 0.46, shelfHeight);
+    vec3 baseDesert = marsTex * vec3(0.64, 0.24, 0.14) * (0.60 + 0.58 * canyons) * (0.76 + 0.44 * cFine);
+    // Synthetic low-orbit Martian geology (iron-basalt bedrock, ochre canyon scarps & wind-combed rust dunes) overrides 2K texel blur.
+    float strataRib = 0.5 + 0.5 * sin(shelfHeight * 24.0 + strata * 5.2);
+    vec3 basaltBed = vec3(0.095, 0.036, 0.030) * (0.72 + 0.56 * strata);
+    vec3 ochreScarp = vec3(0.64, 0.27, 0.13) * (0.74 + 0.48 * strataRib);
+    vec3 rustDune = vec3(0.74, 0.35, 0.18) * (0.80 + 0.40 * grit.r);
+    float wallMask = clamp(ledge * 0.72 + (1.0 - gully) * 0.28 * smoothstep(0.30, 0.72, cFine), 0.0, 1.0);
+    vec3 procRock = mix(baseDesert * (0.74 + 0.52 * strataRib), ochreScarp, wallMask * 0.64);
+    procRock = mix(procRock, basaltBed, clamp(trenchAO * 0.76 + gully * 0.32, 0.0, 0.86));
+    procRock = mix(procRock, rustDune, smoothstep(0.56, 0.86, shelfHeight) * (1.0 - wallMask * 0.55) * 0.48);
+    vec3 desertCol = mix(baseDesert, procRock, lowOrbit * 0.78);
+    desertCol *= 1.0 + lowOrbit * ((scarp - 1.0) * 0.26 + (strata - 0.5) * 0.46 - gully * 0.22
+                                 + (grit.r - 0.5) * 0.54 * ultraClose);
+    desertCol = mix(desertCol, vec3(.036,.020,.026), lowOrbit * trenchAO * 0.74);
+    desertCol += vec3(0.125,0.068,0.034) * lowOrbit * (smoothstep(0.60,0.78,shelfHeight) + ledge * 0.56);
     float dustShelter = 0.52 + 0.48 * (1.0 - trenchAO);
-    vec3 albedo = desertCol + vec3(0.42, 0.18, 0.10) * veilSoft * mix(0.34, 0.11, lowOrbit) * dustShelter;
+    vec3 albedo = desertCol + vec3(0.42, 0.18, 0.10) * veilSoft * mix(0.34, 0.10, lowOrbit) * dustShelter;
     float ndlGeom = dot(N, uSunDir);
     float ndlBump = max(0.0, dot(Np, uSunDir));
     float sunFactor = safePow(smoothstep(-0.30, 0.92, ndlGeom), 1.32);
-    float reliefLit = mix(max(0.0, ndlGeom), ndlBump, mix(0.58, 0.92, lowOrbit)) * smoothstep(-0.22, 0.22, ndlGeom);
-    float canyonShade = 1.0 - lowOrbit * trenchAO * 0.28;
+    float reliefLit = mix(max(0.0, ndlGeom), ndlBump, mix(0.62, 0.95, lowOrbit)) * smoothstep(-0.22, 0.22, ndlGeom);
+    float canyonShade = 1.0 - lowOrbit * trenchAO * 0.32;
     float scarpRim = lowOrbit * ledge * ndlBump * smoothstep(-0.10, 0.20, ndlGeom) * smoothstep(0.04, 0.26, ndv);
+    vec3 H = sunHalf(uSunDir, V);
+    float rockSpec = safePow(max(0.0, dot(Np, H)), 22.0) * wallMask * lowOrbit * smoothstep(-0.08, 0.24, ndlGeom);
     // Subtle deep-caldera geothermal ember veins glowing inside shadowed iron-basalt trenches.
     float riftCrack = smoothstep(0.62, 0.90, trenchAO) * (1.0 - smoothstep(0.0, 0.085, abs(strata - 0.50)));
     float emberPulse = 0.72 + 0.28 * sin(uTime * 0.65 + cMacro * 14.0 + cFine * 8.0);
     float nightRift = 1.0 - smoothstep(-0.18, 0.34, ndlGeom);
     vec3 magmaEmber = vec3(1.15, 0.26, 0.06) * riftCrack * emberPulse * (0.22 + 0.78 * nightRift) * (0.30 + 0.70 * lowOrbit);
-    vec3 lit = albedo * canyonShade * (0.028 + 1.68 * mix(sunFactor, reliefLit, mix(0.48, 0.88, lowOrbit)))
-             + vec3(0.32, 0.145, 0.072) * scarpRim
+    vec3 lit = albedo * canyonShade * (0.028 + 1.68 * mix(sunFactor, reliefLit, mix(0.52, 0.90, lowOrbit)))
+             + vec3(0.36, 0.165, 0.082) * scarpRim
+             + vec3(0.54, 0.28, 0.16) * rockSpec * 0.28
              + magmaEmber
              + vec3(0.013, 0.0055, 0.024);
     float uPath = (1.0 - exp(-camDist * 0.000092)) * (0.26 + 0.74 * lowOrbit);

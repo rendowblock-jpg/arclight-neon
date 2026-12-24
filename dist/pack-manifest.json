@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generation": "2026-12-24T16:59:04.068Z",
+  "generation": "2026-12-24T18:18:05.329Z",
   "packs": {
     "assets/2k_earth_daymap-BYTGAHMX.jpg": {
       "bytes": 463087,
@@ -183,17 +183,17 @@
       "sha256": "21500b74ffa9c6832a42a50af9b69a4d4435ed2a5cda1d404726e759d8f30693"
     },
     "index.html": {
-      "bytes": 12879,
-      "sha256": "ff4b2bf38f0bf1b96f37baeb977dba5450f1b26480f9dbfc2b436ea7c371d5b5"
+      "bytes": 12943,
+      "sha256": "d75b8533fc34a18ecc177c688b6d14333de036f75b27324ee43b74b7de38a1f5"
     },
-    "main-T7OHMEPF.js": {
-      "bytes": 2843946,
-      "sha256": "38cf489184d5e0313b2c9e8b5e5f468a9a473941c69aca0a6bde5e346fcd7254"
+    "main-DI7GB6MS.js": {
+      "bytes": 2847140,
+      "sha256": "2a762cea130df9a50f5b0987a2cbda63fc849a8da4e1620def7066252645f4d2"
     },
-    "ui-PKEPWPQ2.css": {
-      "bytes": 48632,
-      "sha256": "24e83e65c7da2eacb6a970c3be67c1ae68d3adb71f09dac9cb201d7ff493f2c0"
+    "ui-KST5JBXM.css": {
+      "bytes": 49141,
+      "sha256": "c45410115fcfc4840041c97fc37a071cffedf7f33d972d5cf3a9e8c0aed6e136"
     }
   },
-  "id": "arclight-neon-0c9ccfab2cd0"
+  "id": "arclight-neon-f836b3cbe5a9"
 }
